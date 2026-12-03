@@ -6,7 +6,8 @@ A machine authenticates with Google Cloud with JWTs that simple-ca issues, witho
 Google key. It holds an api token of simple-ca with the scope `federate`, asks `serve` for a JWT
 whenever it needs one, and exchanges the JWT with Google's Security Token Service for a
 federated access token. With that token it calls Google Cloud as itself, or gets the access
-token of a service account it impersonates.
+token of a service account it impersonates. [Without serve](#without-serve), the CA host signs the
+JWT itself.
 [Workload identity federation](../workload-identity.md) describes the JWT, the token types, the
 scope `federate` and the issuer, which are the same for every cloud.
 
@@ -137,7 +138,9 @@ Google before the token and `federation.json`, so after a failed step it is run 
 Hand `build-01.token`, or the setup code, and `federation.json` to the machine, which goes on
 with step 6.
 
-## 1. The issuer
+## By hand
+
+### 1. The issuer
 
 Choose the issuer, and set it as `federation.issuer` in `simple-ca.json` of the root CA:
 
@@ -153,7 +156,7 @@ The issuing CA `gcp-wif` gets the issuer `https://pki.example.com/gcp-wif`. Goog
 uploaded, so it never contacts the issuer: it is a name the `iss` claim of the JWTs and the
 provider of Google must share, and Google requires it to start with `https://`.
 
-## 2. The pool and the provider
+### 2. The pool and the provider
 
 Export the public key of the CA, and create the workload identity pool and its OIDC provider,
 with the issuer of step 1 and the key uploaded:
@@ -187,7 +190,7 @@ gcloud iam workload-identity-pools providers describe "$PROVIDER_ID" --project="
 projects/123456789/locations/global/workloadIdentityPools/lab-pool/providers/simple-ca
 ```
 
-## 3. The token type
+### 3. The token type
 
 Add the token type `gcp-wif` to the `federation` section of `simple-ca.json`. Its audience, the
 `aud` claim of the JWTs, is the one the provider accepts: `https://iam.googleapis.com/` and the
@@ -217,7 +220,7 @@ settings are optional:
   an attribute when the provider of step 2 maps it, with
   `--attribute-mapping=google.subject=assertion.sub,attribute.env=assertion.env`.
 
-## 4. The token of the machine
+### 4. The token of the machine
 
 On the CA host, make the token of the machine, `build-01`, with the scope `federate` and the token
 type `gcp-wif`, used from the network of the machine alone:
@@ -235,7 +238,7 @@ Hand `build-01.token` to the machine. With `--otc`, `token create` prints a one-
 instead, which the machine exchanges once for the token in step 6, so the token itself is never
 handed over.
 
-## 5. The access of the machine
+### 5. The access of the machine
 
 The subject of its JWTs, the name of the token, makes the machine this principal in Google, with
 the number of the project, not its ID:
@@ -246,7 +249,7 @@ principal://iam.googleapis.com/projects/123456789/locations/global/workloadIdent
 
 The machine gets its access in one of two ways.
 
-### As the principal
+#### As the principal
 
 Google recommends giving the principal the roles on the resources the machine uses. The machine
 then calls Google Cloud with its federated access token:
@@ -259,7 +262,7 @@ ROLE=roles/browser
 gcloud projects add-iam-policy-binding "$PROJECT_ID" --member="$PRINCIPAL" --role="$ROLE"
 ```
 
-### As a service account
+#### As a service account
 
 A machine that calls an API endpoint which Google lists with a limitation for federated identities
 acts as a service account instead. Create one for the machine, let the principal impersonate it
@@ -285,7 +288,7 @@ gcloud projects add-iam-policy-binding "$PROJECT_ID" --member="serviceAccount:$S
 `gcloud iam service-accounts create` prints the email of the service account. A new role binding
 may take a few minutes to apply.
 
-## 6. On the machine
+### 6. On the machine
 
 The machine needs to reach `serve`; Google does not. `request-token`, which the release archives
 of simple-ca hold, makes the requests. Put its settings in `federation.json` of its working
@@ -384,6 +387,103 @@ PROJECT_ID=lab-project
 gcloud auth login --cred-file="$CRED_FILE"
 gcloud projects describe "$PROJECT_ID"
 ```
+
+## Without serve
+
+The CA host can sign the JWT itself with `token issue`, so a machine reaches Google Cloud without
+`serve` and without an api token, such as for a demo. The commands below run on the CA host, with
+`simple-ca` and `request-token` on the `PATH`.
+
+### The setup
+
+`google setup` and `google machine` of [With simple-ca-wif](#with-simple-ca-wif) make the pool,
+the provider, the token type and the service account. The role `roles/browser` lets the test calls
+below read the project:
+
+```sh
+CA_DIR=/etc/simple-ca/gcp-wif
+PROJECT_ID=lab-project
+POOL_ID=lab-pool
+ISSUER=https://pki.example.com
+NAME=build-01
+
+simple-ca-wif google setup --ca-dir "$CA_DIR" --project "$PROJECT_ID" --pool "$POOL_ID" \
+  --issuer "$ISSUER"
+simple-ca-wif google machine --ca-dir "$CA_DIR" --project "$PROJECT_ID" \
+  --service-account "$NAME" --role roles/browser "$NAME"
+```
+
+The working directory then holds `federation.json` and `build-01.token`. The commands below use
+`federation.json`; the token is for `serve` alone.
+
+The project needs these APIs enabled:
+
+```sh
+PROJECT_ID=lab-project
+
+gcloud services enable iam.googleapis.com cloudresourcemanager.googleapis.com \
+  iamcredentials.googleapis.com sts.googleapis.com --project="$PROJECT_ID"
+```
+
+### The JWT and gcloud
+
+Run these in the directory of `federation.json`. The name given to `token issue` is that given to
+`google machine`: it is the subject of the principal that impersonates the service account.
+`CLOUDSDK_CONFIG` gives `gcloud` a configuration directory of its own, so it uses the federation
+alone and the sign-in of the administrator stays as it is:
+
+```sh
+CA_DIR=/etc/simple-ca/gcp-wif
+PROJECT_ID=lab-project
+NAME=build-01
+CRED_FILE=$PWD/cred.json
+JWT_FILE=$PWD/$NAME.jwt
+export CLOUDSDK_CONFIG=$PWD/gcloud-demo
+
+simple-ca token issue --ca-dir "$CA_DIR" --token-type gcp-wif "$NAME" > "$JWT_FILE"
+request-token google-cred-config --credential-source file --jwt-file "$JWT_FILE" \
+  --output-file "$CRED_FILE"
+gcloud auth login --cred-file="$CRED_FILE"
+gcloud auth list
+gcloud projects describe "$PROJECT_ID"
+```
+
+The JWT is valid for an hour, or for `--valid` of `token issue`, at most 24 hours. After it
+expires, run `token issue` again; `cred.json` stays as it is. A JWT of `token issue` cannot be
+revoked, so keep its validity short.
+
+### With the Google SDK
+
+This script, saved as `check_wif.py`, reads the project with Application Default Credentials:
+
+```python
+"""Reads the project with Application Default Credentials to confirm the federation works."""
+
+import os
+
+import google.auth
+from google.cloud import resourcemanager_v3
+
+credentials, _ = google.auth.default(scopes=["https://www.googleapis.com/auth/cloud-platform"])
+print("Credentials:", type(credentials).__module__, type(credentials).__name__)
+
+client = resourcemanager_v3.ProjectsClient()
+print(client.get_project(name=f"projects/{os.environ['PROJECT_ID']}"))
+```
+
+Install the library in a virtual environment, and run the script with the credential file:
+
+```sh
+python3 -m venv venv
+venv/bin/pip install google-cloud-resource-manager
+
+export GOOGLE_APPLICATION_CREDENTIALS=$PWD/cred.json
+export PROJECT_ID=lab-project
+venv/bin/python check_wif.py
+```
+
+It prints the type of the credentials, of `google.auth.identity_pool`, and the project. A new role
+binding may take a few minutes to apply.
 
 ## Later
 

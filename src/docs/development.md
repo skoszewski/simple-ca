@@ -51,7 +51,7 @@ the image from `simple-ca-builder/Dockerfile` with `docker`, anew each time it r
 ## Image workflows
 
 The commands that build the images of a release, in order. An internal release is committed by
-`./release.mjs --no-tag` and has no tag, so the workflows build nothing and the archives and
+`./release.mjs --no-tag` and has no tag, so the workflow builds nothing and the archives and
 packages come from the local `./build.mjs dist`. A public release is made by
 `./release.mjs --push`: its tag `vX.Y.Z` makes the GitHub workflow build the archives and the
 Debian packages and publish them as a release (see [Release workflow](#release-workflow) and
@@ -107,7 +107,7 @@ of its `DL` directory, `dist/` by default. It builds with `docker` alone:
 ```sh
 REGISTRY=registry.example.com
 
-./release.mjs --push all
+./release.mjs --push
 ./build.mjs docker --registry "$REGISTRY" --push
 ```
 
@@ -122,7 +122,7 @@ REGISTRY=registry.example.com
 export SIMPLE_CA_GPG_KEY_FILE=$HOME/.config/simple-ca/apt-signing-key.asc
 export SIMPLE_CA_GPG_PASSPHRASE_FILE=$HOME/.config/simple-ca/apt-signing-key.pass
 
-./release.mjs --push all
+./release.mjs --push
 # wait until the release workflow has published the release on GitHub
 ./build.mjs publish --all --registry "$REGISTRY" --push --full
 ```
@@ -388,9 +388,8 @@ depends on the newest entry:
 
 ## Release workflow
 
-A pushed tag `vX.Y.Z` builds the release with the workflow of `.github/workflows/` on GitHub;
-the workflow of `.gitea/workflows/` builds the Debian packages for amd64 on Gitea. The GitHub
-workflow:
+A pushed tag `vX.Y.Z` builds the release with the workflow of `.github/workflows/` on GitHub.
+The workflow:
 
 - checks the formatting and runs `go vet`, but does not run the tests; they are run with
   `./build.mjs test` or `./build.mjs check`;
@@ -409,49 +408,64 @@ workflow:
 
 ## Releasing
 
-`CHANGELOG.md` holds every release, newest first: a `## x.y.z` heading, a summary paragraph
-between blank lines, and the changes as a list. The summary is the commit message of the release,
-its lines joined with single spaces, so it may be wrapped at 100 columns. An entry is released
-once a commit on `dev` has its summary as the message; the newest entry not yet released collects
-the changes made since the last release.
+`CHANGELOG.md` holds every release, newest first: a
+`## x.y.z` heading, a summary paragraph between blank lines, and the changes as a list. The summary
+is the commit message of the release, its lines joined with single spaces, so it may be wrapped at
+100 columns. A release adds its time to the heading, as in `## 1.4.0 - 2026-03-02 10:00:00 +0100`.
+An entry is released once its heading has a date, its tag `vx.y.z` exists, or a commit on `dev` has
+its summary as the message; the newest entry not yet released collects the changes made since the
+last release.
 
-`./release.mjs`, run on `dev`, releases the newest entry, without pushing anything: it commits
-everything with the entry's summary as the message. Releases made this way stay on the
-machine; each next one needs a new entry, with a new version.
+`./release.mjs` writes the entries:
 
-`./release.mjs --push REMOTE` publishes the newest entry on the git remote `REMOTE`, such as
-`origin` on GitHub, and `./release.mjs --push all` on every remote `git remote` lists:
+```sh
+VERSION=1.4.1
+SUMMARY='fix: the export page saves the chosen date range.'
+ITEM='The date range of the export page is kept when the export starts.'
+
+./release.mjs --add-entry "$VERSION" --summary "$SUMMARY" --item "$ITEM"
+./release.mjs --modify-entry --summary "$SUMMARY" --item "$ITEM"
+./release.mjs --modify-entry --version "$VERSION" --summary "$SUMMARY" --item "$ITEM"
+```
+
+`--add-entry` adds an entry above the newest one, which has to be released. `--modify-entry`
+replaces the newest entry, which must not be released, so it takes the whole summary and every item,
+and `--version` gives it another version. `--item` is repeated for further changes, a value starting
+with `-` is given as `--item=VALUE`, and `-n` prints the entry instead of writing it.
+
+`./release.mjs`, run on `dev`, releases the newest entry, without pushing anything: it dates the
+heading and commits everything with the entry's summary as the message. Releases made this way stay
+on the machine; each next one needs a new entry, with a new version.
+
+`./release.mjs --push` publishes the newest entry on the git remote `origin`:
 
 1. commits everything with the entry's summary as the message, when the entry is not
    released yet;
 2. makes the annotated tag `vx.y.z` on `dev`, unless an earlier `--push` made it; its message,
-   which the workflows publish as the release notes, is the entry followed by the entries released
+   which the workflow publishes as the release notes, is the entry followed by the entries released
    since the last tagged one, each under its own heading;
 3. fast-forwards `main` to `dev`;
-4. pushes `dev`, `main` and the tag in one atomic push to each remote that does not have the
-   tag yet; the tag builds and publishes the release there, with the workflow of
-   `.github/workflows/` on GitHub and that of `.gitea/workflows/` on Gitea.
+4. pushes `dev`, `main` and the tag in one atomic push to `origin`; the tag builds and publishes
+   the release there.
 
 `./release.mjs --no-tag` makes an internal release: it commits the entry as `./release.mjs`
-does, and with `--push REMOTE` or `--push all` it pushes `dev` alone, without a tag, so `main`
-stays at the last tagged release and nothing is built. The entry goes into the notes of the next
-tagged release.
+does, and with `--push` it pushes `dev` alone, without a tag, so `main` stays at the last tagged
+release and nothing is built. The entry goes into the notes of the next tagged release.
 
 ```sh
-./release.mjs                         # release the newest CHANGELOG.md entry, but push nothing
-./release.mjs --push all              # publish the newest CHANGELOG.md entry on every remote
-./release.mjs --push origin           # publish it on the remote origin alone
-./release.mjs --no-tag --push origin  # push it to origin as an internal release, on dev alone
-./release.mjs -n --push all           # print the commands instead of running them
+./release.mjs                  # release the newest CHANGELOG.md entry, but push nothing
+./release.mjs --push           # publish the newest CHANGELOG.md entry on origin
+./release.mjs --no-tag --push  # push it to origin as an internal release, on dev alone
+./release.mjs -n --push        # print the commands instead of running them
 ```
 
 It runs on `dev` only. It refuses to commit changes for a released entry, and to publish an entry
-whose tag is on every remote named; the next change needs a new entry. A `--push` naming a remote
-that `git remote` does not list is refused. A tag pushed to one remote is pushed as it is to the
-others by a later `--push`. Only a tag is built: pushing `dev` or `main` runs no workflow.
+whose tag is on `origin`; the next change needs a new entry. Only a tag is built: pushing `dev` or
+`main` runs no workflow.
 
-An entry `x.y.z-N`, `N` from 2, is a later release of the same code with changes to the
-documentation or the packaging alone: `./release.mjs --push` fast-forwards `main` to `dev` and
-pushes both without a tag to the remotes named, so nothing is built and no release is made, and
-the entry goes into the release notes of the next tagged release. The workflows also skip a tag
-`vx.y.z-N` made by hand.
+An entry `x.y.z-rc.1`, or with another pre-release, is released as `x.y.z` is, and the workflow
+publishes it as a prerelease. An entry `x.y.z-N`, `N` from 2, is a later release of the same code
+with changes to the documentation or the packaging alone: `./release.mjs --push` fast-forwards
+`main` to `dev` and pushes both to `origin` without a tag, so nothing is built and no release is
+made, and the entry goes into the release notes of the next tagged release. The workflow also skips
+a tag `vx.y.z-N` made by hand.

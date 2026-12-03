@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.24.6-2 - 2026-12-03 19:01:43 +0100
+
+update: release.mjs writes the changelog entries, and the Google Cloud guide is updated.
+
+- The Google Cloud guide of workload identity federation has a new section, "Without serve", in
+  which the CA host signs the JWT with `token issue`, `gcloud` signs in with a credential file of
+  that JWT, and a Python script of the Google SDK confirms the access.
+- The numbered steps of the Google Cloud guide are under the heading "By hand", beside "With
+  simple-ca-wif".
+- `release.mjs --add-entry` and `--modify-entry` write the entries of `CHANGELOG.md`.
+- A release adds its date and time to the heading of its entry.
+- `release.mjs` works on the Git repository of the current directory.
+- `release.mjs --push` takes no remote name and publishes on `origin`; `--push REMOTE` and `--push
+  all` are gone.
+- The Gitea workflow, `.gitea/workflows/build.yml`, is removed: no release is built on Gitea.
+
 ## 1.24.6
 
 fix: the dialogs of the pages keep a margin on phones, and the buttons of the login dialog wrap
