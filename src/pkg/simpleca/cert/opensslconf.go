@@ -58,7 +58,7 @@ var opensslExtKeyUsage = map[x509.ExtKeyUsage]string{
 // WriteOpenSSLConf writes openssl.cnf to the CA directory caDir, a configuration of "openssl ca"
 // for its CA: its database and files, the defaults of simple-ca.json of its root CA, and an
 // extensions section ext_TYPE for each certificate type, and ext_issuing_ca for a root CA. It
-// returns the path of the file.
+// makes the NewCertsDir the configuration names and returns the path of the file.
 func WriteOpenSSLConf(caDir string) (string, error) {
 	dir, err := filepath.Abs(caDir)
 	if err != nil {
@@ -100,7 +100,7 @@ func WriteOpenSSLConf(caDir string) (string, error) {
 	fmt.Fprintf(&b, "[ simple_ca ]\n")
 	fmt.Fprintf(&b, "dir              = %s\n", filepath.ToSlash(dir))
 	fmt.Fprintf(&b, "database         = $dir/%s\n", indexFile)
-	fmt.Fprintf(&b, "new_certs_dir    = $dir\n")
+	fmt.Fprintf(&b, "new_certs_dir    = $dir/%s\n", NewCertsDir)
 	fmt.Fprintf(&b, "certificate      = $dir/ca_cert.pem\n")
 	fmt.Fprintf(&b, "private_key      = $dir/ca_key.pem\n")
 	fmt.Fprintf(&b, "crlnumber        = $dir/%s\n", CRLNumberFile)
@@ -159,6 +159,9 @@ func WriteOpenSSLConf(caDir string) (string, error) {
 		writeCommon()
 	}
 
+	if _, err := makeNewCertsDir(dir); err != nil {
+		return "", err
+	}
 	path := filepath.Join(dir, opensslConfFile)
 	return path, os.WriteFile(path, []byte(b.String()), 0o644)
 }

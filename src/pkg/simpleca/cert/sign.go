@@ -73,7 +73,7 @@ func RequestCert(caDir string, csrData []byte, certType string, days int, ekus, 
 }
 
 // StoreCert writes cert, issued by the CA in caDir, to the file certOut and records it in
-// index.txt of that CA.
+// index.txt and NewCertsDir of that CA.
 func StoreCert(caDir, certOut string, cert *x509.Certificate) error {
 	if err := writeCert(cert.Raw, certOut); err != nil {
 		return err

@@ -1317,7 +1317,7 @@ func TestAPISignStoresCertificates(t *testing.T) {
 	}
 
 	// The newest certificate of a name replaces the file of the one before it, which index.txt
-	// still lists, and the page shows the newest.
+	// still lists, and the page shows both, the one before from its copy in newcerts.
 	status, second := sign("web.example.com", "web")
 	if status != http.StatusOK {
 		t.Fatalf("signing web.example.com again: %d, want 200", status)
@@ -1328,8 +1328,16 @@ func TestAPISignStoresCertificates(t *testing.T) {
 	if status := shown(second); status != http.StatusOK {
 		t.Errorf("showing the newest certificate: %d, want 200", status)
 	}
-	if status := shown(first); status != http.StatusNotFound {
-		t.Errorf("showing the replaced certificate: %d, want 404", status)
+	for serial, want := range map[string]string{first: cert.NewCertsDir + "/" + first + ".pem", second: "web_cert.pem"} {
+		status, answer := do("GET", "/certificates/api/certs/show?ca=issuing-ca&serial="+serial, viewer, nil)
+		if status != http.StatusOK || answer["file"] != want || answer["key"] != "-" {
+			t.Errorf("showing %s: %d, file %v, key %v, want 200, %s and no key", serial, status, answer["file"], answer["key"], want)
+		}
+	}
+	for _, serial := range []string{"", "00", "..%2Fca_cert", "*"} {
+		if status := shown(serial); status != http.StatusNotFound {
+			t.Errorf("showing the serial %q: %d, want 404", serial, status)
+		}
 	}
 
 	// The name ca is that of the file of the CA certificate, which stays as it is.

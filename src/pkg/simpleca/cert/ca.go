@@ -112,6 +112,9 @@ func CreateCA(caDir, caName string, days int, issuingCA, baseURL, keyType string
 	if slices.Contains(ReservedNames, issuingCA) {
 		return fmt.Errorf("issuing CA name %q is taken by the pages that serve shows at /%s/", issuingCA, issuingCA)
 	}
+	if issuingCA == NewCertsDir {
+		return fmt.Errorf("issuing CA name %q is taken by the folder of the issued certificates", issuingCA)
+	}
 	if baseURL != "" {
 		srv, err := weburl.Server(baseURL, false)
 		if err != nil {

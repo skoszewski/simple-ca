@@ -14,7 +14,10 @@ CA_DIR/
   ca_bundle.pem            root and all issuing CA certificates concatenated
   index.txt                certificates issued by the root CA
   index.txt.attr           attributes of index.txt
+  index.txt.lock           lock of index.txt while it is changed
+  newcerts/                every certificate issued by the root CA, as {serial}.pem
   crlnumber                next CRL number of the root CA
+  crlnumber.lock           lock of the CRL of the root CA while it is made
   crl.pem                  root CA CRL (ca create, crl create)
   openssl.cnf              configuration of openssl ca (ca create --write-conf)
   acme.json                ACME accounts and orders of the root CA (serve)
@@ -33,7 +36,10 @@ CA_DIR/
     ca_key.pem             issuing CA private key
     index.txt              certificates issued by the issuing CA
     index.txt.attr         attributes of index.txt
+    index.txt.lock         lock of index.txt while it is changed
+    newcerts/              every certificate issued by the issuing CA, as {serial}.pem
     crlnumber              next CRL number of the issuing CA
+    crlnumber.lock         lock of the CRL of the issuing CA while it is made
     crl.pem                issuing CA CRL (ca create, crl create)
     openssl.cnf            configuration of openssl ca (ca create --write-conf)
     acme.json              ACME accounts and orders of the issuing CA (serve)
@@ -67,7 +73,7 @@ The signing API, the signing form and the ACME server store the certificate as `
 too, without a key, which stays with the client, so the
 [certificate page](usage.md#certificate-page) can show it. For them and for `cert sign`, the
 newest certificate of a name replaces the file of the one before it, which `index.txt` still
-lists, and the name `ca`, whose file is the CA certificate, is refused.
+lists and `newcerts` still holds, and the name `ca`, whose file is the CA certificate, is refused.
 
 The keys, `ca_key.pem` and `{name}_key.pem`, are PKCS#8 PEM files with the private mode of
 [File modes and a shared CA](usage.md#file-modes-and-a-shared-ca), by default 0600, encrypted with
@@ -87,11 +93,30 @@ Every CA directory holds the database of `openssl ca`, so the directory can also
   simple-ca reads but does not write), expiry, revocation, serial in hex, file name (`unknown`) and
   subject. The revocation is the date, followed by `,` and the reason when one is recorded. The
   dates are UTCTime, `YYMMDDHHMMSSZ`; an expiry from 2050 on is GeneralizedTime,
-  `YYYYMMDDHHMMSSZ`. While simple-ca changes it, `index.txt.lock` holds the PID of the process
-  that does, as `tokens-db.json.lock` does for the tokens; a lock left by a process that is gone
-  is removed by hand.
+  `YYYYMMDDHHMMSSZ`.
 - `index.txt.attr` - `unique_subject = no`, so a subject can be issued again.
+- `newcerts` - a copy of every certificate `index.txt` records, as `{serial}.pem`, the serial in
+  hex as in `index.txt`, without a key. The copies of the issuing CA certificates are in that of
+  the root CA. A copy serves `cert show` and `cert revoke` as any certificate file does. The name
+  `newcerts` is refused for an issuing CA.
 - `crlnumber` - the number of the next CRL, in hex.
+
+## Locks and CRL files
+
+While simple-ca changes `index.txt`, `tokens-db.json` or `secrets-db.json`, or makes a CRL, it
+holds a lock of the operating system, `flock(2)`, on Windows `LockFileEx`, on `index.txt.lock`,
+`tokens-db.json.lock`, `secrets-db.json.lock` or `crlnumber.lock`, which holds the PID of the
+process. The operating system releases the lock when the process ends, so a lock file a process
+left behind blocks nothing. A command or `serve` waits 10 seconds for a lock another one holds.
+The programs that work on one CA directory at the same time need to be of versions that lock this
+way, and the file system needs to support these locks.
+
+`crlnumber` and `crl.pem` are written to `crlnumber.tmp` and `crl.pem.tmp`, which then replace
+them, so `serve` and every other reader get a whole CRL. The number is raised before the CRL is
+written. The files keep their mode, owner and group; a symbolic link stays, and its target is
+replaced. When the account cannot give the new file that owner and group, as when it is not the
+owner and not root, the file is written in place. On Windows, the new file gets the owner and
+access list of the account that writes it.
 
 ```text
 V	271030213502Z		57926D0E17563988B2B8B0CCD8301FD9C2895CF8	unknown	/CN=web.example.com

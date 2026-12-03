@@ -123,10 +123,10 @@ CA, the root CA or the issuing CA `--issuing-ca`; for a CA that exists, it write
 With it, `openssl ca` signs requests into the same `index.txt`, and simple-ca and `openssl ca`
 can be used side by side:
 
-- the `simple_ca` section names the files of the CA, uses random serials as simple-ca does, takes
-  `default_days` and `default_crl_days` from `days` of `simple-ca.json` (365 and 30 without
-  them), copies the extensions of a request, its subject alternative names among them, and keeps
-  only the commonName and emailAddress of its subject;
+- the `simple_ca` section names the files of the CA, with `newcerts` as `new_certs_dir`, uses
+  random serials as simple-ca does, takes `default_days` and `default_crl_days` from `days` of
+  `simple-ca.json` (365 and 30 without them), copies the extensions of a request, its subject
+  alternative names among them, and keeps only the commonName and emailAddress of its subject;
 - an `ext_TYPE` section for each certificate type holds its key usages and extended key usages,
   and the AIA and CRL Distribution Point URLs of the CA; `ext_server` is the default;
 - the configuration of a root CA also has `ext_issuing_ca`, for an issuing CA.
@@ -232,7 +232,8 @@ The certificate is written to the CA directory, or to `--cert-dir`, named after 
 without its extension, with each run of characters other than letters, digits, hyphens and
 underscores replaced by one `_`, without a leading or trailing `_`: `web.csr` is written as
 `web_cert.pem` and `my web.v2.csr` as `my_web_v2_cert.pem`. The newest certificate of a name
-replaces the file of the one before it, which `index.txt` still lists. A request file that gives
+replaces the file of the one before it, which `index.txt` still lists and
+[`newcerts`](directory-layout.md#certificate-database) still holds. A request file that gives
 no name, such as `+.csr`, is an error, and so is one named `ca`, whose file would be the CA
 certificate. `--type` defaults to `server`, and `--days` to `days.cert` of `simple-ca.json`, 365
 without it.
@@ -387,14 +388,16 @@ simple-ca key encrypt --ca-dir /tmp/ca --all
 
 The programs create the private files of a CA, the keys, `tokens-db.json`, `acme.json`, the
 audit log, the lock files and the PFX files, with the private mode, and the issuing CA
-directories with the directory mode:
+directories and the `newcerts` directories with the directory mode:
 
 - by default, the private mode is `0600` and the directory mode `0750`;
 - when `SIMPLE_CA_PRIVATE_GROUP_WRITE` is set to any value, they are `0660` and `0770`.
 
 The mode is set when a file or a directory is created, whatever the umask; an existing file keeps
 its mode and owner. The keys, `tokens-db.json` and `acme.json` are replaced by a new file each time
-they change, so they get the mode of the program that changed them last.
+they change, so they get the mode of the program that changed them last. `crl.pem` and `crlnumber`
+are replaced too and keep their mode and owner, as
+[Locks and CRL files](directory-layout.md#locks-and-crl-files) describes.
 
 The variable lets accounts of one group work on the same CA directory, such as `serve` running as
 `simple-ca` and an administrator running `simple-ca` or `simple-ca-wif` on `SIMPLE_CA_DIR`. Each
@@ -436,8 +439,9 @@ starting with the root CA:
 - **Show**: the fields of a certificate, as `cert show` writes them, in a dialog naming the file
   they are read from: a certificate file of the CA directory, `NAME_cert.pem`, or for the root CA
   the `ca_cert.pem` of an issuing CA, and the padlock of its private key with `encrypted` or
-  `unencrypted`. A certificate whose file a later certificate of the same name
-  replaced, or which is not in the CA directory, cannot be shown;
+  `unencrypted`. A certificate that no such file holds, as one whose file a later certificate of
+  the same name replaced, is read from `newcerts/{serial}.pem`; one the CA directory holds no
+  file of cannot be shown;
 - **Create a certificate**: a dialog of `cert create`, with the type, the subject and the other
   names, the days, and the key usages and extended key usages added to those of the type; the
   certificate and its key are written to the CA directory, and the dialog of **Download** follows;

@@ -39,6 +39,9 @@ const (
 	indexFile     = "index.txt"
 	indexAttrFile = "index.txt.attr"
 	CRLNumberFile = "crlnumber"
+	// NewCertsDir is the folder of a CA directory that holds every certificate the CA issued, as
+	// SERIAL.pem, the new_certs_dir of "openssl ca".
+	NewCertsDir = "newcerts"
 
 	utcTimeFormat         = "060102150405Z"
 	generalizedTimeFormat = "20060102150405Z"
@@ -54,9 +57,32 @@ type IndexEntry struct {
 	Subject string // one-line form, /CN=...
 }
 
-// initCADatabase writes an empty index.txt, its index.txt.attr and a crlnumber of 01 to the CA
-// directory dir.
+// makeNewCertsDir makes NewCertsDir of the CA directory dir when it is missing, of the directory
+// mode and, when the account may give it, of the owner and group of dir, and returns its path.
+func makeNewCertsDir(dir string) (string, error) {
+	path := filepath.Join(dir, NewCertsDir)
+	if DirExists(path) {
+		return path, nil
+	}
+	info, err := os.Stat(dir)
+	if err != nil {
+		return "", err
+	}
+	if err := simpleca.MkdirAll(path); err != nil {
+		return "", err
+	}
+	if err := simpleca.KeepOwner(path, info); err != nil && !errors.Is(err, os.ErrPermission) {
+		return "", err
+	}
+	return path, nil
+}
+
+// initCADatabase writes an empty index.txt, its index.txt.attr, a crlnumber of 01 and an empty
+// NewCertsDir to the CA directory dir.
 func initCADatabase(dir string) error {
+	if _, err := makeNewCertsDir(dir); err != nil {
+		return err
+	}
 	if err := os.WriteFile(filepath.Join(dir, indexFile), nil, 0o644); err != nil {
 		return err
 	}
@@ -118,8 +144,16 @@ func EntryStatus(e IndexEntry, now time.Time) (string, error) {
 	return "valid", nil
 }
 
-// recordIssued adds cert as a valid certificate to index.txt of the CA directory dir.
+// recordIssued writes cert to SERIAL.pem of NewCertsDir of the CA directory dir and adds it as a
+// valid certificate to index.txt.
 func recordIssued(dir string, cert *x509.Certificate) error {
+	newCerts, err := makeNewCertsDir(dir)
+	if err != nil {
+		return err
+	}
+	if err := writeCert(cert.Raw, filepath.Join(newCerts, SerialHex(cert.SerialNumber)+".pem")); err != nil {
+		return err
+	}
 	unlock, err := simpleca.LockFile(filepath.Join(dir, indexFile))
 	if err != nil {
 		return err

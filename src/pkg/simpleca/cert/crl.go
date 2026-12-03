@@ -75,7 +75,8 @@ func RevocationReason(revoked string) (string, int, error) {
 }
 
 // MakeCRL writes crl.pem of the CA in caDir, listing the certificates its index.txt marks as
-// revoked, with the CRL number of its crlnumber, which it then raises.
+// revoked, with the CRL number of its crlnumber, which it raises first. One CRL of a CA is made at a
+// time, under the lock of crlnumber, and both files are replaced as simpleca.ReplaceFile does.
 func MakeCRL(caDir string, days int) error {
 	if days < 1 {
 		return errors.New("the validity in days must be a positive integer")
@@ -98,6 +99,11 @@ func MakeCRL(caDir string, days int) error {
 	if err != nil {
 		return err
 	}
+	unlock, err := simpleca.LockFile(filepath.Join(signingDir, CRLNumberFile))
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	entries, err := ReadIndex(signingDir)
 	if err != nil {
 		return err
@@ -144,13 +150,13 @@ func MakeCRL(caDir string, days int) error {
 	if err != nil {
 		return err
 	}
-	crlPath := filepath.Join(signingDir, "crl.pem")
-	if err := writePEMFile(crlPath, "X509 CRL", der, 0o644); err != nil {
+	// The number is raised before the CRL is written, so an interrupted run skips it, not reuses it.
+	next := new(big.Int).Add(number, big.NewInt(1))
+	if err := simpleca.ReplaceFile(numberPath, []byte(SerialHex(next)+"\n"), 0o644); err != nil {
 		return err
 	}
-
-	next := new(big.Int).Add(number, big.NewInt(1))
-	return os.WriteFile(numberPath, []byte(SerialHex(next)+"\n"), 0o644)
+	return simpleca.ReplaceFile(filepath.Join(signingDir, "crl.pem"),
+		pem.EncodeToMemory(&pem.Block{Type: "X509 CRL", Bytes: der}), 0o644)
 }
 
 // AuditCRL audits the CRL of the CA in caDir that MakeCRL wrote, by its number, with the actor

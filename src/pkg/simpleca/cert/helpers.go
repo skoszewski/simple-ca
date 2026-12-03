@@ -52,16 +52,6 @@ func randomSerial() (*big.Int, error) {
 	return rand.Int(rand.Reader, limit)
 }
 
-// writePEMFile writes der as a single PEM block of blockType to path with the given mode.
-func writePEMFile(path, blockType string, der []byte, mode os.FileMode) error {
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, mode)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	return pem.Encode(f, &pem.Block{Type: blockType, Bytes: der})
-}
-
 // keyTypes are the key types of --key-type: rsa, RSA 4096, and ec, ECDSA P-256.
 var keyTypes = []string{"rsa", "ec"}
 
@@ -122,7 +112,7 @@ func KeyStatus(path string) string {
 
 // writeCert writes a DER certificate to path as a PEM file.
 func writeCert(der []byte, path string) error {
-	return writePEMFile(path, "CERTIFICATE", der, 0o644)
+	return os.WriteFile(path, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o644)
 }
 
 // SerialHex formats a serial number the way `openssl x509 -serial` prints it.

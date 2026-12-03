@@ -284,12 +284,17 @@ func (s *webuiServer) listCerts(w http.ResponseWriter, dir string) {
 // showCert answers with the file holding the certificate of the serial number serial, whether its
 // key beside it is ENC, PLAIN or - for none, and the content of the certificate, as
 // cert.CertDetails returns it. The certificate is looked for in the certificate files of the CA in
-// dir, and for the root CA also in the certificates of its issuing CAs.
+// dir, for the root CA also in the certificates of its issuing CAs, and then in the copy of the
+// issued certificate in cert.NewCertsDir.
 func (s *webuiServer) showCert(w http.ResponseWriter, dir, serial string) {
 	paths, _ := filepath.Glob(filepath.Join(dir, "*_cert.pem"))
 	if dir == s.rootDir {
 		issuing, _ := filepath.Glob(filepath.Join(dir, "*", "ca_cert.pem"))
 		paths = append(paths, issuing...)
+	}
+	// Only a hex serial number names a file.
+	if serial != "" && strings.Trim(serial, "0123456789ABCDEF") == "" {
+		paths = append(paths, filepath.Join(dir, cert.NewCertsDir, serial+".pem"))
 	}
 	for _, path := range paths {
 		b, err := os.ReadFile(path)
@@ -309,6 +314,5 @@ func (s *webuiServer) showCert(w http.ResponseWriter, dir, serial string) {
 			"key": cert.KeyStatus(strings.TrimSuffix(path, "_cert.pem") + "_key.pem"), "certificate": cert.CertDetails(crt, time.Now())})
 		return
 	}
-	webuiFail(w, http.StatusNotFound, fmt.Sprintf("no certificate file of the CA directory holds the certificate %q"+
-		"; a later certificate of the same name may have replaced it", serial))
+	webuiFail(w, http.StatusNotFound, fmt.Sprintf("no certificate file of the CA directory holds the certificate %q", serial))
 }

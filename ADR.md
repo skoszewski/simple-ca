@@ -273,14 +273,53 @@ a backslash too, so paths and the quoted values of the audit log read as they ar
 a check limits already, such as kebab-case names, hex serials and addresses, are printed as
 they are, and the files the programs write keep their own formats.
 
-## index.txt is changed under a lock file and replaced at once
+## index.txt is changed under a lock and replaced at once
 
 `serve`, its certificate page and the commands all add to `index.txt` and mark revocations in
-it. Each change reads the file, changes it and writes it back, under `index.txt.lock`, made as
-`tokens-db.json.lock` is, and the new file replaces the old one by a rename, so two processes do
-not lose each other's entries and an interrupted write leaves the file as it was. A field with a
+it. Each change reads the file, changes it and writes it back, under the lock of
+`index.txt.lock`, taken as that of `tokens-db.json.lock` is, and the new file replaces the old one
+by a rename, so two processes do not lose each other's entries and an interrupted write leaves the file as it was. A field with a
 tab or a line end is never written, and a request whose subject holds a control character is
 refused where it is read, since the subject is a field of the file.
+
+## The files of a CA are locked by the operating system
+
+A lock that is the existence of a file outlives a process that is killed, and then blocks every
+issuance and revocation until someone removes it, ACME renewals unattended among them. The lock is
+`flock(2)`, on Windows `LockFileEx`, which the system releases with the process. `syscall.Flock`
+is in the standard library; `LockFileEx` is not, and comes from `golang.org/x/sys/windows`, a
+module `golang.org/x/term` already requires.
+
+The lock stays on a file of its own, `FILE.lock`, since the files locked are replaced by a rename,
+and the file is removed on unlock. A waiter may hold the removed file open and lock it, so a lock
+counts only when the file locked is still the one at `FILE.lock`. On Windows the file is removed
+after it is closed, which fails while another process has it open. The Windows lock is of a byte
+past the content, since a locked byte cannot be read by others and the content names the holder.
+
+## crl.pem and crlnumber are replaced, keeping their mode and owner
+
+`serve` reads `crl.pem` on every request, so it is written to a new file that replaces it, and
+synced before the rename. `crlnumber` is replaced the same way, and one CRL of a CA is made at a
+time, under `crlnumber.lock`. The number is raised before the CRL is written: an interrupted run
+then skips a number, which RFC 5280 allows, rather than giving two CRLs the same one.
+
+An existing file keeps its mode and owner, so the new file is given both before the rename. Only
+root can give a file to another account, and a group only to a member of it, so another account
+writes the existing file in place: a command run by an administrator on the CA of `serve` then
+changes no owner and gives up the atomic replacement. Windows has no owner or mode to copy by
+these calls, so there the new file has those of its writer.
+
+## Every issued certificate is kept by its serial in newcerts
+
+The certificate files are named after the subject, which people and servers use, so a later
+certificate of a name replaces the file of an earlier one that may still be valid. Every
+certificate recorded in `index.txt` is also written to `newcerts/SERIAL.pem` of its CA, the layout
+of `openssl ca`, whose `openssl.cnf` names the same directory. The copy is written before the
+entry, so every entry made has its certificate, and no key is copied.
+
+The directory gets the owner and group of the CA directory when the account may give them, so
+that a command of root does not leave `serve`, which owns the CA, unable to issue. `newcerts` is a
+kebab-case name, so it is refused as the name of an issuing CA.
 
 ## The group access to the private files is an environment variable, set on creation
 

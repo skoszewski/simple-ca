@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.24.8
+
+fix: a killed process no longer leaves a CA locked, crl.pem is replaced at once, and every issued
+certificate is kept by its serial in newcerts.
+
+- The locks of `index.txt`, `tokens-db.json` and `secrets-db.json` are locks of the operating
+  system, released when the process ends, so a lock file left behind, one of an earlier version
+  included, blocks nothing. The programs that work on a CA directory at the same time need to be of
+  this version or later.
+- `crl create`, `ca create` and the certificate page make one CRL of a CA at a time, under
+  `crlnumber.lock`, so each CRL gets its own number; they need write access to the CA directory.
+- `crl.pem` and `crlnumber` are replaced by new files, which keep the mode, owner and group; an
+  account that cannot give them the owner or group writes them in place.
+- Every certificate recorded in `index.txt` is also written to `newcerts/SERIAL.pem` of its CA,
+  without a key, and the certificate page shows it when no other file holds it.
+- The name `newcerts` is refused for an issuing CA.
+- `openssl.cnf` names `newcerts` as `new_certs_dir`; `ca create --write-conf` writes it again for a
+  CA that exists.
+
 ## 1.24.7
 
 fix: serve --docs has the updated guides, and release.mjs leaves the changelog headings alone.

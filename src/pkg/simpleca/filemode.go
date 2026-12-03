@@ -26,6 +26,9 @@ import (
 	"cmp"
 	"errors"
 	"os"
+	"path/filepath"
+	"runtime"
+	"time"
 )
 
 // PrivateGroupWriteEnv is the environment variable that, when it is set, gives the group of a
@@ -75,6 +78,57 @@ func WritePrivateFile(path string, data []byte) error {
 	}
 	_, err = f.Write(data)
 	return cmp.Or(err, f.Close())
+}
+
+// ReplaceFile writes data to the file at path through PATH.tmp, which then replaces it, so a reader
+// and an interrupted write find the old or the new content. A new file gets mode, less the umask;
+// an existing file, or the target of a symbolic link, keeps its mode, owner and group, and is
+// written in place when the owner or group cannot be given to PATH.tmp. The caller holds a lock
+// that keeps other writers of path away.
+func ReplaceFile(path string, data []byte, mode os.FileMode) error {
+	if target, err := filepath.EvalSymlinks(path); err == nil {
+		path = target
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	info, statErr := os.Stat(path)
+	if statErr != nil && !errors.Is(statErr, os.ErrNotExist) {
+		return statErr
+	}
+	tmp := path + ".tmp"
+	if err := os.Remove(tmp); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp)
+	defer f.Close()
+	if statErr == nil {
+		switch err := KeepOwner(tmp, info); {
+		case errors.Is(err, os.ErrPermission):
+			return os.WriteFile(path, data, mode)
+		case err != nil:
+			return err
+		}
+		if err := f.Chmod(info.Mode().Perm()); err != nil {
+			return err
+		}
+	}
+	_, err = f.Write(data)
+	if err := cmp.Or(err, f.Sync(), f.Close()); err != nil {
+		return err
+	}
+	// Windows refuses to replace a file that a reader has open, so the rename is tried again.
+	deadline := time.Now().Add(TokensLockWait)
+	for {
+		err := os.Rename(tmp, path)
+		if err == nil || runtime.GOOS != "windows" || time.Now().After(deadline) {
+			return err
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
 }
 
 // MkdirAll makes the directory at path and its missing parents, the directory of DirMode

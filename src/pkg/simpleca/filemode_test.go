@@ -24,6 +24,7 @@ package simpleca
 
 import (
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -104,6 +105,51 @@ func TestAuditAndLockModes(t *testing.T) {
 	unlock()
 	if err != nil || info.Mode().Perm() != 0o660 {
 		t.Errorf("lock file: %v, %v, want mode 660", info, err)
+	}
+}
+
+func TestReplaceFile(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows has no group modes")
+	}
+	dir := t.TempDir()
+	path, link := filepath.Join(dir, "crl.pem"), filepath.Join(dir, "link.pem")
+	if err := ReplaceFile(path, []byte("first"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("new file: %v, %v, want mode 600", info, err)
+	}
+	if err := os.Chmod(path, 0o664); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("crl.pem", link); err != nil {
+		t.Fatal(err)
+	}
+	// A reader of the file before keeps the whole old content, and a leftover PATH.tmp is replaced.
+	old, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer old.Close()
+	if err := os.WriteFile(path+".tmp", []byte("left"), 0o400); err != nil {
+		t.Fatal(err)
+	}
+	if err := ReplaceFile(link, []byte("second"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := io.ReadAll(old); err != nil || string(b) != "first" {
+		t.Errorf("the open file holds %q, %v, want first", b, err)
+	}
+	info, err := os.Stat(path)
+	if b, _ := os.ReadFile(path); err != nil || string(b) != "second" || info.Mode().Perm() != 0o664 {
+		t.Errorf("replaced file %q, %v, %v, want second of mode 664", b, info, err)
+	}
+	if target, err := os.Readlink(link); err != nil || target != "crl.pem" {
+		t.Errorf("the symbolic link: %q, %v, want it kept", target, err)
+	}
+	if FileExists(path + ".tmp") {
+		t.Error("PATH.tmp is left")
 	}
 }
 

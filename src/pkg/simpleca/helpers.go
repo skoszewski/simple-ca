@@ -23,7 +23,6 @@
 package simpleca
 
 import (
-	"cmp"
 	"crypto/rand"
 	"crypto/x509"
 	"encoding/base64"
@@ -32,6 +31,7 @@ import (
 	"math"
 	"net/netip"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -127,32 +127,61 @@ func RandomID() string {
 	return base64.RawURLEncoding.EncodeToString(b)
 }
 
-// TokensLockWait is how long a command or serve waits for the lock of tokens-db.json.
+// TokensLockWait is how long a command or serve waits for the lock of a file.
 var TokensLockWait = 10 * time.Second
 
-// LockFile locks the file for the commands and serve by creating FILE.lock, which one of them at
-// a time can create, holding the PID of the locker. It waits up to TokensLockWait for the lock,
-// and returns the function that unlocks it.
+// LockFile locks the file for the commands and serve with a lock of the operating system on
+// FILE.lock, which it creates when missing and which holds the PID of the locker. The system
+// releases the lock when the process ends, so a FILE.lock left behind does not hold it. It waits up
+// to TokensLockWait for the lock, and returns the function that unlocks it and removes FILE.lock.
 func LockFile(file string) (func(), error) {
 	path := file + ".lock"
 	deadline := time.Now().Add(TokensLockWait)
 	for {
-		f, err := CreatePrivateFile(path, os.O_WRONLY|os.O_EXCL)
-		if err == nil {
-			_, err = fmt.Fprintf(f, "%d\n", os.Getpid())
-			if err := cmp.Or(err, f.Close()); err != nil {
-				os.Remove(path)
+		f, err := CreatePrivateFile(path, os.O_RDWR)
+		switch {
+		case err == nil:
+			locked, err := tryLockFile(f)
+			if err != nil {
+				f.Close()
+				return nil, fmt.Errorf("could not lock %q: %w", path, err)
+			}
+			if locked {
+				// The holder before may have removed the file opened here, which then locks nothing.
+				opened, openedErr := f.Stat()
+				named, namedErr := os.Stat(path)
+				if openedErr == nil && namedErr == nil && os.SameFile(opened, named) {
+					err := f.Truncate(0)
+					if err == nil {
+						_, err = fmt.Fprintf(f, "%d\n", os.Getpid())
+					}
+					if err != nil {
+						releaseLockFile(f)
+						return nil, err
+					}
+					return func() { releaseLockFile(f) }, nil
+				}
+			}
+			f.Close()
+		case errors.Is(err, os.ErrPermission):
+			// Another account's lock file is waited for; a directory that takes no file is not.
+			if _, statErr := os.Lstat(path); errors.Is(statErr, os.ErrNotExist) {
 				return nil, err
 			}
-			return func() { os.Remove(path) }, nil
-		}
-		if !errors.Is(err, os.ErrExist) {
+		case errors.Is(err, os.ErrNotExist):
+			// The lock file may go between two opens; its directory has to exist.
+			if _, statErr := os.Stat(filepath.Dir(path)); statErr != nil {
+				return nil, err
+			}
+		default:
 			return nil, err
 		}
 		if time.Now().After(deadline) {
+			if err != nil {
+				return nil, fmt.Errorf("could not lock %q: %w; remove %q if no process uses it", file, err, path)
+			}
 			pid, _ := os.ReadFile(path)
-			return nil, fmt.Errorf("%q is locked by process %q; remove %q if that process is gone",
-				file, strings.TrimSpace(string(pid)), path)
+			return nil, fmt.Errorf("%q is locked by process %q, which holds %q", file, strings.TrimSpace(string(pid)), path)
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
