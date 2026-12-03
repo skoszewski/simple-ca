@@ -411,9 +411,8 @@ The workflow:
 `CHANGELOG.md` holds every release, newest first: a
 `## x.y.z` heading, a summary paragraph between blank lines, and the changes as a list. The summary
 is the commit message of the release, its lines joined with single spaces, so it may be wrapped at
-100 columns. A release adds its time to the heading, as in `## 1.4.0 - 2026-03-02 10:00:00 +0100`.
-An entry is released once its heading has a date, its tag `vx.y.z` exists, or a commit on `dev` has
-its summary as the message; the newest entry not yet released collects the changes made since the
+100 columns. An entry is released once its tag `vx.y.z` exists, or a commit on `dev` has its
+summary as the message; the newest entry not yet released collects the changes made since the
 last release.
 
 `./release.mjs` writes the entries:
@@ -433,9 +432,9 @@ replaces the newest entry, which must not be released, so it takes the whole sum
 and `--version` gives it another version. `--item` is repeated for further changes, a value starting
 with `-` is given as `--item=VALUE`, and `-n` prints the entry instead of writing it.
 
-`./release.mjs`, run on `dev`, releases the newest entry, without pushing anything: it dates the
-heading and commits everything with the entry's summary as the message. Releases made this way stay
-on the machine; each next one needs a new entry, with a new version.
+`./release.mjs`, run on `dev`, releases the newest entry, without pushing anything: it commits
+everything with the entry's summary as the message. Releases made this way stay on the machine; each
+next one needs a new entry, with a new version.
 
 `./release.mjs --push` publishes the newest entry on the git remote `origin`:
 

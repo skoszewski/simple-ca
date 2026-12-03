@@ -28,8 +28,8 @@ const VERSION = `${NUMBER}(?:\\.${NUMBER}){2}(?:-${IDENTIFIER}(?:\\.${IDENTIFIER
 // A version x.y.z-N, N a number, which is released without a tag.
 const UNTAGGED = /^[0-9]+(?:\.[0-9]+){2}-[0-9]+$/;
 
-// A heading: its version, and its date once the entry is released.
-const HEADING = new RegExp(`^## (${VERSION})( - [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2} [+-][0-9]{4})?$`);
+// A heading: its version.
+const HEADING = new RegExp(`^## (${VERSION})$`);
 
 // A word that Markdown reads as a list, a heading or a quote at the start of a line.
 const MARKER = /^(?:[-*+#>]|[0-9]+\.$)/;
@@ -53,12 +53,11 @@ Works on the Git repository of the current directory.
 An entry of CHANGELOG.md is a "## x.y.z" heading, a blank line, a summary paragraph, another blank
 line and "- " items. The version is x.y.z for a release of the code, x.y.z-N for a later release of
 the same code with changes that are not code changes, and x.y.z-PRE, such as x.y.z-rc.1, for a
-pre-release. An entry is released when its heading has a date, vVERSION is tagged, or a commit of dev
-has its summary as the message. A TEXT starting with "-" is given as --item=TEXT.
+pre-release. An entry is released when vVERSION is tagged, or a commit of dev has its summary as the
+message. A TEXT starting with "-" is given as --item=TEXT.
 
-A release works on the newest entry, on the branch dev. Without --push, the local time is added to a
-heading without a date, as in "## 0.5.1 - 2026-11-24 10:00:00 +0100", and everything is committed
-with the summary, its lines joined with single spaces, as the message. With --push, the entry is
+A release works on the newest entry, on the branch dev. Without --push, everything is committed with
+the summary, its lines joined with single spaces, as the message. With --push, the entry is
 committed when it is not yet, and the annotated tag vVERSION is made, whose message is the entry and
 the entries since the last tag; main is moved to dev, and dev, main and the tag are pushed to origin
 in one atomic push. An entry x.y.z-N is not tagged: dev and main are pushed. With --no-tag, the entry
@@ -143,39 +142,26 @@ try {
 // The indexes of the "## " headings, newest first.
 const headings = lines.flatMap((line, index) => (line.startsWith('## ') ? [index] : []));
 
-// Writes the lines of CHANGELOG.md, or prints the preview of the change on a dry run.
-function save(preview, result) {
-  if (values['dry-run']) {
-    console.log(`# CHANGELOG.md:${preview}`);
-    return;
-  }
-  try {
-    writeFileSync(changelog, result.join('\n'));
-  } catch {
-    fail(`cannot write ${changelog}`);
-  }
-}
-
-// The entry number index, 0 the newest: its version, date and summary, the date and the summary undefined when
-// missing; undefined when there is no such entry.
+// The entry number index, 0 the newest: its version and summary, the summary undefined when missing; undefined
+// when there is no such entry.
 function entry(index) {
   const start = headings[index];
   if (start === undefined) return undefined;
   const heading = lines[start].replace(/\r$/, '');
   const match = HEADING.exec(heading);
-  if (!match) fail(`${changelog}: "${heading}" is not a heading such as "## 0.8.0" or "## 0.8.0-2 - 2026-03-02 10:00:00 +0100"`);
+  if (!match) fail(`${changelog}: "${heading}" is not a heading such as "## 0.8.0" or "## 0.8.0-2"`);
 
   // The summary is the paragraph between blank lines right after the heading, and not a list or a heading.
   const end = lines.findIndex((line, number) => number >= start + 2 && line.trim() === '');
   const paragraph = end === -1 ? [] : lines.slice(start + 2, end);
   const valid = paragraph.length > 0 && lines[start + 1].trim() === '' && !paragraph[0].startsWith('-') &&
     !paragraph.some((line) => line.startsWith('#'));
-  return { version: match[1], date: match[2], summary: valid ? paragraph.map((line) => line.trim()).join(' ') : undefined };
+  return { version: match[1], summary: valid ? paragraph.map((line) => line.trim()).join(' ') : undefined };
 }
 
-// Whether the entry has a date, its version is tagged, or a commit of the branch has its summary as the message.
-function released({ version, date, summary }) {
-  return Boolean(date || read(['rev-parse', '-q', '--verify', `refs/tags/v${version}`]) ||
+// Whether the entry's version is tagged, or a commit of the branch has its summary as the message.
+function released({ version, summary }) {
+  return Boolean(read(['rev-parse', '-q', '--verify', `refs/tags/v${version}`]) ||
     read(['log', '--format=%s', BRANCH]).split('\n').includes(summary));
 }
 
@@ -248,13 +234,21 @@ if (writing) {
     const rest = headings.length > 1 ? [ending, ...lines.slice(headings[1])] : [''];
     result = [...lines.slice(0, headings[0]), ...ended, ...rest];
   }
-  save(`\n${block.join('\n')}`, result);
+  if (values['dry-run']) {
+    console.log(`# CHANGELOG.md:\n${block.join('\n')}`);
+    process.exit(0);
+  }
+  try {
+    writeFileSync(changelog, result.join('\n'));
+  } catch {
+    fail(`cannot write ${changelog}`);
+  }
   process.exit(0);
 }
 
 const newest = entry(0);
 if (!newest) fail(`${changelog} has no "## x.y.z" entry`);
-const { version, date, summary } = newest;
+const { version, summary } = newest;
 const tag = `v${version}`;
 if (!summary) fail(`put a summary paragraph between blank lines right after the newest heading of ${changelog}`);
 
@@ -274,18 +268,6 @@ if (committed && !values.push) fail(`${version} is released; add a new CHANGELOG
 if (!committed && !dirty) fail(`nothing to commit for ${version}`);
 
 if (!committed) {
-  // Date the heading of an entry that has no date.
-  if (date === undefined) {
-    const now = new Date();
-    const pad = (number) => String(number).padStart(2, '0');
-    const offset = -now.getTimezoneOffset();
-    const day = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-    const time = `${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
-    const zone = `${offset < 0 ? '-' : '+'}${pad(Math.floor(Math.abs(offset) / 60))}${pad(Math.abs(offset) % 60)}`;
-    const heading = lines[headings[0]].replace(/\r$/, '');
-    const dated = `${heading} - ${day} ${time} ${zone}`;
-    save(` ${dated}`, lines.with(headings[0], dated + lines[headings[0]].slice(heading.length)));
-  }
   git('add', '-A');
   git('commit', '-m', summary);
 }

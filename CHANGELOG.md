@@ -1,6 +1,16 @@
 # Changelog
 
-## 1.24.6-2 - 2026-12-03 19:01:43 +0100
+## 1.24.7
+
+fix: serve --docs has the updated guides, and release.mjs leaves the changelog headings alone.
+
+- The Google Cloud guide of workload identity federation in `serve --docs` has the section "Without
+  serve", and its numbered steps are under the heading "By hand".
+- The development guide in `serve --docs` describes the entry options of `release.mjs`, `--push` to
+  `origin`, and the GitHub release workflow alone.
+- `release.mjs` no longer adds the date and time to the heading of a released entry.
+
+## 1.24.6-2
 
 update: release.mjs writes the changelog entries, and the Google Cloud guide is updated.
 
