@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.24.13
+
+fix: a test of request-token is gofmt clean, so the build of the release passes.
+
+- The release carries the Google credential file fix of 1.24.12, whose build failed the formatting
+  check.
+
 ## 1.24.12
 
 fix: the Google credential file has paths that the Python libraries and gcloud read on Windows.

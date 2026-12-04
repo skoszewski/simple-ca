@@ -602,7 +602,7 @@ func TestGoogleCredConfig(t *testing.T) {
 	}
 	source, _ := cred["credential_source"].(map[string]any)
 	format, _ := source["format"].(map[string]any)
-	if source["file"] != filepath.ToSlash(jwtPath) ||format["type"] != "text" || cred["service_account_impersonation_url"] != nil {
+	if source["file"] != filepath.ToSlash(jwtPath) || format["type"] != "text" || cred["service_account_impersonation_url"] != nil {
 		t.Errorf("file-cred.json:\n%s", b)
 	}
 }
