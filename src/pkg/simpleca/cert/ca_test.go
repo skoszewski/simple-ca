@@ -87,8 +87,15 @@ func TestTwoLevelCA(t *testing.T) {
 	assertEKU(t, certPath, "TLS Web Server Authentication")
 	assertEKU(t, certPath, "TLS Web Client Authentication")
 
-	if err := MakePFX(certPath, filepath.Join(caDir, "issuing-ca"), "s3cr3t"); err != nil {
+	if err := MakePFX(certPath, filepath.Join(caDir, "issuing-ca"), "s3cr3t", false); err != nil {
 		t.Fatalf("makePFX: %v", err)
+	}
+	if err := MakePFX(certPath, filepath.Join(caDir, "issuing-ca"), "s3cr3t", false); err == nil ||
+		!strings.Contains(err.Error(), `test.pfx" already exists; use --force to overwrite it`) {
+		t.Errorf("an existing PFX file: %v", err)
+	}
+	if err := MakePFX(certPath, filepath.Join(caDir, "issuing-ca"), "s3cr3t", true); err != nil {
+		t.Errorf("makePFX with force: %v", err)
 	}
 	pfxPath := filepath.Join(caDir, "issuing-ca", "test.pfx")
 	if !simpleca.FileExists(pfxPath) {

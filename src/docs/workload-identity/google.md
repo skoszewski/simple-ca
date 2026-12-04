@@ -102,7 +102,7 @@ simple-ca-wif google machine --ca-dir "$CA_DIR" --project "$PROJECT_ID" \
 - The token has the scope `federate` and the token type of `--type`, by default `gcp-wif`, which
   `google setup` added. It asks for the passphrase of the key as `token create` does.
 - `--valid`, by default 2160h, `--host` and `--network` are those of `token create`.
-- The token goes to `build-01.token`, a new file of mode 0600. With `--otc`, the command prints a
+- The token goes to `build-01.token`, mode 0600. With `--otc`, the command prints a
   one-time setup code instead; `--otc-valid` and `--otc-network` are those of `token create`.
 - `--service-account` creates the service account when it is missing, with the display name
   `simple-ca build-01` or that of `--display-name`. The principal may impersonate it, and it gets
@@ -128,12 +128,13 @@ default the issuer of the CA. `--ca-url` is the URL of `serve` the machine reach
 ```
 
 Without `--service-account`, the file has no `service_account`. Before it changes anything, the
-command refuses an existing `federation.json`, an existing `build-01.token`, a token `build-01` the
-CA already has, and an `--output-dir` it cannot write to. Without the token
-type in `simple-ca.json`, or without the audience of a provider in it, it asks to run
-`google setup` first. It makes `build-01.token` and `federation.json` as new empty files first,
-and removes them when a later step fails. Each step prints one line. It makes the changes in
-Google before the token and `federation.json`, so after a failed step it is run again as it was.
+command refuses an existing `federation.json` or `build-01.token` without `--force`, a token
+`build-01` the CA already has, with or without it, and an `--output-dir` it cannot write to.
+Without the token type in `simple-ca.json`, or without the audience of a provider in it, it asks
+to run `google setup` first. It puts `build-01.token` and `federation.json` in place only when
+their content is known, so a failed step leaves existing files as they are. Each step prints one
+line. It makes the changes in Google before the token and `federation.json`, so after a failed
+step it is run again as it was.
 
 Hand `build-01.token`, or the setup code, and `federation.json` to the machine, which goes on
 with step 6.
@@ -312,7 +313,7 @@ directory:
   that acts as the principal.
 
 A machine that got a setup code in step 4 exchanges it once; `request-token api` writes the token
-to `token_file`, a new file of mode 0600:
+to `token_file`, mode 0600, overwriting an existing file only with `--force`:
 
 ```sh
 SETUP_CODE=K7QF-M2XA-JP4D-W5ZR
@@ -343,8 +344,8 @@ make, and [Appendix B](#appendix-b-a-test-call) a call that tests the access tok
 Google's client libraries and `gcloud` get their access tokens themselves, from a credential file
 that names the provider and where to read the JWT. `request-token google-cred-config` writes it
 from `federation.json` of step 6: the provider, and the service account to impersonate when
-`service_account` is set. It writes a new file, `cred.json` or that of `--output-file`, and never
-replaces one. The JWT comes from one of two sources; choose one.
+`service_account` is set. It writes `cred.json` or the file of `--output-file`, and overwrites an
+existing one only with `--force`. The JWT comes from one of two sources; choose one.
 
 ### The JWT from request-token
 

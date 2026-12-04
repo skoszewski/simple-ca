@@ -2,12 +2,13 @@
 /**
  * Request a server certificate from the signing API of simple-ca serve.
  *
- * Usage: SIMPLE_CA_TOKEN=TOKEN request-cert.mjs CA_URL CN [DNS_NAME ...]
- *        SIMPLE_CA_TOKEN_FILE=FILE request-cert.mjs CA_URL CN [DNS_NAME ...]
- *        [SIMPLE_CA_TOKEN_FILE=NEW_FILE] request-cert.mjs --setup-code CODE CA_URL CN [DNS_NAME ...]
+ * Usage: SIMPLE_CA_TOKEN=TOKEN request-cert.mjs [--force] CA_URL CN [DNS_NAME ...]
+ *        SIMPLE_CA_TOKEN_FILE=FILE request-cert.mjs [--force] CA_URL CN [DNS_NAME ...]
+ *        [SIMPLE_CA_TOKEN_FILE=FILE] request-cert.mjs [--force] --setup-code CODE CA_URL CN [DNS_NAME ...]
  *
  * A setup code is exchanged for the token at /api/token-setup of the server of CA_URL first; the
- * token is written to SIMPLE_CA_TOKEN_FILE, a file that does not exist yet, when it is set.
+ * token is written to SIMPLE_CA_TOKEN_FILE when it is set. An existing key, or the token file of a
+ * setup code, is overwritten only with --force.
  *
  * The openssl command makes an EC P-256 key and a certificate signing request for the CN, with
  * the CN and the DNS names as its DNS names. The request is sent to the signing API of the CA at
@@ -26,12 +27,17 @@ import { join } from "node:path";
 let token = process.env.SIMPLE_CA_TOKEN ?? "";
 const tokenFile = process.env.SIMPLE_CA_TOKEN_FILE ?? "";
 const args = process.argv.slice(2);
-const code = args[0] === "--setup-code" ? args.splice(0, 2)[1] ?? "" : "";
+let code = "";
+let force = false;
+while (args[0] === "--force" || args[0] === "--setup-code") {
+  if (args.shift() === "--force") force = true;
+  else code = args.shift() ?? "";
+}
 const [caURL, cn, ...names] = args;
 if (!cn || !(token || tokenFile || code)) {
-  console.error("Usage: SIMPLE_CA_TOKEN=TOKEN request-cert.mjs CA_URL CN [DNS_NAME ...]\n" +
-    "       SIMPLE_CA_TOKEN_FILE=FILE request-cert.mjs CA_URL CN [DNS_NAME ...]\n" +
-    "       [SIMPLE_CA_TOKEN_FILE=NEW_FILE] request-cert.mjs --setup-code CODE CA_URL CN [DNS_NAME ...]");
+  console.error("Usage: SIMPLE_CA_TOKEN=TOKEN request-cert.mjs [--force] CA_URL CN [DNS_NAME ...]\n" +
+    "       SIMPLE_CA_TOKEN_FILE=FILE request-cert.mjs [--force] CA_URL CN [DNS_NAME ...]\n" +
+    "       [SIMPLE_CA_TOKEN_FILE=FILE] request-cert.mjs [--force] --setup-code CODE CA_URL CN [DNS_NAME ...]");
   process.exit(1);
 }
 const url = caURL.replace(/\/$/, "").replace(/\/api\/sign$/, "") + "/api/sign";
@@ -39,9 +45,16 @@ if (token && (tokenFile || code)) {
   console.error("set SIMPLE_CA_TOKEN or SIMPLE_CA_TOKEN_FILE, or give --setup-code, not two of them");
   process.exit(1);
 }
-if (code && tokenFile && existsSync(tokenFile)) {
-  console.error(`SIMPLE_CA_TOKEN_FILE: ${tokenFile} exists; the token of --setup-code is written to a new file`);
-  process.exit(1);
+const prefix = cn.startsWith("*.") ? "wildcard." + cn.slice(2) : cn;
+const keyPath = `${prefix}_key.pem`;
+const certPath = `${prefix}_cert.pem`;
+const chainPath = `${prefix}_chain.pem`;
+// The files are checked before the setup code is used.
+for (const path of [keyPath, ...(code && tokenFile ? [tokenFile] : [])]) {
+  if (!force && existsSync(path)) {
+    console.error(`${path} already exists; use --force to overwrite it`);
+    process.exit(1);
+  }
 }
 if (code) {
   let setupURL;
@@ -72,6 +85,7 @@ if (code) {
   }
   token = answer.token;
   if (tokenFile) {
+    if (force) rmSync(tokenFile, { force: true });
     writeFileSync(tokenFile, token + "\n", { mode: 0o600, flag: "wx" });
     console.log(`Token written to ${tokenFile}`);
   }
@@ -86,14 +100,6 @@ if (code) {
     console.error(`SIMPLE_CA_TOKEN_FILE: ${tokenFile} is empty`);
     process.exit(1);
   }
-}
-const prefix = cn.startsWith("*.") ? "wildcard." + cn.slice(2) : cn;
-const keyPath = `${prefix}_key.pem`;
-const certPath = `${prefix}_cert.pem`;
-const chainPath = `${prefix}_chain.pem`;
-if (existsSync(keyPath)) {
-  console.error(`${keyPath} exists`);
-  process.exit(1);
 }
 
 const tmp = mkdtempSync(".request-cert-");

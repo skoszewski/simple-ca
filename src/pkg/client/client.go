@@ -27,6 +27,7 @@ package client
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -111,22 +112,61 @@ func ReadConfig(path string) (Settings, string, error) {
 	return s, file, nil
 }
 
-// ReplaceFile writes data to path, mode 0600, through a new file in its directory renamed to it,
-// so a reader never sees a part of it.
-func ReplaceFile(path, data string) error {
+// PendingFile is a file written beside its path, which Commit puts in place, so a reader never
+// sees a part of it and an existing file stays until then.
+type PendingFile struct {
+	tmp  *os.File
+	path string
+}
+
+// CreateFile returns the pending file of path, of mode. An existing file is an error unless force
+// is set, a directory always. It is called before a step that cannot be repeated, such as the use
+// of a setup code, to find out that the file cannot be written.
+func CreateFile(path string, mode os.FileMode, force bool) (*PendingFile, error) {
+	switch info, err := os.Lstat(path); {
+	case errors.Is(err, os.ErrNotExist):
+	case err != nil:
+		return nil, err
+	case info.IsDir():
+		return nil, fmt.Errorf("%q is a directory, not a file", path)
+	case !force:
+		return nil, fmt.Errorf("%q already exists; use --force to overwrite it", path)
+	}
 	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*")
+	if err != nil {
+		return nil, fmt.Errorf("cannot write %q: %w", path, err)
+	}
+	f := &PendingFile{tmp, path}
+	if err := tmp.Chmod(mode); err != nil {
+		f.Discard()
+		return nil, fmt.Errorf("cannot write %q: %w", path, err)
+	}
+	return f, nil
+}
+
+// Commit writes data and puts the file at its path.
+func (f *PendingFile) Commit(data string) error {
+	_, err := f.tmp.WriteString(data)
+	if err := cmp.Or(err, f.tmp.Close()); err != nil {
+		return fmt.Errorf("cannot write %q: %w", f.path, err)
+	}
+	return os.Rename(f.tmp.Name(), f.path)
+}
+
+// Discard removes what Commit has not put in place.
+func (f *PendingFile) Discard() {
+	f.tmp.Close()
+	os.Remove(f.tmp.Name())
+}
+
+// ReplaceFile writes data to path, mode 0600, replacing an existing file in one step.
+func ReplaceFile(path, data string) error {
+	f, err := CreateFile(path, 0o600, true)
 	if err != nil {
 		return err
 	}
-	defer os.Remove(tmp.Name())
-	if _, err := tmp.WriteString(data); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), path)
+	defer f.Discard()
+	return f.Commit(data)
 }
 
 // StatusError is an answer that is not 200 OK: its target, its status, its message and, of an

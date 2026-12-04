@@ -114,6 +114,7 @@ func runCertPFX(args []string) error {
 			"CA in --ca-dir. An encrypted certificate key needs its passphrase.")
 	caDir := fs.String("ca-dir", "", "`directory` of the CA that signed the certificate")
 	password := fs.String("password", "", "PFX `password` (default: changeit)")
+	force := fs.Bool("force", false, "overwrite the PFX file when it exists")
 	rest, _, err := ParseArgs(fs, args, 1, 1)
 	if err != nil {
 		return err
@@ -122,7 +123,7 @@ func runCertPFX(args []string) error {
 	if err := simpleca.ReadKeyPassphrase(strings.TrimSuffix(rest[0], "_cert.pem") + "_key.pem"); err != nil {
 		return err
 	}
-	if err := cert.MakePFX(rest[0], dir, *password); err != nil {
+	if err := cert.MakePFX(rest[0], dir, *password, *force); err != nil {
 		return err
 	}
 	simpleca.Audit(dir, "cert.pfx", "file", rest[0], "via", "cli", "actor", simpleca.CLIActor())

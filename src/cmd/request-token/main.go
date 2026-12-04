@@ -205,11 +205,12 @@ func noArguments(fs *flag.FlagSet) error {
 }
 
 // runAPI exchanges a one-time setup code for the api token, and prints it or writes it to the
-// token file, a new file.
+// token file, which it overwrites only with --force.
 func runAPI(args []string) error {
 	fs := newFlagSet("api", " CODE",
 		"Exchanges the one-time setup code for the api token at /api/token-setup of the server of the CA,\n"+
-			"and prints it, or writes it to the token file, a new file of mode 0600.")
+			"and prints it, or writes it to the token file, mode 0600.")
+	force := fs.Bool("force", false, "overwrite the token file when it exists")
 	s, _, err := parse(fs, args, "ca-url", "token-file")
 	if err != nil {
 		return err
@@ -224,29 +225,24 @@ func runAPI(args []string) error {
 		return errors.New("no URL of the CA: give ca_url, SIMPLE_CA_URL or --ca-url")
 	}
 
-	// The token file is made before the exchange, so a code is not spent on a file that exists.
-	var file *os.File
+	// The token file is made before the exchange, so a code is not spent on a token that cannot be
+	// written.
+	var file *client.PendingFile
 	if s.TokenFile != "" {
-		if file, err = os.OpenFile(s.TokenFile, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600); err != nil {
-			return fmt.Errorf("%w; the api token is written to a new file", err)
+		if file, err = client.CreateFile(s.TokenFile, 0o600, *force); err != nil {
+			return err
 		}
+		defer file.Discard()
 	}
 	token, err := client.Exchange(s.CAURL, code)
 	if err != nil {
-		if file != nil {
-			file.Close()
-			os.Remove(s.TokenFile)
-		}
 		return err
 	}
 	if file == nil {
 		fmt.Println(token)
 		return nil
 	}
-	if _, err := file.WriteString(token + "\n"); err != nil {
-		return err
-	}
-	if err := file.Close(); err != nil {
+	if err := file.Commit(token + "\n"); err != nil {
 		return err
 	}
 	fmt.Fprintf(os.Stderr, "Token written to %q\n", s.TokenFile)
@@ -414,14 +410,16 @@ func runEntraID(args []string) error {
 }
 
 // runGoogleCredConfig writes the credential file of Google's Application Default Credentials and
-// gcloud auth login --cred-file, whose JWT comes from request-token jwt or from a file.
+// gcloud auth login --cred-file, whose JWT comes from request-token jwt or from a file. It
+// overwrites the credential file only with --force.
 func runGoogleCredConfig(args []string) error {
 	fs := newFlagSet("google-cred-config", "",
 		"Writes the credential file of the workload identity pool provider for Application Default\n"+
 			"Credentials and gcloud. Its source executable needs GOOGLE_EXTERNAL_ACCOUNT_ALLOW_EXECUTABLES=1.")
 	source := fs.String("credential-source", "executable", "where the JWT comes from: `executable` or file")
 	jwtFile := fs.String("jwt-file", "", "the `file` of the JWT of the source file")
-	outputFile := fs.String("output-file", "cred.json", "the credential `file` written, a new file of mode 0600")
+	outputFile := fs.String("output-file", "cred.json", "the credential `file` written, mode 0600")
+	force := fs.Bool("force", false, "overwrite the credential file when it exists")
 	s, configPath, err := parse(fs, args, "provider", "service-account")
 	if err != nil {
 		return err
@@ -484,15 +482,12 @@ func runGoogleCredConfig(args []string) error {
 	if err != nil {
 		return err
 	}
-	file, err := os.OpenFile(*outputFile, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	file, err := client.CreateFile(*outputFile, 0o600, *force)
 	if err != nil {
-		return fmt.Errorf("%w; the credential file is written to a new file", err)
-	}
-	if _, err := file.Write(append(b, '\n')); err != nil {
-		file.Close()
 		return err
 	}
-	if err := file.Close(); err != nil {
+	defer file.Discard()
+	if err := file.Commit(string(b) + "\n"); err != nil {
 		return err
 	}
 	fmt.Fprintf(os.Stderr, "Credential file written to %q\n", *outputFile)

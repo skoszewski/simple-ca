@@ -61,7 +61,7 @@ the one `--out-dir` names:
 
 The token is read from the file of `--token-file`, or from the environment variable
 `SIMPLE_CA_TOKEN`, never from the command line. With `--setup-code`, it exchanges the setup code
-for the token first, and writes the token to `--token-file`, a new file, for later requests:
+for the token first, and writes the token to `--token-file` for later requests:
 
 ```sh
 CA_URL=http://pki.example.com:8080/servers
@@ -69,9 +69,9 @@ CODE=K7QF-M2XA-JP4D-W5ZR
 request-cert --setup-code "$CODE" --token-file token.txt "$CA_URL" web.example.com
 ```
  `--type` names the certificate type, when the
-token allows more than one; without it, the first type of the token is used. An existing key is
-never overwritten, and a refused request prints the status and the error, as listed under
-[Errors](#errors), and exits with 1. `request-cert -h` lists the options.
+token allows more than one; without it, the first type of the token is used. An existing key or
+token file is overwritten only with `--force`. A refused request prints the status and the error,
+as listed under [Errors](#errors), and exits with 1. `request-cert -h` lists the options.
 
 Where the server offers the OIDC sign-in for `request-cert`, a person gets a user certificate of
 themselves without handling a token, as "Get my certificate" of the index page gives it:

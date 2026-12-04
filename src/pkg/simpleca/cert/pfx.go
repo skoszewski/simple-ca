@@ -35,11 +35,12 @@ import (
 )
 
 // MakePFX writes a PKCS#12 bundle of the certificate at certPath, its key and the chain of the CA
-// in caDir that signed it next to the certificate.
-func MakePFX(certPath, caDir, password string) error {
+// in caDir that signed it next to the certificate. An existing bundle is overwritten only with
+// force.
+func MakePFX(certPath, caDir, password string, force bool) error {
 	pfxPath := filepath.Join(filepath.Dir(certPath), strings.TrimSuffix(filepath.Base(certPath), "_cert.pem")+".pfx")
-	if simpleca.FileExists(pfxPath) {
-		return errors.New("PKCS#12 (PFX) file already exists, aborting generation")
+	if !force && simpleca.FileExists(pfxPath) {
+		return fmt.Errorf("%q already exists; use --force to overwrite it", pfxPath)
 	}
 	if password == "" {
 		password = "changeit"

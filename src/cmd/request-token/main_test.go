@@ -306,12 +306,35 @@ func TestAPI(t *testing.T) {
 	}
 	n := f.count()
 	_, _, err = runCaptured(t, "api", "--token-file", "token", "good-code")
-	wantError(t, "an existing token file", err, "the api token is written to a new file")
+	wantError(t, "an existing token file", err, `"token" already exists; use --force to overwrite it`)
 	if f.count() != n {
 		t.Error("the code was exchanged for an existing token file")
 	}
 
+	if err := os.WriteFile("token", []byte("old\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	var se *client.StatusError
+	_, _, err = runCaptured(t, "api", "--token-file", "token", "--force", "bad-code")
+	if b, _ := os.ReadFile("token"); !errors.As(err, &se) || string(b) != "old\n" {
+		t.Errorf("a code refused with --force: %v, token file %q, want it kept", err, b)
+	}
+	if _, _, err = runCaptured(t, "api", "--token-file", "token", "-force", "good-code"); err != nil {
+		t.Fatalf("api -force: %v", err)
+	}
+	if b, err := os.ReadFile("token"); err != nil || string(b) != "api-token\n" {
+		t.Errorf("the token file overwritten: %q, %v", b, err)
+	}
+	if left, _ := filepath.Glob(".token.*"); len(left) != 0 {
+		t.Errorf("temporary files left: %v", left)
+	}
+	n = f.count()
+	_, _, err = runCaptured(t, "api", "--token-file", ".", "--force", "good-code")
+	wantError(t, "a directory as the token file", err, `"." is a directory, not a file`)
+	if f.count() != n {
+		t.Error("the code was exchanged for a directory")
+	}
+
 	_, _, err = runCaptured(t, "api", "--token-file", "spent", "bad-code")
 	if !errors.As(err, &se) || se.Code != http.StatusUnauthorized {
 		t.Errorf("a code refused: %v, want 401", err)
@@ -544,7 +567,10 @@ func TestGoogleCredConfig(t *testing.T) {
 		t.Errorf("cred.json has the mode %v, want 0600", info.Mode().Perm())
 	}
 	_, _, err = runCaptured(t, "google-cred-config")
-	wantError(t, "an existing credential file", err, "the credential file is written to a new file")
+	wantError(t, "an existing credential file", err, `"cred.json" already exists; use --force to overwrite it`)
+	if _, _, err = runCaptured(t, "google-cred-config", "--force"); err != nil {
+		t.Errorf("google-cred-config --force: %v", err)
+	}
 
 	// The source file is the file of the JWT, without the impersonation of a service account.
 	t.Chdir(t.TempDir())

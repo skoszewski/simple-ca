@@ -119,7 +119,7 @@ issuer:
 ```
 
 With a setup code of step 4 in place of the token, `request-token api` writes the token to
-`build-01.token`, a new file of mode 0600, once:
+`build-01.token`, mode 0600, once; it overwrites an existing file only with `--force`:
 
 ```sh
 SETUP_CODE=K7QF-M2XA-JP4D-W5ZR

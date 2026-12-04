@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.24.10
+
+fix: the programs say plainly that a file already exists, and overwrite it with --force.
+
+- request-token api and google-cred-config, request-cert, token-setup, simple-ca-wif google machine
+  and cert pfx refuse an existing file with a message that names it and --force.
+- The new option --force of these commands, of the request-cert examples and of cert pfx of
+  simple-ca-mini.py overwrites the file; an existing key or token stays when a request fails.
+- request-cert and its examples refuse an existing key before they use a setup code, so the code is
+  not lost.
+
 ## 1.24.9
 
 fix: the certificates name the DER files of the CRL and the CA certificate, as RFC 5280 requires,

@@ -568,8 +568,12 @@ func TestMachineServiceAccount(t *testing.T) {
 
 	// A second run is refused before any request, federation.json being there.
 	n := len(g.requests)
-	if err := runGoogleMachine(args); err == nil || !strings.Contains(err.Error(), "federation.json is written as a new file") {
+	if err := runGoogleMachine(args); err == nil || !strings.Contains(err.Error(), `federation.json" already exists; use --force to overwrite it`) {
 		t.Errorf("second run: %v", err)
+	}
+	// --force passes the files, not the token the CA has.
+	if err := runGoogleMachine(append([]string{"--force"}, args...)); err == nil || !strings.Contains(err.Error(), `token "build-01" exists`) {
+		t.Errorf("second run with --force: %v", err)
 	}
 	if after, err := os.ReadFile(configPath); err != nil || !bytes.Equal(after, b) {
 		t.Errorf("the second run changed federation.json: %v", err)
@@ -584,9 +588,21 @@ func TestMachineWaitsForNewAccount(t *testing.T) {
 	setTokenType(t, root)
 	g := newFakeGoogle(t)
 	g.hideNew, g.missingMember = 2, 1
+	// --force replaces the files an earlier machine left.
+	out := t.TempDir()
+	for _, name := range []string{client.DefaultConfig, "build-01.token"} {
+		if err := os.WriteFile(filepath.Join(out, name), []byte("old\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if err := runGoogleMachine([]string{"--ca-dir", caDir, "--project", "lab-project", "--service-account", "build-01",
-		"--role", "roles/browser", "--output-dir", t.TempDir(), "build-01"}); err != nil {
+		"--role", "roles/browser", "--output-dir", out, "--force", "build-01"}); err != nil {
 		t.Fatal(err)
+	}
+	for _, name := range []string{client.DefaultConfig, "build-01.token"} {
+		if b, err := os.ReadFile(filepath.Join(out, name)); err != nil || string(b) == "old\n" {
+			t.Errorf("%s not overwritten with --force: %q, %v", name, b, err)
+		}
 	}
 	count := func(request string) int {
 		n := 0

@@ -16,7 +16,7 @@ simple-ca cert create  [--ca-dir DIR] [--cert-dir DIR] [--days N] [--type server
                        CN|EMAIL [EMAIL|CN] [SAN ...]
 simple-ca cert sign    [--ca-dir DIR] [--cert-dir DIR] [--days N] [--type server|user|none]
                        [--ku USAGES] [--eku USAGE ...] [--force] CSR_FILE
-simple-ca cert pfx     [--ca-dir DIR] [--password PASS] CERT_PATH
+simple-ca cert pfx     [--ca-dir DIR] [--password PASS] [--force] CERT_PATH
 simple-ca cert revoke  [--ca-dir DIR] [--reason REASON] CERT_PATH
 simple-ca cert list    [--ca-dir DIR] [--valid] [--revoked] [--expired]
 simple-ca cert show    CERT_FILE
@@ -259,8 +259,8 @@ simple-ca cert sign --ca-dir /tmp/ca/servers --type user --cert-dir . --force al
 Creates `{name}.pfx` next to `CERT_PATH`, a leaf certificate, from the certificate, its key and
 the chain of the CA in the CA directory, which signed it: the root CA, and the issuing CA when
 the CA directory holds one. The password defaults to `changeit`. The bundle is encrypted with
-PBES2 (AES-256-CBC) and written with the [private mode](#file-modes-and-a-shared-ca); a `.pfx`
-that exists is an error.
+PBES2 (AES-256-CBC) and written with the [private mode](#file-modes-and-a-shared-ca). An existing
+`.pfx` is overwritten only with `--force`.
 
 ## cert revoke and crl create
 

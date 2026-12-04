@@ -59,12 +59,13 @@ func run() error {
 	flag.Usage = func() {
 		fmt.Fprint(flag.CommandLine.Output(), `Usage: SIMPLE_CA_TOKEN=TOKEN request-cert [options] CA_URL CN [DNS_NAME ...]
        request-cert --token-file FILE [options] CA_URL CN [DNS_NAME ...]
-       request-cert --setup-code CODE [--token-file NEW_FILE] [options] CA_URL CN [DNS_NAME ...]
+       request-cert --setup-code CODE [--token-file FILE] [options] CA_URL CN [DNS_NAME ...]
        request-cert --oidc [--no-browser] [--type TYPE] [--name NAME] [--out-dir DIR] SERVE_URL
        request-cert --oidc-device [--type TYPE] [--name NAME] [--out-dir DIR] SERVE_URL
 
 Requests a certificate for CN and the DNS names from the signing API of simple-ca serve at CA_URL,
-with the token, or with the token the one-time setup code is exchanged for.
+with the token, or with the token the one-time setup code is exchanged for. An existing key, or
+the token file of --setup-code, is overwritten only with --force.
 
 With --oidc or --oidc-device, signs in at the OIDC provider of serve at SERVE_URL and requests a
 user certificate of the signed-in person, named by the ID token, of a type of the profile of the
@@ -79,6 +80,8 @@ Options:
 		"`file` holding the token, instead of SIMPLE_CA_TOKEN, or the token of --setup-code is\n"+
 			"written to (default: SIMPLE_CA_TOKEN_FILE)")
 	setupCode := flag.String("setup-code", "", "one-time setup `code` exchanged for the token")
+	force := flag.Bool("force", false, "overwrite the key file, and with --setup-code the token file, when\n"+
+		"they exist")
 	certType := flag.String("type", cmp.Or(os.Getenv("SIMPLE_CA_TYPE"), "server"),
 		"certificate `type` (default: SIMPLE_CA_TYPE, else server)")
 	envDays := 365
@@ -147,6 +150,7 @@ Options:
 	// request of the public key alone, or a token for the CN and the DNS names.
 	var token, idToken, prefix, fileName string
 	request := &x509.CertificateRequest{}
+	code := strings.TrimSpace(*setupCode)
 	if signIn {
 		settings, err := signInSettings(srv)
 		if err != nil {
@@ -179,7 +183,6 @@ Options:
 			return fmt.Errorf("%q gave no token for the sign-in", srv+"/api/oidc-token")
 		}
 	} else {
-		code := strings.TrimSpace(*setupCode)
 		token = os.Getenv("SIMPLE_CA_TOKEN")
 		switch {
 		case token != "" && code != "":
@@ -187,28 +190,7 @@ Options:
 		case token != "" && *tokenFile != "":
 			return errors.New("give the token in SIMPLE_CA_TOKEN or in --token-file, not both")
 		case code != "":
-			// The token of the setup code is written to --token-file, a new file made before the code
-			// is used, so a used code leaves no token behind by mistake.
-			var file *os.File
-			if *tokenFile != "" {
-				if file, err = os.OpenFile(*tokenFile, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600); err != nil {
-					return fmt.Errorf("--token-file: %w; the token of --setup-code is written to a new file", err)
-				}
-			}
-			if token, err = client.Exchange(flag.Arg(0), code); err != nil {
-				if file != nil {
-					file.Close()
-					os.Remove(*tokenFile)
-				}
-				return err
-			}
-			if file != nil {
-				_, err = file.WriteString(token + "\n")
-				if err := cmp.Or(err, file.Close()); err != nil {
-					return fmt.Errorf("--token-file: %w", err)
-				}
-				fmt.Printf("Token written to %q\n", *tokenFile)
-			}
+			// The setup code is exchanged once the files can be written.
 		case *tokenFile != "":
 			b, err := os.ReadFile(*tokenFile)
 			if err != nil {
@@ -237,18 +219,33 @@ Options:
 
 	prefix = filepath.Join(*outDir, prefix)
 	keyPath, certPath, chainPath := prefix+"_key.pem", prefix+"_cert.pem", prefix+"_chain.pem"
-	// The key file is made before the request, new and readable by its owner alone.
-	keyFile, err := os.OpenFile(keyPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	// The key file is made before the setup code is used and the request sent, readable by its
+	// owner alone.
+	keyFile, err := client.CreateFile(keyPath, 0o600, *force)
 	if err != nil {
 		return err
 	}
-	written := false
-	defer func() {
-		keyFile.Close()
-		if !written {
-			os.Remove(keyPath)
+	defer keyFile.Discard()
+
+	if code != "" {
+		// The token of the setup code is written to --token-file, made before the code is used.
+		var file *client.PendingFile
+		if *tokenFile != "" {
+			if file, err = client.CreateFile(*tokenFile, 0o600, *force); err != nil {
+				return err
+			}
+			defer file.Discard()
 		}
-	}()
+		if token, err = client.Exchange(flag.Arg(0), code); err != nil {
+			return err
+		}
+		if file != nil {
+			if err := file.Commit(token + "\n"); err != nil {
+				return err
+			}
+			fmt.Printf("Token written to %q\n", *tokenFile)
+		}
+	}
 
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
@@ -296,10 +293,9 @@ Options:
 	if err := os.WriteFile(chainPath, []byte(result.Chain), 0o644); err != nil {
 		return err
 	}
-	if err := pem.Encode(keyFile, &pem.Block{Type: "PRIVATE KEY", Bytes: der}); err != nil {
+	if err := keyFile.Commit(string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}))); err != nil {
 		return err
 	}
-	written = true
 	fmt.Printf("Certificate %q written to %q, its chain to %q and its key to %q\n", result.Serial, certPath, chainPath, keyPath)
 	return nil
 }

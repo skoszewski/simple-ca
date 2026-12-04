@@ -56,7 +56,8 @@ Options:
 	serverURL := flag.String("url", os.Getenv("SIMPLE_CA_URL"),
 		"`URL` of the server, scheme and host only, such as https://pki.example.com\n(default: SIMPLE_CA_URL)")
 	tokenFile := flag.String("token-file", os.Getenv("SIMPLE_CA_TOKEN_FILE"),
-		"new `file` the token is written to (default: SIMPLE_CA_TOKEN_FILE)")
+		"`file` the token is written to, mode 0600 (default: SIMPLE_CA_TOKEN_FILE)")
+	force := flag.Bool("force", false, "overwrite the token file when it exists")
 	showVersion := flag.Bool("version", false, "print the version and exit")
 	flag.Parse()
 
@@ -82,20 +83,14 @@ Options:
 	if _, err := weburl.Server(*serverURL, false); err != nil {
 		return fmt.Errorf("--url: %w", err)
 	}
-	var err error
-	// The token file is made before the code is used, new and readable by its owner alone.
-	written := *tokenFile == ""
-	var file *os.File
+	// The token file is made before the code is used, readable by its owner alone.
+	var file *client.PendingFile
 	if *tokenFile != "" {
-		if file, err = os.OpenFile(*tokenFile, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600); err != nil {
-			return fmt.Errorf("--token-file: %w; the token is written to a new file", err)
+		var err error
+		if file, err = client.CreateFile(*tokenFile, 0o600, *force); err != nil {
+			return err
 		}
-		defer func() {
-			file.Close()
-			if !written {
-				os.Remove(*tokenFile)
-			}
-		}()
+		defer file.Discard()
 	}
 
 	token, err := client.Exchange(*serverURL, strings.TrimSpace(flag.Arg(0)))
@@ -107,10 +102,9 @@ Options:
 		fmt.Println(token)
 		return nil
 	}
-	if _, err := file.WriteString(token + "\n"); err != nil {
-		return fmt.Errorf("--token-file: %w", err)
+	if err := file.Commit(token + "\n"); err != nil {
+		return err
 	}
-	written = true
 	fmt.Printf("Token written to %q\n", *tokenFile)
 	return nil
 }

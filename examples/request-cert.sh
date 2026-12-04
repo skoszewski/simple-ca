@@ -1,12 +1,13 @@
 #!/bin/bash
 # Request a server certificate from the signing API of simple-ca serve.
 #
-# Usage: SIMPLE_CA_TOKEN=TOKEN request-cert.sh CA_URL CN [DNS_NAME ...]
-#        SIMPLE_CA_TOKEN_FILE=FILE request-cert.sh CA_URL CN [DNS_NAME ...]
-#        [SIMPLE_CA_TOKEN_FILE=NEW_FILE] request-cert.sh --setup-code CODE CA_URL CN [DNS_NAME ...]
+# Usage: SIMPLE_CA_TOKEN=TOKEN request-cert.sh [--force] CA_URL CN [DNS_NAME ...]
+#        SIMPLE_CA_TOKEN_FILE=FILE request-cert.sh [--force] CA_URL CN [DNS_NAME ...]
+#        [SIMPLE_CA_TOKEN_FILE=FILE] request-cert.sh [--force] --setup-code CODE CA_URL CN [DNS_NAME ...]
 #
 # A setup code is exchanged for the token at /api/token-setup of the server of CA_URL first; the
-# token is written to SIMPLE_CA_TOKEN_FILE, a file that does not exist yet, when it is set.
+# token is written to SIMPLE_CA_TOKEN_FILE when it is set. An existing key, or the token file of a
+# setup code, is overwritten only with --force.
 #
 # openssl makes an EC P-256 key and a certificate signing request for the CN, with the CN and the
 # DNS names as its DNS names; curl sends it to the signing API of the CA at CA_URL, such as
@@ -23,22 +24,30 @@ set -eu
 token=${SIMPLE_CA_TOKEN:-}
 token_file=${SIMPLE_CA_TOKEN_FILE:-}
 code=
-if [ "${1:-}" = --setup-code ] && [ "$#" -ge 2 ]; then
-  code=$2
-  shift 2
-fi
+force=
+while :; do
+  if [ "${1:-}" = --force ]; then
+    force=1
+    shift
+  elif [ "${1:-}" = --setup-code ] && [ "$#" -ge 2 ]; then
+    code=$2
+    shift 2
+  else
+    break
+  fi
+done
 if [ "$#" -lt 2 ] || [ -z "$token$token_file$code" ]; then
-  echo "Usage: SIMPLE_CA_TOKEN=TOKEN $0 CA_URL CN [DNS_NAME ...]" >&2
-  echo "       SIMPLE_CA_TOKEN_FILE=FILE $0 CA_URL CN [DNS_NAME ...]" >&2
-  echo "       [SIMPLE_CA_TOKEN_FILE=NEW_FILE] $0 --setup-code CODE CA_URL CN [DNS_NAME ...]" >&2
+  echo "Usage: SIMPLE_CA_TOKEN=TOKEN $0 [--force] CA_URL CN [DNS_NAME ...]" >&2
+  echo "       SIMPLE_CA_TOKEN_FILE=FILE $0 [--force] CA_URL CN [DNS_NAME ...]" >&2
+  echo "       [SIMPLE_CA_TOKEN_FILE=FILE] $0 [--force] --setup-code CODE CA_URL CN [DNS_NAME ...]" >&2
   exit 1
 fi
 if [ -n "$token" ] && [ -n "$token_file$code" ]; then
   echo "set SIMPLE_CA_TOKEN or SIMPLE_CA_TOKEN_FILE, or give --setup-code, not two of them" >&2
   exit 1
 fi
-if [ -n "$code" ] && [ -n "$token_file" ] && [ -e "$token_file" ]; then
-  echo "SIMPLE_CA_TOKEN_FILE: $token_file exists; the token of --setup-code is written to a new file" >&2
+if [ -n "$code" ] && [ -n "$token_file" ] && [ -z "$force" ] && [ -e "$token_file" ]; then
+  echo "$token_file already exists; use --force to overwrite it" >&2
   exit 1
 fi
 if [ -n "$token_file" ] && [ -z "$code" ]; then
@@ -64,8 +73,8 @@ fi
 key_path="${prefix}_key.pem"
 cert_path="${prefix}_cert.pem"
 chain_path="${prefix}_chain.pem"
-if [ -e "$key_path" ]; then
-  echo "$key_path exists" >&2
+if [ -z "$force" ] && [ -e "$key_path" ]; then
+  echo "$key_path already exists; use --force to overwrite it" >&2
   exit 1
 fi
 
@@ -94,6 +103,7 @@ if [ -n "$code" ]; then
     exit 1
   fi
   if [ -n "$token_file" ]; then
+    rm -f "$token_file"
     (umask 077; printf "%s\n" "$token" > "$token_file")
     echo "Token written to $token_file"
   fi
@@ -138,5 +148,5 @@ fi
 
 jq -r .certificate "$tmp/response" > "$cert_path"
 jq -r .chain "$tmp/response" > "$chain_path"
-mv "$tmp/key.pem" "$key_path"
+mv -f "$tmp/key.pem" "$key_path"
 echo "Certificate $(jq -r .serial "$tmp/response") written to $cert_path, its chain to $chain_path and its key to $key_path"

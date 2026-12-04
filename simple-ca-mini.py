@@ -410,9 +410,10 @@ def make_cert(subject_name, sans, ca_dir, cert_dir, cert_type, days):
 
 # ---- cert pfx ---------------------------------------------------------------
 
-def make_pfx(cert_path, ca_dir, password):
+def make_pfx(cert_path, ca_dir, password, force):
     """Write a PKCS#12 bundle of the certificate at cert_path, its key and the chain of the CA in
-    ca_dir that signed it next to the certificate."""
+    ca_dir that signed it next to the certificate. An existing bundle is overwritten only with
+    force."""
     cert_dir = os.path.dirname(cert_path) or "."
     base = os.path.basename(cert_path)
     cert_name = base[:-len("_cert.pem")] if base.endswith("_cert.pem") else base
@@ -423,8 +424,8 @@ def make_pfx(cert_path, ca_dir, password):
     if not os.path.isfile(cert_path) or not os.path.isfile(key_path):
         raise CAError("certificate or key not found")
     root_dir, issuing_ca = locate_ca(ca_dir)
-    if os.path.exists(pfx_path):
-        raise CAError("PKCS#12 (PFX) file already exists, aborting generation")
+    if not force and os.path.exists(pfx_path):
+        raise CAError(f"{pfx_path} already exists; use --force to overwrite it")
 
     print("Generating PKCS#12 (PFX) file...", end="", flush=True)
     chain = [cert_path, os.path.join(root_dir, "ca_cert.pem")]
@@ -601,8 +602,9 @@ def main():
     p = cert.add_parser("pfx", help="create a PKCS#12 (PFX) bundle of a certificate")
     p.add_argument("--ca-dir", help="directory of the CA that signed the certificate")
     p.add_argument("--password", default="changeit", help="PFX password (default: changeit)")
+    p.add_argument("--force", action="store_true", help="overwrite the PFX file when it exists")
     p.add_argument("cert_path", metavar="CERT_PATH")
-    p.set_defaults(run=lambda a, ca_dir: make_pfx(a.cert_path, ca_dir, a.password))
+    p.set_defaults(run=lambda a, ca_dir: make_pfx(a.cert_path, ca_dir, a.password, a.force))
 
     p = groups.add_parser("serve", help="serve the CA certificates over HTTP")
     p.add_argument("--ca-dir", help="directory of the root CA or of one of its issuing CAs")

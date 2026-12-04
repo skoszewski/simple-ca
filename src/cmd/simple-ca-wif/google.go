@@ -511,6 +511,7 @@ func runGoogleMachine(args []string) error {
 	caURL := fs.String("ca-url", "", "`URL` of the CA at serve, as the machine reaches it: the URL of serve for the root\n"+
 		"CA, followed by /NAME for the issuing CA NAME of --ca-dir (default: the issuer of the CA)")
 	outputDir := fs.String("output-dir", ".", "`directory` of NAME.token and federation.json")
+	force := fs.Bool("force", false, "overwrite NAME.token and federation.json when they exist")
 	var rest []string
 	for fs.Parse(args); fs.NArg() > 0; fs.Parse(args) {
 		rest, args = append(rest, fs.Arg(0)), fs.Args()[1:]
@@ -536,30 +537,20 @@ func runGoogleMachine(args []string) error {
 		setupValid = otcValid
 	}
 
-	// The files of the machine are made empty first, and removed unless the command succeeds.
+	// The files of the machine are made first, and put in place once their content is known.
 	configPath := filepath.Join(*outputDir, client.DefaultConfig)
 	tokenPath := filepath.Join(*outputDir, name+".token")
-	var files []*os.File
-	succeeded := false
-	defer func() {
-		for _, f := range files {
-			f.Close()
-			if !succeeded {
-				os.Remove(f.Name())
-			}
-		}
-	}()
-	configFile, err := os.OpenFile(configPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	configFile, err := client.CreateFile(configPath, 0o644, *force)
 	if err != nil {
-		return fmt.Errorf("%w; federation.json is written as a new file", err)
+		return err
 	}
-	files = append(files, configFile)
-	var tokenFile *os.File
+	defer configFile.Discard()
+	var tokenFile *client.PendingFile
 	if !*otc {
-		if tokenFile, err = os.OpenFile(tokenPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600); err != nil {
-			return fmt.Errorf("%w; the token is written to a new file", err)
+		if tokenFile, err = client.CreateFile(tokenPath, 0o600, *force); err != nil {
+			return err
 		}
-		files = append(files, tokenFile)
+		defer tokenFile.Discard()
 	}
 
 	// The token type gives the provider, and the principal the subject of NAME.
@@ -670,8 +661,7 @@ func runGoogleMachine(args []string) error {
 	if *otc {
 		fmt.Fprintf(stdout, "token %q: created, setup code %s\n", name, token)
 	} else {
-		_, err := tokenFile.WriteString(token + "\n")
-		if err := cmp.Or(err, tokenFile.Close()); err != nil {
+		if err := tokenFile.Commit(token + "\n"); err != nil {
 			return err
 		}
 		fmt.Fprintf(stdout, "token %q in %q: created\n", name, tokenPath)
@@ -682,11 +672,9 @@ func runGoogleMachine(args []string) error {
 	if err != nil {
 		return err
 	}
-	_, err = configFile.Write(append(b, '\n'))
-	if err := cmp.Or(err, configFile.Close()); err != nil {
+	if err := configFile.Commit(string(b) + "\n"); err != nil {
 		return err
 	}
-	succeeded = true
 	fmt.Fprintf(stdout, "%q: created\n", configPath)
 	return nil
 }

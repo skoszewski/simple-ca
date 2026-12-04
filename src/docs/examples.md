@@ -14,9 +14,9 @@ the module, in `src/cmd/request-cert/`, and the others are in `examples/`:
 | `examples/request-cert.sh` | Bash | `openssl`, `curl` and `jq` |
 
 ```text
-SIMPLE_CA_TOKEN=TOKEN request-cert CA_URL CN [DNS_NAME ...]
-SIMPLE_CA_TOKEN_FILE=FILE request-cert CA_URL CN [DNS_NAME ...]
-[SIMPLE_CA_TOKEN_FILE=NEW_FILE] request-cert --setup-code CODE CA_URL CN [DNS_NAME ...]
+SIMPLE_CA_TOKEN=TOKEN request-cert [--force] CA_URL CN [DNS_NAME ...]
+SIMPLE_CA_TOKEN_FILE=FILE request-cert [--force] CA_URL CN [DNS_NAME ...]
+[SIMPLE_CA_TOKEN_FILE=FILE] request-cert [--force] --setup-code CODE CA_URL CN [DNS_NAME ...]
 ```
 
 - `CA_URL` is the URL of a CA, `https://pki.example.com` for the root CA or
@@ -49,7 +49,8 @@ working directory:
 - `CN_chain.pem` - the certificate and, from an issuing CA, the issuing CA certificate.
 
 A wildcard CN `*.NAME` gives the files `wildcard.NAME_...`. The key is written only once the
-certificate is signed, and an existing key is never overwritten. A refused request prints the
+certificate is signed. An existing key, or the token file of a setup code, is overwritten only
+with `--force`, and is refused before the setup code is used. A refused request prints the
 status and the error of the API, such as
 `403 the token does not allow 'web.example.org'`, and exits with 1.
 
@@ -63,13 +64,14 @@ The Go `request-cert` also takes options, each of which replaces its environment
 ```text
 SIMPLE_CA_TOKEN=TOKEN request-cert [options] CA_URL CN [DNS_NAME ...]
 request-cert --token-file FILE [options] CA_URL CN [DNS_NAME ...]
-request-cert --setup-code CODE [--token-file NEW_FILE] [options] CA_URL CN [DNS_NAME ...]
+request-cert --setup-code CODE [--token-file FILE] [options] CA_URL CN [DNS_NAME ...]
 request-cert --oidc [--no-browser] [--type TYPE] [--name NAME] [--out-dir DIR] SERVE_URL
 request-cert --oidc-device [--type TYPE] [--name NAME] [--out-dir DIR] SERVE_URL
 ```
 
-- `--token-file FILE` - the file holding the token, or, with `--setup-code`, the new file the
-  token is written to, `SIMPLE_CA_TOKEN_FILE` by default. The token is read only from
+- `--force` - overwrites the existing key and, with `--setup-code`, the existing token file.
+- `--token-file FILE` - the file holding the token, or, with `--setup-code`, the file the token is
+  written to, `SIMPLE_CA_TOKEN_FILE` by default. The token is read only from
   `SIMPLE_CA_TOKEN` or the file, never from the command line.
 - `--setup-code CODE` - a one-time setup code, exchanged for the token; with the Go command it may
   come anywhere among the options.
@@ -150,8 +152,8 @@ An error goes to the standard error, and the program exits with status 1.
 Both leave out a path of the URL, so the URL of a CA such as
 `https://pki.example.com:8443/servers` works too. `--token-file`, or else
 `SIMPLE_CA_TOKEN_FILE`, makes `token-setup` write the token to that file, mode 0600, in place of
-printing it; the file must not exist yet, which is checked before the code is used. `--version`
-prints its version.
+printing it. It overwrites an existing file only with `--force`, and checks the file before the
+code is used. `--version` prints its version.
 
 `./build.mjs` builds it as `bin/token-setup` beside `bin/simple-ca`, and the release archives
 and the container image hold it too. With Go installed, it is also installed on its own:
@@ -202,8 +204,8 @@ environment variable replaces it, and an option replaces both:
   either. It has no option, so it never shows in the list of processes.
 - A relative `token_file` of the file is read relative to the file. A key the table does not name
   is refused, and so is a `--config` file that does not exist.
-- `api` writes the token to `token_file`, mode 0600, a file that does not exist yet, and prints it
-  without one.
+- `api` writes the token to `token_file`, mode 0600, and prints it without one. It overwrites an
+  existing file only with `--force`.
 
 ```json
 {
@@ -238,8 +240,9 @@ An empty environment variable replaces nothing.
   "id_token": JWT, "expiration_time": SECONDS}`, or on an error
   `{"version": 1, "success": false, "code": "request-token", "message": ...}` with status 1.
 
-`google-cred-config` writes the credential file, `cred.json`, or the new file of `--output-file`,
-mode 0600, for the provider, impersonating `service_account` when it is set:
+`google-cred-config` writes the credential file, `cred.json` or that of `--output-file`, mode 0600,
+overwriting an existing one only with `--force`, for the provider, impersonating `service_account`
+when it is set:
 
 - `--credential-source executable`, the default, makes Google run
   `request-token jwt --google-executable --config FILE` for each JWT, with the absolute paths of

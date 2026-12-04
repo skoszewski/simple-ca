@@ -53,7 +53,7 @@ func TestPrivateFileModes(t *testing.T) {
 		if _, err := MakeCert("web.example.com", nil, issuingDir, certDir, "server", 30, nil, nil, ""); err != nil {
 			t.Fatal(err)
 		}
-		if err := MakePFX(filepath.Join(certDir, "web_cert.pem"), issuingDir, ""); err != nil {
+		if err := MakePFX(filepath.Join(certDir, "web_cert.pem"), issuingDir, "", false); err != nil {
 			t.Fatal(err)
 		}
 		for path, want := range map[string]os.FileMode{

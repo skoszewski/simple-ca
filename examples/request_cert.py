@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """Request a server certificate from the signing API of simple-ca serve.
 
-Usage: SIMPLE_CA_TOKEN=TOKEN request_cert.py CA_URL CN [DNS_NAME ...]
-       SIMPLE_CA_TOKEN_FILE=FILE request_cert.py CA_URL CN [DNS_NAME ...]
-       [SIMPLE_CA_TOKEN_FILE=NEW_FILE] request_cert.py --setup-code CODE CA_URL CN [DNS_NAME ...]
+Usage: SIMPLE_CA_TOKEN=TOKEN request_cert.py [--force] CA_URL CN [DNS_NAME ...]
+       SIMPLE_CA_TOKEN_FILE=FILE request_cert.py [--force] CA_URL CN [DNS_NAME ...]
+       [SIMPLE_CA_TOKEN_FILE=FILE] request_cert.py [--force] --setup-code CODE CA_URL CN [DNS_NAME ...]
 
 A setup code is exchanged for the token at /api/token-setup of the server of CA_URL first; the
-token is written to SIMPLE_CA_TOKEN_FILE, a file that does not exist yet, when it is set. The
-openssl command makes an EC P-256 key and a certificate signing request for the CN, with the
+token is written to SIMPLE_CA_TOKEN_FILE when it is set. An existing key, or the token file of a
+setup code, is overwritten only with --force. The openssl command makes an EC P-256 key and a certificate signing request for the CN, with the
 CN and the DNS names as its DNS names. The request is sent to the signing API of the CA at
 CA_URL, such as https://pki.example.com/servers, with a token made by simple-ca token create, in
 SIMPLE_CA_TOKEN or in the file SIMPLE_CA_TOKEN_FILE names, the certificate type in
@@ -29,15 +29,26 @@ import urllib.request
 
 def main():
     token, token_file = os.environ.get("SIMPLE_CA_TOKEN", ""), os.environ.get("SIMPLE_CA_TOKEN_FILE", "")
-    args, code = sys.argv[1:], ""
-    if args[:1] == ["--setup-code"] and len(args) >= 2:
-        code, args = args[1], args[2:]
+    args, code, force = sys.argv[1:], "", False
+    while True:
+        if args[:1] == ["--force"]:
+            force, args = True, args[1:]
+        elif args[:1] == ["--setup-code"] and len(args) >= 2:
+            code, args = args[1], args[2:]
+        else:
+            break
     if len(args) < 2 or not (token or token_file or code):
         sys.exit(__doc__.split("\n\n")[1])
     if token and (token_file or code):
         sys.exit("set SIMPLE_CA_TOKEN or SIMPLE_CA_TOKEN_FILE, or give --setup-code, not two of them")
-    if code and token_file and os.path.exists(token_file):
-        sys.exit(f"SIMPLE_CA_TOKEN_FILE: {token_file} exists; the token of --setup-code is written to a new file")
+    url, cn, *names = args
+    url = url.rstrip("/").removesuffix("/api/sign") + "/api/sign"
+    prefix = "wildcard." + cn[2:] if cn.startswith("*.") else cn
+    key_path, cert_path, chain_path = f"{prefix}_key.pem", f"{prefix}_cert.pem", f"{prefix}_chain.pem"
+    # The files are checked before the setup code is used.
+    for path in [key_path] + ([token_file] if code and token_file else []):
+        if not force and os.path.exists(path):
+            sys.exit(f"{path} already exists; use --force to overwrite it")
     if code:
         parts = urllib.parse.urlsplit(args[0])
         if not parts.scheme or not parts.netloc:
@@ -58,6 +69,8 @@ def main():
         except urllib.error.URLError as e:
             sys.exit(f"{setup_url}: {e.reason}")
         if token_file:
+            if force and os.path.exists(token_file):
+                os.remove(token_file)
             with open(os.open(token_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as f:
                 f.write(token + "\n")
             print(f"Token written to {token_file}")
@@ -69,12 +82,6 @@ def main():
             sys.exit(f"SIMPLE_CA_TOKEN_FILE: {e}")
         if not token:
             sys.exit(f"SIMPLE_CA_TOKEN_FILE: {token_file} is empty")
-    url, cn, *names = args
-    url = url.rstrip("/").removesuffix("/api/sign") + "/api/sign"
-    prefix = "wildcard." + cn[2:] if cn.startswith("*.") else cn
-    key_path, cert_path, chain_path = f"{prefix}_key.pem", f"{prefix}_cert.pem", f"{prefix}_chain.pem"
-    if os.path.exists(key_path):
-        sys.exit(f"{key_path} exists")
 
     with tempfile.TemporaryDirectory(dir=".") as tmp:
         new_key = os.path.join(tmp, "key.pem")

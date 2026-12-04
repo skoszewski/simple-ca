@@ -52,7 +52,7 @@ simple-ca-mini.py ca create   [--ca-dir DIR] [--days N] [--ca-url URL]
                               [--issuing-ca NAME] CA_NAME
 simple-ca-mini.py cert create [--ca-dir DIR] [--cert-dir DIR] [--days N]
                               [--type server|user|none] CN|EMAIL [EMAIL|CN] [SAN ...]
-simple-ca-mini.py cert pfx    [--ca-dir DIR] [--password PASS] CERT_PATH
+simple-ca-mini.py cert pfx    [--ca-dir DIR] [--password PASS] [--force] CERT_PATH
 simple-ca-mini.py serve       [--ca-dir DIR] [--address ADDRESS] [--port PORT]
 simple-ca-mini.py --version
 ```
@@ -128,7 +128,8 @@ Creates `{name}.pfx` next to `CERT_PATH` from the certificate, its key and the c
 the CA directory, which signed it: the root CA, and the issuing CA when the CA directory holds
 one. The password defaults to `changeit` and reaches `openssl` through its environment. The
 bundle is encrypted with AES-256-CBC and PBKDF2, with a SHA-256 MAC, the defaults of OpenSSL 3,
-and written readable by its owner alone. A `{name}.pfx` that exists is refused.
+and written readable by its owner alone. An existing `{name}.pfx` is overwritten only with
+`--force`.
 
 ### serve
 
