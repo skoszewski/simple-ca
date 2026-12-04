@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.24.12
+
+fix: the Google credential file has paths that the Python libraries and gcloud read on Windows.
+
+- request-token google-cred-config writes the paths of the credential file with / on Windows, in the
+  command of the source executable and in the file of the source file.
+- A path with a space in the command of the source executable is in double quotes, on every system.
+
 ## 1.24.11
 
 update: build.mjs docker has the subcommands build and push, and build does not push.

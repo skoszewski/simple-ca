@@ -560,7 +560,8 @@ func TestGoogleCredConfig(t *testing.T) {
 		cred["token_url"] != client.STSURL ||
 		cred["service_account_impersonation_url"] != "https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/"+
 			url.PathEscape(testEmail)+":generateAccessToken" ||
-		executable["command"] != program+" jwt --google-executable --config "+config || executable["timeout_millis"] != float64(30000) {
+		executable["command"] != filepath.ToSlash(program)+" jwt --google-executable --config "+filepath.ToSlash(config) ||
+		executable["timeout_millis"] != float64(30000) {
 		t.Errorf("cred.json:\n%s", b)
 	}
 	if info, err := os.Stat("cred.json"); err == nil && runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
@@ -570,6 +571,20 @@ func TestGoogleCredConfig(t *testing.T) {
 	wantError(t, "an existing credential file", err, `"cred.json" already exists; use --force to overwrite it`)
 	if _, _, err = runCaptured(t, "google-cred-config", "--force"); err != nil {
 		t.Errorf("google-cred-config --force: %v", err)
+	}
+
+	// A path with a space is one argument of the command, in double quotes.
+	spaced := filepath.Join(t.TempDir(), "App 01", client.DefaultConfig)
+	if err := os.Mkdir(filepath.Dir(spaced), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, spaced, fmt.Sprintf(`{"provider": %q}`, testProvider))
+	if _, _, err = runCaptured(t, "google-cred-config", "--config", spaced, "--output-file", "spaced-cred.json"); err != nil {
+		t.Fatalf("google-cred-config of a path with a space: %v", err)
+	}
+	b, err = os.ReadFile("spaced-cred.json")
+	if want := `--config \"` + filepath.ToSlash(spaced) + `\""`; err != nil || !strings.Contains(string(b), want) {
+		t.Errorf("spaced-cred.json: %v\n%s", err, b)
 	}
 
 	// The source file is the file of the JWT, without the impersonation of a service account.
@@ -587,7 +602,7 @@ func TestGoogleCredConfig(t *testing.T) {
 	}
 	source, _ := cred["credential_source"].(map[string]any)
 	format, _ := source["format"].(map[string]any)
-	if source["file"] != jwtPath || format["type"] != "text" || cred["service_account_impersonation_url"] != nil {
+	if source["file"] != filepath.ToSlash(jwtPath) ||format["type"] != "text" || cred["service_account_impersonation_url"] != nil {
 		t.Errorf("file-cred.json:\n%s", b)
 	}
 }

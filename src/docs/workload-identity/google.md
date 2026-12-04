@@ -352,8 +352,10 @@ existing one only with `--force`. The JWT comes from one of two sources; choose 
 By default, the credential file holds the command
 `request-token jwt --google-executable --config FILE`, with the absolute paths of `request-token`
 and of `federation.json`, and Google's client libraries run it whenever they need a JWT. They run
-it only with `GOOGLE_EXTERNAL_ACCOUNT_ALLOW_EXECUTABLES=1`. A program that uses Application
-Default Credentials finds the credential file with `GOOGLE_APPLICATION_CREDENTIALS`:
+it only with `GOOGLE_EXTERNAL_ACCOUNT_ALLOW_EXECUTABLES=1`. A path with a space is in double
+quotes; Google's Go libraries do not accept it, so their programs need both files in paths
+without spaces. A program that uses Application Default Credentials finds the credential file
+with `GOOGLE_APPLICATION_CREDENTIALS`:
 
 ```sh
 CRED_FILE=$PWD/cred.json

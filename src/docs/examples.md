@@ -242,11 +242,14 @@ An empty environment variable replaces nothing.
 
 `google-cred-config` writes the credential file, `cred.json` or that of `--output-file`, mode 0600,
 overwriting an existing one only with `--force`, for the provider, impersonating `service_account`
-when it is set:
+when it is set. The paths it holds are absolute, with `/` on Windows too, such as
+`C:/App01/federation.json`:
 
 - `--credential-source executable`, the default, makes Google run
   `request-token jwt --google-executable --config FILE` for each JWT, with the absolute paths of
-  this program and of the configuration file, which must exist;
+  this program and of the configuration file, which must exist, a path with a space in double
+  quotes, which the Python and Node.js libraries and gcloud accept; the Go libraries split the
+  command at every space, so they need paths without spaces;
 - `--credential-source file --jwt-file FILE` makes Google read the JWT of the file, which
   `jwt --output` keeps fresh.
 

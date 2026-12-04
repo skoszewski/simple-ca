@@ -461,8 +461,16 @@ func runGoogleCredConfig(args []string) error {
 		if err != nil {
 			return err
 		}
+		// Python's libraries take a backslash of the command as an escape, and split it at spaces
+		// outside double quotes.
+		paths := []string{filepath.ToSlash(program), filepath.ToSlash(config)}
+		for i, path := range paths {
+			if strings.Contains(path, " ") {
+				paths[i] = `"` + path + `"`
+			}
+		}
 		cred["credential_source"] = map[string]any{"executable": map[string]any{
-			"command":        program + " jwt --google-executable --config " + config,
+			"command":        paths[0] + " jwt --google-executable --config " + paths[1],
 			"timeout_millis": 30000,
 		}}
 	case "file":
@@ -473,7 +481,8 @@ func runGoogleCredConfig(args []string) error {
 		if err != nil {
 			return err
 		}
-		cred["credential_source"] = map[string]any{"file": path, "format": map[string]string{"type": "text"}}
+		cred["credential_source"] = map[string]any{"file": filepath.ToSlash(path),
+			"format": map[string]string{"type": "text"}}
 	default:
 		return fmt.Errorf("unknown credential source %q: must be executable or file", *source)
 	}
