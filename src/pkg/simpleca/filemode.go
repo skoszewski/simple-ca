@@ -81,11 +81,12 @@ func WritePrivateFile(path string, data []byte) error {
 }
 
 // ReplaceFile writes data to the file at path through PATH.tmp, which then replaces it, so a reader
-// and an interrupted write find the old or the new content. A new file gets mode, less the umask;
-// an existing file, or the target of a symbolic link, keeps its mode, owner and group, and is
-// written in place when the owner or group cannot be given to PATH.tmp. The caller holds a lock
-// that keeps other writers of path away.
-func ReplaceFile(path string, data []byte, mode os.FileMode) error {
+// and an interrupted write find the old or the new content. A new file gets mode, less the umask,
+// or, when model names a file, the mode of that file and, when the account may give them, its owner
+// and group. An existing file, or the target of a symbolic link, keeps its mode, owner and group,
+// and is written in place when the owner or group cannot be given to PATH.tmp. The caller holds a
+// lock that keeps other writers of path away.
+func ReplaceFile(path string, data []byte, mode os.FileMode, model string) error {
 	if target, err := filepath.EvalSymlinks(path); err == nil {
 		path = target
 	} else if !errors.Is(err, os.ErrNotExist) {
@@ -113,6 +114,17 @@ func ReplaceFile(path string, data []byte, mode os.FileMode) error {
 			return err
 		}
 		if err := f.Chmod(info.Mode().Perm()); err != nil {
+			return err
+		}
+	} else if model != "" {
+		like, err := os.Stat(model)
+		if err != nil {
+			return err
+		}
+		if err := KeepOwner(tmp, like); err != nil && !errors.Is(err, os.ErrPermission) {
+			return err
+		}
+		if err := f.Chmod(like.Mode().Perm()); err != nil {
 			return err
 		}
 	}

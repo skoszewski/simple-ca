@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.24.9
+
+fix: the certificates name the DER files of the CRL and the CA certificate, as RFC 5280 requires,
+and the CA directory holds both.
+
+- The CRL Distribution Point URL of new certificates and issuing CAs, and of the openssl.cnf that ca
+  create --write-conf writes, ends in crl.crl, which serve answers in DER, in place of crl.pem.
+- ca create and crl create also write ca_cert.crt and crl.crl, the CA certificate and the CRL in
+  DER, so that a web server can publish them without serve. A CA made earlier gets both at its next
+  crl create.
+- A ca_cert.crt or crl.crl that is a symbolic link to a PEM file is replaced by the DER file, and
+  the PEM file stays as it is.
+- Certificates issued earlier keep their crl.pem URL, which serve still answers in PEM.
+- The signing API guide no longer asks to remove the lock file of a killed process by hand.
+
 ## 1.24.8
 
 fix: a killed process no longer leaves a CA locked, crl.pem is replaced at once, and every issued

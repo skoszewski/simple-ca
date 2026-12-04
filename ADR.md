@@ -309,6 +309,23 @@ writes the existing file in place: a command run by an administrator on the CA o
 changes no owner and gives up the atomic replacement. Windows has no owner or mode to copy by
 these calls, so there the new file has those of its writer.
 
+## The certificates name the DER files of the CA
+
+RFC 5280 requires an HTTP URL of a CRL distribution point to give a DER CRL, and one of the CA
+issuers a DER certificate. The certificates therefore name `crl.crl` and `ca_cert.crt`. The CA
+directory holds both files, written with each CRL, so that any web server can publish them,
+`simple-ca-lite`, which has no `serve`, among them. `serve` converts from the PEM files, `crl.pem`
+and `ca_cert.pem`, so that it also publishes a CRL made with `openssl ca`.
+
+A new DER file takes the mode, owner and group of its PEM file, so that an account that can write
+the one can write the other: a file made by root for the CA of `serve` would otherwise stop the
+CRL runs of `serve`'s account.
+
+A symbolic link at the name of a DER file stays and its target is written, as for the other files,
+unless the target is a PEM file: certificates name `ca_cert.crt`, so an administrator can have
+linked it to `ca_cert.pem`, and writing through that link would overwrite the CA certificate with
+DER.
+
 ## Every issued certificate is kept by its serial in newcerts
 
 The certificate files are named after the subject, which people and servers use, so a later

@@ -114,7 +114,7 @@ func TestReplaceFile(t *testing.T) {
 	}
 	dir := t.TempDir()
 	path, link := filepath.Join(dir, "crl.pem"), filepath.Join(dir, "link.pem")
-	if err := ReplaceFile(path, []byte("first"), 0o600); err != nil {
+	if err := ReplaceFile(path, []byte("first"), 0o600, ""); err != nil {
 		t.Fatal(err)
 	}
 	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o600 {
@@ -135,7 +135,7 @@ func TestReplaceFile(t *testing.T) {
 	if err := os.WriteFile(path+".tmp", []byte("left"), 0o400); err != nil {
 		t.Fatal(err)
 	}
-	if err := ReplaceFile(link, []byte("second"), 0o600); err != nil {
+	if err := ReplaceFile(link, []byte("second"), 0o600, ""); err != nil {
 		t.Fatal(err)
 	}
 	if b, err := io.ReadAll(old); err != nil || string(b) != "first" {
@@ -150,6 +150,14 @@ func TestReplaceFile(t *testing.T) {
 	}
 	if FileExists(path + ".tmp") {
 		t.Error("PATH.tmp is left")
+	}
+	// A new file takes the mode of its model, whatever the umask.
+	copied := filepath.Join(dir, "crl.crl")
+	if err := ReplaceFile(copied, []byte("der"), 0o600, path); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := os.Stat(copied); err != nil || info.Mode().Perm() != 0o664 {
+		t.Errorf("new file with a model: %v, %v, want mode 664", info, err)
 	}
 }
 

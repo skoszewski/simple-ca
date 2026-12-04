@@ -1473,7 +1473,7 @@ func TestAPISignCA(t *testing.T) {
 		t.Error("the certificate has no SKI, or an AKI other than the SKI of the issuing CA")
 	}
 	if fmt.Sprint(crt.IssuingCertificateURL, crt.CRLDistributionPoints) !=
-		"[http://pki.example.com/sub/ca_cert.crt] [http://pki.example.com/sub/crl.pem]" {
+		"[http://pki.example.com/sub/ca_cert.crt] [http://pki.example.com/sub/crl.crl]" {
 		t.Errorf("AIA %v, CDP %v", crt.IssuingCertificateURL, crt.CRLDistributionPoints)
 	}
 	for _, ext := range crt.Extensions {

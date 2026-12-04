@@ -115,8 +115,11 @@ start. `crl create` renews it before its next update.
 
 `--ca-url URL` is stored in `simple-ca.json` and embeds AIA (Authority Information
 Access) and CRL Distribution Point extensions in the issuing CAs and certificates issued from
-then on: `URL/ca_cert.crt` and `URL/crl.pem` for the root CA, `URL/NAME/ca_cert.crt` and
-`URL/NAME/crl.pem` for the issuing CA `NAME`. `--ca-publish-base-url` is an alias of it.
+then on: `URL/ca_cert.crt` and `URL/crl.crl` for the root CA, `URL/NAME/ca_cert.crt` and
+`URL/NAME/crl.crl` for the issuing CA `NAME`, which [serve](serve.md) answers in DER, and which
+another web server can publish as
+[Publishing without serve](directory-layout.md#publishing-without-serve) describes.
+`--ca-publish-base-url` is an alias of it.
 
 `--write-conf` also writes `openssl.cnf`, a configuration of `openssl ca`, to the directory of the
 CA, the root CA or the issuing CA `--issuing-ca`; for a CA that exists, it writes the file again.
@@ -274,7 +277,8 @@ code. The reasons `openssl ca` records for revocations of its own, `certificateH
 `removeFromCRL` and those of `-crl_hold` and `-crl_compromise`, are listed in the CRL as well.
 
 `crl create` writes `crl.pem` of the CA in the CA directory, listing every revoked certificate,
-with the number in `crlnumber`, and raises the number. `--days` defaults to `days.crl` of
+with the number in `crlnumber`, and raises the number. It also writes the CRL and the CA
+certificate in DER, `crl.crl` and `ca_cert.crt`. `--days` defaults to `days.crl` of
 `simple-ca.json`, 30 without it. With `--all`, it
 writes the CRLs of the root CA of the CA directory and of each of its issuing CAs whose key is
 there; a CA that fails does not stop the others, and the command then fails.
@@ -315,7 +319,7 @@ Extended key usage:      serverAuth, clientAuth
 DNS name:                web.example.com
 Authority key ID:        D5:22:EF:64:C5:3E:9D:79:27:C0:0D:14:A8:BB:1E:0A:FB:46:BD:2B
 AIA CA issuers:          http://pki.example.com/servers/ca_cert.crt
-CRL distribution point:  http://pki.example.com/servers/crl.pem
+CRL distribution point:  http://pki.example.com/servers/crl.crl
 SHA-256 fingerprint:     81:02:F1:BB:D7:4D:5E:94:25:D9:A6:61:8C:F4:93:41:80:74:B9:9E:F9:EC:75:E8:03:31:6C:22:85:26:18:27
 Private key:             ENC
 ```
@@ -395,8 +399,8 @@ directories and the `newcerts` directories with the directory mode:
 
 The mode is set when a file or a directory is created, whatever the umask; an existing file keeps
 its mode and owner. The keys, `tokens-db.json` and `acme.json` are replaced by a new file each time
-they change, so they get the mode of the program that changed them last. `crl.pem` and `crlnumber`
-are replaced too and keep their mode and owner, as
+they change, so they get the mode of the program that changed them last. `crl.pem`, `crlnumber`,
+`crl.crl` and `ca_cert.crt` are replaced too and keep their mode and owner, as
 [Locks and CRL files](directory-layout.md#locks-and-crl-files) describes.
 
 The variable lets accounts of one group work on the same CA directory, such as `serve` running as

@@ -355,7 +355,7 @@ func MakeCert(subjectName string, sans []string, caDir, certDir, certType string
 	}
 	if cfg.CAPublishBaseURL != "" {
 		tmpl.IssuingCertificateURL = []string{publishURL + "/ca_cert.crt"}
-		tmpl.CRLDistributionPoints = []string{publishURL + "/crl.pem"}
+		tmpl.CRLDistributionPoints = []string{publishURL + "/crl.crl"}
 	}
 	der, err := x509.CreateCertificate(rand.Reader, tmpl, caCert, key.Public(), caKey)
 	if err != nil {

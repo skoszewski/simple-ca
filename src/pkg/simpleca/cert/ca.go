@@ -257,7 +257,7 @@ func CreateCA(caDir, caName string, days int, issuingCA, baseURL, keyType string
 		}
 		if baseURL != "" {
 			tmpl.IssuingCertificateURL = []string{baseURL + "/ca_cert.crt"}
-			tmpl.CRLDistributionPoints = []string{baseURL + "/crl.pem"}
+			tmpl.CRLDistributionPoints = []string{baseURL + "/crl.crl"}
 		}
 		der, err := x509.CreateCertificate(rand.Reader, tmpl, rootCert, key.Public(), rootKey)
 		if err != nil {

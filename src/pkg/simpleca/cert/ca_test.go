@@ -138,7 +138,7 @@ func TestPublishURLs(t *testing.T) {
 		t.Fatalf("loadCert: %v", err)
 	}
 	if !slices.Equal(issuing.IssuingCertificateURL, []string{base + "/ca_cert.crt"}) ||
-		!slices.Equal(issuing.CRLDistributionPoints, []string{base + "/crl.pem"}) {
+		!slices.Equal(issuing.CRLDistributionPoints, []string{base + "/crl.crl"}) {
 		t.Fatalf("issuing CA URLs: AIA %v CDP %v", issuing.IssuingCertificateURL, issuing.CRLDistributionPoints)
 	}
 
@@ -147,7 +147,7 @@ func TestPublishURLs(t *testing.T) {
 		t.Fatalf("loadCert: %v", err)
 	}
 	if !slices.Equal(leaf.IssuingCertificateURL, []string{base + "/issuing-ca/ca_cert.crt"}) ||
-		!slices.Equal(leaf.CRLDistributionPoints, []string{base + "/issuing-ca/crl.pem"}) {
+		!slices.Equal(leaf.CRLDistributionPoints, []string{base + "/issuing-ca/crl.crl"}) {
 		t.Fatalf("leaf URLs: AIA %v CDP %v", leaf.IssuingCertificateURL, leaf.CRLDistributionPoints)
 	}
 }

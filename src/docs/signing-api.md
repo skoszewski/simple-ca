@@ -190,10 +190,10 @@ dev      2026-11-01 14:43:41 UTC  sign    server      localhost    127.0.0.1   1
 lab      2026-12-01 13:43:41 UTC  sign    server      *            10.0.0.0/8  any             -          0      -
 ```
 
-The commands and `serve` change `tokens-db.json` under a lock: the file `tokens-db.json.lock`
-next to it, holding the PID of the process that has the lock. Other processes wait up to 10
-seconds, then fail and name that PID. If the process was killed, remove the lock file by hand
-once the process is gone.
+The commands and `serve` change `tokens-db.json` under a lock on `tokens-db.json.lock` next to
+it, which holds the PID of the process that has the lock. Other processes wait up to 10 seconds,
+then fail and name that PID. The operating system releases the lock when its process ends, as
+described under [Locks and CRL files](directory-layout.md#locks-and-crl-files).
 
 ## Token page
 
@@ -487,7 +487,7 @@ The certificate is a CA certificate for the key of the request:
 - basic constraints `CA:TRUE, pathlen:0` and key usage `keyCertSign, cRLSign`, both critical, and
   no extended key usage;
 - the subject key identifier, the authority key identifier of the issuing CA, and the AIA and CRL
-  Distribution Point URLs of the issuing CA, `URL/NAME/ca_cert.crt` and `URL/NAME/crl.pem`, with
+  Distribution Point URLs of the issuing CA, `URL/NAME/ca_cert.crt` and `URL/NAME/crl.crl`, with
   `ca_publish_base_url` set;
 - `days` must not end after the issuing CA certificate.
 

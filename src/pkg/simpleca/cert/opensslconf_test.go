@@ -149,7 +149,7 @@ func TestWriteOpenSSLConf(t *testing.T) {
 	}
 	for _, s := range []string{"default_days     = 90", "[ ext_device ]", "[ ext_none ]", "[ ext_server ]", "[ ext_user ]",
 		"extendedKeyUsage       = clientAuth, 1.3.6.1.5.5.7.3.7, 1.3.6.1.4.1.99999.10",
-		"crlDistributionPoints  = URI:http://pki.example.com/issuing-ca/crl.pem"} {
+		"crlDistributionPoints  = URI:http://pki.example.com/issuing-ca/crl.crl"} {
 		if !strings.Contains(string(b), s) {
 			t.Fatalf("the configuration of the issuing CA lacks %q:\n%s", s, b)
 		}
@@ -176,7 +176,7 @@ func TestWriteOpenSSLConf(t *testing.T) {
 	}
 	if !slices.Equal(crt.DNSNames, []string{"dev1.example.com"}) ||
 		!slices.Equal(crt.ExtKeyUsage, []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth, x509.ExtKeyUsageIPSECUser}) ||
-		len(crt.UnknownExtKeyUsage) != 1 || !slices.Equal(crt.CRLDistributionPoints, []string{"http://pki.example.com/issuing-ca/crl.pem"}) {
+		len(crt.UnknownExtKeyUsage) != 1 || !slices.Equal(crt.CRLDistributionPoints, []string{"http://pki.example.com/issuing-ca/crl.crl"}) {
 		t.Fatalf("certificate of openssl ca: DNS %v, EKUs %v %v, CDP %v", crt.DNSNames, crt.ExtKeyUsage, crt.UnknownExtKeyUsage, crt.CRLDistributionPoints)
 	}
 

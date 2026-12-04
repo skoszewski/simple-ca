@@ -208,7 +208,7 @@ func IssueLeaf(caDir, certType string, days int, ekus, kus []string, tmpl *x509.
 			publishURL += "/" + issuingCA
 		}
 		tmpl.IssuingCertificateURL = []string{publishURL + "/ca_cert.crt"}
-		tmpl.CRLDistributionPoints = []string{publishURL + "/crl.pem"}
+		tmpl.CRLDistributionPoints = []string{publishURL + "/crl.crl"}
 	}
 	der, err := x509.CreateCertificate(rand.Reader, tmpl, caCert, pub, caKey)
 	if err != nil {
@@ -268,7 +268,7 @@ func IssueCA(caDir, cn string, days int, pub any) (*x509.Certificate, error) {
 	if cfg.CAPublishBaseURL != "" {
 		publishURL := cfg.CAPublishBaseURL + "/" + issuingCA
 		tmpl.IssuingCertificateURL = []string{publishURL + "/ca_cert.crt"}
-		tmpl.CRLDistributionPoints = []string{publishURL + "/crl.pem"}
+		tmpl.CRLDistributionPoints = []string{publishURL + "/crl.crl"}
 	}
 	der, err := x509.CreateCertificate(rand.Reader, tmpl, caCert, pub, caKey)
 	if err != nil {

@@ -19,6 +19,8 @@ CA_DIR/
   crlnumber                next CRL number of the root CA
   crlnumber.lock           lock of the CRL of the root CA while it is made
   crl.pem                  root CA CRL (ca create, crl create)
+  crl.crl                  crl.pem in DER, to publish (ca create, crl create)
+  ca_cert.crt              ca_cert.pem in DER, to publish (ca create, crl create)
   openssl.cnf              configuration of openssl ca (ca create --write-conf)
   acme.json                ACME accounts and orders of the root CA (serve)
   tokens-db.json           tokens of the root CA (token create)
@@ -41,6 +43,8 @@ CA_DIR/
     crlnumber              next CRL number of the issuing CA
     crlnumber.lock         lock of the CRL of the issuing CA while it is made
     crl.pem                issuing CA CRL (ca create, crl create)
+    crl.crl                crl.pem in DER, to publish (ca create, crl create)
+    ca_cert.crt            ca_cert.pem in DER, to publish (ca create, crl create)
     openssl.cnf            configuration of openssl ca (ca create --write-conf)
     acme.json              ACME accounts and orders of the issuing CA (serve)
     tokens-db.json         tokens of the issuing CA (token create)
@@ -101,6 +105,13 @@ Every CA directory holds the database of `openssl ca`, so the directory can also
   `newcerts` is refused for an issuing CA.
 - `crlnumber` - the number of the next CRL, in hex.
 
+```text
+V	271030213502Z		57926D0E17563988B2B8B0CCD8301FD9C2895CF8	unknown	/CN=web.example.com
+R	271030213502Z	261030213502Z	1A4793AE63C220A5B05D59EBCB19B0B0C2AA8E65	unknown	/CN=alice.example.com
+```
+
+`ca create --write-conf` writes a configuration of `openssl ca` for the CA directory, `openssl.cnf`.
+
 ## Locks and CRL files
 
 While simple-ca changes `index.txt`, `tokens-db.json` or `secrets-db.json`, or makes a CRL, it
@@ -111,16 +122,21 @@ left behind blocks nothing. A command or `serve` waits 10 seconds for a lock ano
 The programs that work on one CA directory at the same time need to be of versions that lock this
 way, and the file system needs to support these locks.
 
-`crlnumber` and `crl.pem` are written to `crlnumber.tmp` and `crl.pem.tmp`, which then replace
-them, so `serve` and every other reader get a whole CRL. The number is raised before the CRL is
-written. The files keep their mode, owner and group; a symbolic link stays, and its target is
-replaced. When the account cannot give the new file that owner and group, as when it is not the
-owner and not root, the file is written in place. On Windows, the new file gets the owner and
-access list of the account that writes it.
+`crlnumber`, `crl.pem`, `crl.crl` and `ca_cert.crt` are each written to a file of the same name
+with `.tmp`, which then replaces it, so `serve` and every other reader get a whole file. The
+number is raised before the CRL is written. The files keep their mode, owner and group; a symbolic
+link stays, and its target is replaced, but a `crl.crl` or `ca_cert.crt` that is a link to a PEM
+file takes the place of the link, so the PEM file stays as it is. When the account cannot give the new file that owner and
+group, as when it is not the owner and not root, the file is written in place. A `crl.crl` or
+`ca_cert.crt` that does not exist yet gets the mode of its PEM file and, when the account may give
+them, its owner and group. On Windows, a new file gets the owner and access list of the account
+that writes it.
 
-```text
-V	271030213502Z		57926D0E17563988B2B8B0CCD8301FD9C2895CF8	unknown	/CN=web.example.com
-R	271030213502Z	261030213502Z	1A4793AE63C220A5B05D59EBCB19B0B0C2AA8E65	unknown	/CN=alice.example.com
-```
+## Publishing without serve
 
-`ca create --write-conf` writes a configuration of `openssl ca` for the CA directory, `openssl.cnf`.
+The certificates of a CA with a [publish URL](configuration.md) name `URL/ca_cert.crt` and
+`URL/crl.crl` for the root CA, and the same below `URL/NAME/` for the issuing CA `NAME`. A web
+server that publishes them in place of [serve](serve.md) offers `ca_cert.crt` and `crl.crl` of
+each CA directory under those names, and no other file of the directory, which holds the private
+keys. [crl create](usage.md#cert-revoke-and-crl-create) renews both files; a CRL made with
+`openssl ca` is written to `crl.pem` alone.

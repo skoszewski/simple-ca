@@ -120,7 +120,7 @@ func WriteOpenSSLConf(caDir string) (string, error) {
 		fmt.Fprintf(&b, "authorityKeyIdentifier = keyid\n")
 		if publishURL != "" {
 			fmt.Fprintf(&b, "authorityInfoAccess    = caIssuers;URI:%s/ca_cert.crt\n", publishURL)
-			fmt.Fprintf(&b, "crlDistributionPoints  = URI:%s/crl.pem\n", publishURL)
+			fmt.Fprintf(&b, "crlDistributionPoints  = URI:%s/crl.crl\n", publishURL)
 		}
 	}
 	if issuingCA == "" {

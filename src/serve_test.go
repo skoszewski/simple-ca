@@ -154,16 +154,16 @@ func TestServe(t *testing.T) {
 	if _, _, page := get("GET", "/"); !strings.Contains(string(page), "<dd>number 2, 0 revoked, next update ") {
 		t.Fatalf("the index page lacks the second CRL of the issuing CA:\n%s", page)
 	}
-	status, typ, body := get("GET", cdp)
+	status, typ, body := get("GET", "/issuing-ca/crl.pem")
 	if status != http.StatusOK || typ != "application/x-pem-file" {
-		t.Fatalf("GET %s: %d %s", cdp, status, typ)
+		t.Fatalf("GET /issuing-ca/crl.pem: %d %s", status, typ)
 	}
 	if block, _ := pem.Decode(body); block == nil || block.Type != "X509 CRL" {
-		t.Fatalf("GET %s is not a PEM CRL:\n%s", cdp, body)
+		t.Fatalf("GET /issuing-ca/crl.pem is not a PEM CRL:\n%s", body)
 	}
-	status, typ, body = get("GET", "/issuing-ca/crl.crl")
+	status, typ, body = get("GET", cdp)
 	if status != http.StatusOK || typ != "application/pkix-crl" {
-		t.Fatalf("GET /issuing-ca/crl.crl: %d %s", status, typ)
+		t.Fatalf("GET %s: %d %s", cdp, status, typ)
 	}
 	crl, err := x509.ParseRevocationList(body)
 	if err != nil || crl.CheckSignatureFrom(issuing) != nil {

@@ -15,6 +15,9 @@ It leaves out everything that is not a certificate command:
 - the `token` and `audit` groups;
 - the session: run without arguments, `simple-ca-lite` prints its usage.
 
+A web server publishes the CA certificates and CRLs instead, as
+[Publishing without serve](directory-layout.md#publishing-without-serve) describes.
+
 ## Installation
 
 The [releases](https://github.com/skoszewski/simple-ca/releases) hold the archive of each

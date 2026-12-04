@@ -303,7 +303,7 @@ func TestShowCert(t *testing.T) {
 		}
 		for _, s := range []string{"CN=Alice Example", "CN=Issuing CA", "valid", "RSA 4096 bits", "CA:", "no",
 			"digitalSignature, contentCommitment", "clientAuth, emailProtection, codeSigning",
-			"alice@example.com", "http://pki.example.com/issuing-ca/crl.pem", fingerprint} {
+			"alice@example.com", "http://pki.example.com/issuing-ca/crl.crl", fingerprint} {
 			if !strings.Contains(b.String(), s) {
 				t.Fatalf("info of %s lacks %q:\n%s", path, s, b.String())
 			}

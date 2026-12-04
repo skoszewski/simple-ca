@@ -75,8 +75,10 @@ func RevocationReason(revoked string) (string, int, error) {
 }
 
 // MakeCRL writes crl.pem of the CA in caDir, listing the certificates its index.txt marks as
-// revoked, with the CRL number of its crlnumber, which it raises first. One CRL of a CA is made at a
-// time, under the lock of crlnumber, and both files are replaced as simpleca.ReplaceFile does.
+// revoked, with the CRL number of its crlnumber, which it raises first, and the DER files crl.crl
+// and ca_cert.crt of the CRL and the CA certificate. One CRL of a CA is made at a time, under the
+// lock of crlnumber, and the files are replaced as simpleca.ReplaceFile does, except that a DER
+// file that is a link to a PEM file takes the place of the link.
 func MakeCRL(caDir string, days int) error {
 	if days < 1 {
 		return errors.New("the validity in days must be a positive integer")
@@ -152,11 +154,38 @@ func MakeCRL(caDir string, days int) error {
 	}
 	// The number is raised before the CRL is written, so an interrupted run skips it, not reuses it.
 	next := new(big.Int).Add(number, big.NewInt(1))
-	if err := simpleca.ReplaceFile(numberPath, []byte(SerialHex(next)+"\n"), 0o644); err != nil {
+	if err := simpleca.ReplaceFile(numberPath, []byte(SerialHex(next)+"\n"), 0o644, ""); err != nil {
 		return err
 	}
-	return simpleca.ReplaceFile(filepath.Join(signingDir, "crl.pem"),
-		pem.EncodeToMemory(&pem.Block{Type: "X509 CRL", Bytes: der}), 0o644)
+	crlPath := filepath.Join(signingDir, "crl.pem")
+	if err := simpleca.ReplaceFile(crlPath, pem.EncodeToMemory(&pem.Block{Type: "X509 CRL", Bytes: der}), 0o644, ""); err != nil {
+		return err
+	}
+	// The DER files the certificates name, for a web server that publishes the CA in place of serve.
+	for _, file := range []struct {
+		name, model string
+		data        []byte
+	}{{"crl.crl", crlPath, der}, {"ca_cert.crt", caCertPath, caCert.Raw}} {
+		path := filepath.Join(signingDir, file.name)
+		// A link to a PEM file is removed, so the DER does not overwrite its target.
+		if info, err := os.Lstat(path); err == nil && info.Mode()&os.ModeSymlink != 0 {
+			b, err := os.ReadFile(path)
+			if err != nil && !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
+			if block, _ := pem.Decode(b); block != nil {
+				if err := os.Remove(path); err != nil {
+					return err
+				}
+			}
+		} else if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		if err := simpleca.ReplaceFile(path, file.data, 0o644, file.model); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // AuditCRL audits the CRL of the CA in caDir that MakeCRL wrote, by its number, with the actor
