@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.24.11
+
+update: build.mjs docker has the subcommands build and push, and build does not push.
+
+- build.mjs docker takes the subcommand build or push; docker alone is refused.
+- build.mjs docker build loads the images into the local image store and has no --push.
+- build.mjs docker push tags the built image of the version for --registry and pushes it without
+  building; --full pushes simple-ca-full too.
+- build.mjs publish --push builds the images and then pushes them as docker push does.
+
 ## 1.24.10
 
 fix: the programs say plainly that a file already exists, and overwrite it with --force.

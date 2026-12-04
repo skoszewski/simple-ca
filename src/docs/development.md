@@ -30,7 +30,7 @@ The actions have a section each:
 - [Sum files](#sum-files): `sums`;
 - [Debian packages](#debian-packages): `deb`;
 - [apt repository](#apt-repository): `apt`;
-- [Container images](#container-images): `docker`;
+- [Container images](#container-images): `docker build` and `docker push`;
 - [Internal releases](#internal-releases): `dist`.
 
 [Image workflows](#image-workflows) has the commands that build the images of an internal and of
@@ -55,8 +55,8 @@ The commands that build the images of a release, in order. An internal release i
 packages come from the local `./build.mjs dist`. A public release is made by
 `./release.mjs --push`: its tag `vX.Y.Z` makes the GitHub workflow build the archives and the
 Debian packages and publish them as a release (see [Release workflow](#release-workflow) and
-[Releasing](#releasing)). `--registry` and `--push` put the images in a registry; the examples
-use `./build.mjs docker`.
+[Releasing](#releasing)). `./build.mjs docker build` builds the images, and
+`./build.mjs docker push` puts them in a registry.
 
 `simple-ca-full` also needs the [builder image](#builder-image), built once with
 `./build.mjs setup`, and a [signing key](#signing-key) for its apt repository; a key without a
@@ -68,7 +68,8 @@ passphrase omits `--passphrase-file`.
 REGISTRY=registry.example.com
 
 ./release.mjs --no-tag
-./build.mjs docker --registry "$REGISTRY" --push
+./build.mjs docker build
+./build.mjs docker push --registry "$REGISTRY"
 ```
 
 ### Internal release of simple-ca-full
@@ -87,15 +88,16 @@ export SIMPLE_CA_GPG_PASSPHRASE_FILE=$HOME/.config/simple-ca/apt-signing-key.pas
 ./build.mjs dist --all --dpkg
 ./build.mjs apt --key "$SIMPLE_CA_GPG_KEY_FILE" --passphrase-file "$SIMPLE_CA_GPG_PASSPHRASE_FILE"
 ./build.mjs sums
-./build.mjs docker --registry "$REGISTRY" --push --full
+./build.mjs docker build --full
+./build.mjs docker push --registry "$REGISTRY" --full
 ```
 
-`./build.mjs publish` runs `dist --dpkg`, `apt`, `sums` and `docker` in turn, with their options:
-`--all` of `dist`, `--key` and `--passphrase-file` of `apt`, which also come from
-`SIMPLE_CA_GPG_KEY_FILE` and `SIMPLE_CA_GPG_PASSPHRASE_FILE`, `--registry`, `--push`, `--full`
-and the platforms of `docker`, and `--glob`, the glob of `sums`. `apt` signs the packages of
+`./build.mjs publish` runs `dist --dpkg`, `apt`, `sums` and `docker build` in turn, with their
+options: `--all` of `dist`, `--key` and `--passphrase-file` of `apt`, which also come from
+`SIMPLE_CA_GPG_KEY_FILE` and `SIMPLE_CA_GPG_PASSPHRASE_FILE`, `--registry`, `--full` and the
+platforms of `docker build`, and `--glob`, the glob of `sums`. `apt` signs the packages of
 `dist/` into the `APT` directory of `--full`, `apt/` by default, and `sums` writes the sum files
-of its `DL` directory, `dist/` by default. It builds with `docker` alone:
+of its `DL` directory, `dist/` by default. With `--push`, `publish` then runs `docker push`:
 
 ```sh
 ./release.mjs --no-tag
@@ -108,7 +110,8 @@ of its `DL` directory, `dist/` by default. It builds with `docker` alone:
 REGISTRY=registry.example.com
 
 ./release.mjs --push
-./build.mjs docker --registry "$REGISTRY" --push
+./build.mjs docker build
+./build.mjs docker push --registry "$REGISTRY"
 ```
 
 ### Public release of simple-ca-full
@@ -329,13 +332,15 @@ PLATFORMS=linux/amd64,linux/arm64
 DOWNLOADS_DIR=dist
 APT_DIR=apt
 
-./build.mjs docker --registry "$REGISTRY" --push --full "$DOWNLOADS_DIR" "$APT_DIR" "$PLATFORMS"
+./build.mjs docker build --full "$DOWNLOADS_DIR" "$APT_DIR" "$PLATFORMS"
+./build.mjs docker push --registry "$REGISTRY" --full
 ```
 
-- `./build.mjs docker` builds `simple-ca:X.Y.Z` and `simple-ca:latest` for the version of the
-  newest `CHANGELOG.md` entry.
-- `--registry` puts the images below a registry, `SIMPLE_CA_REGISTRY` by default, and `--push`
-  pushes them.
+- `./build.mjs docker build` builds `simple-ca:X.Y.Z` and `simple-ca:latest` for the version of the
+  newest `CHANGELOG.md` entry into the local image store.
+- `./build.mjs docker push` pushes them to the registry of `--registry`, `SIMPLE_CA_REGISTRY` by
+  default, without building (see [Docker](docker.md)).
+- `--registry` of `docker build` names the images below a registry.
 - `--prune` removes the local tags of the older versions of both images after the build, all
   but the image tagged `latest`.
 - `--full` also builds `simple-ca-full`, with the release archives of the first directory,
