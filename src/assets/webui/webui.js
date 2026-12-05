@@ -142,7 +142,8 @@ function currentCA() {
   $("ca-picker").replaceChildren(picker({ name: "ca", id: "ca-chooser", labelledBy: "ca-label",
     choices: info.cas.map((ca) => [ca.id, caRole(ca) + ": " + subjectName(ca.subject)]), value: caID, onchange: choose }));
   const ca = info.cas.find((ca) => ca.id === caID);
-  $("ca-theme").textContent = [[":root", ca.theme.light], [':root[data-theme="dark"]', ca.theme.dark]]
+  $("ca-theme").textContent = [[':root:not([data-theme="dark"])', ca.theme.light],
+    [':root:root[data-theme="dark"]', ca.theme.dark]]
     .filter(([, colors]) => colors)
     .map(([selector, colors]) => `${selector} {${Object.entries(colors).map(([role, color]) => ` --${role}: ${color};`).join("")} }\n`)
     .join("");

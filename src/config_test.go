@@ -13,8 +13,8 @@ func TestThemeConfig(t *testing.T) {
 	t.Cleanup(func() { log.SetOutput(os.Stderr) })
 	css, err := themeConfig{Light: map[string]string{"head": "#7c2d12", "action": "oklch(0.55 0.2 40)"},
 		Dark: map[string]string{"head": " darkred "}}.css("simple-ca.json")
-	if err != nil || string(css) != ":root { --action: oklch(0.55 0.2 40); --head: #7c2d12; }\n"+
-		`:root[data-theme="dark"] { --head: darkred; }`+"\n" {
+	if err != nil || string(css) != `:root:not([data-theme="dark"]) { --action: oklch(0.55 0.2 40); --head: #7c2d12; }`+"\n"+
+		`:root:root[data-theme="dark"] { --head: darkred; }`+"\n" {
 		t.Errorf("css: %q, %v, want the variables of both themes", css, err)
 	}
 	if css, err := (themeConfig{}).css("simple-ca.json"); err != nil || css != "" {
@@ -39,7 +39,7 @@ func TestThemeConfig(t *testing.T) {
 		t.Errorf("pageTheme without theme.json: %q, want none", css)
 	}
 	for _, c := range []struct{ file, want string }{
-		{`{"light": {"head": "#7f1d1d"}}`, ":root { --head: #7f1d1d; }\n"},
+		{`{"light": {"head": "#7f1d1d"}}`, `:root:not([data-theme="dark"]) { --head: #7f1d1d; }` + "\n"},
 		{`{"theme": {"light": {"head": "#7f1d1d"}}}`, ""},
 		{`{"light": {"head": "not a colour"}}`, ""},
 	} {

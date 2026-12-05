@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.25.2
+
+fix: the colours of theme.json take effect in the browser.
+
+- The colours of theme.json replace the built-in ones on the pages of serve and in the web UI, where
+  the built-in ones took precedence.
+
 ## 1.25.1
 
 fix: the files that change are synced to the disk and keep their owner, and locking, setup code and

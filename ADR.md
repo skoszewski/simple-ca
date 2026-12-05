@@ -595,6 +595,15 @@ The client code that `request-cert`, `token-setup`, `request-token` and `simple-
 the requests to `serve` and to the clouds and the keys of `federation.json`, is the package
 `pkg/client`, so each program reads and writes `federation.json` with the same code.
 
+## The theme colours win by the specificity of their selectors
+
+The Tailwind browser build appends the stylesheet with the built-in colours after the style of the
+theme, so with equal selectors the built-in colours win. The theme sets its light colours on
+`:root:not([data-theme="dark"])` and its dark ones on `:root:root[data-theme="dark"]`, which
+outrank the built-in selectors in any order, and a role set for the light theme alone keeps its
+built-in dark colour. Built-in colours in a cascade layer would lose to the light colours of the
+theme in the dark theme as well.
+
 ## simple-ca-lite is a program of its own over cert and cli
 
 A host that only makes and signs certificates, such as one keeping a root CA offline, needs no

@@ -85,12 +85,13 @@ var themeColorRE = regexp.MustCompile(`^(#([0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a
 
 // css returns the colours of the theme as the CSS of the pages, which sets the variables of their
 // roles for the light and the dark theme, or an error naming a role or a colour it does not know.
+// Its selectors, also those of webui.js, are more specific than those of the built-in colours.
 func (t themeConfig) css(path string) (template.CSS, error) {
 	var b strings.Builder
 	for _, set := range []struct {
 		name, selector string
 		colors         map[string]string
-	}{{"light", ":root", t.Light}, {"dark", `:root[data-theme="dark"]`, t.Dark}} {
+	}{{"light", `:root:not([data-theme="dark"])`, t.Light}, {"dark", `:root:root[data-theme="dark"]`, t.Dark}} {
 		if len(set.colors) == 0 {
 			continue
 		}
