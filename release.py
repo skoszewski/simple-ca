@@ -4,7 +4,8 @@
 # (C) 2026 Sławomir Koszewski
 #
 # License: MIT (https://opensource.org/license/mit)
-"""Write the entries of CHANGELOG.md and release the newest one: commit it and, with --push, publish it."""
+"""Write the entries of CHANGELOG.md and release the newest one: commit and tag it locally and, with --push,
+publish it."""
 
 import argparse
 import pathlib
@@ -43,7 +44,7 @@ Works on the Git repository of the current directory.
 
   -h, --help         print this help
   -n, --dry-run      print the changes and the git commands instead of making them
-  --no-tag           make an internal release: with --push, push dev alone, without a tag
+  --no-tag           make an internal release without a tag: with --push, push dev alone
   --push             also publish the release on the git remote origin
   --add-entry        add an entry for VERSION above the newest entry, which has to be released
   --modify-entry     replace the newest entry, which must not be released
@@ -58,11 +59,12 @@ pre-release. An entry is released when vVERSION is tagged, or a commit of dev ha
 message. A TEXT starting with "-" is given as --item=TEXT.
 
 A release works on the newest entry, on the branch dev. Without --push, everything is committed with
-the summary, its lines joined with single spaces, as the message. With --push, the entry is
-committed when it is not yet, and the annotated tag vVERSION is made, whose message is the entry and
-the entries since the last tag; main is moved to dev, and dev, main and the tag are pushed to origin
-in one atomic push. An entry x.y.z-N is not tagged: dev and main are pushed. With --no-tag, the entry
-is an internal release: --push pushes dev alone."""
+the summary, its lines joined with single spaces, as the message, and the lightweight tag vVERSION of
+a local release is made. With --push, the entry is committed when it is not yet, and the annotated tag
+vVERSION of a public release is made, in place of a lightweight one, whose message is the entry and
+the entries since the last annotated tag; main is moved to dev, and dev, main and the tag are pushed
+to origin in one atomic push. An entry x.y.z-N is not tagged: dev and main are pushed. With --no-tag,
+the entry is an internal release without a tag: --push pushes dev alone."""
 
 
 class Parser(argparse.ArgumentParser):
@@ -243,7 +245,8 @@ def write_entry(repository, args):
 
 def tag_notes(repository, tags):
     """The notes of a release, the message of its tag: the body of the newest entry followed by the entries
-    released since the last tagged one, each under its own heading. tags are the names of the tags."""
+    released since the last public one, each under its own heading. tags are the names of the annotated tags,
+    those of the public releases."""
     lines, headings = repository.lines, repository.headings
     ends = [*headings[1:], None]
     entries = [(lines[start][3:].split()[0], "\n".join(lines[start + 1:end]).strip())
@@ -254,7 +257,8 @@ def tag_notes(repository, tags):
 
 
 def release(repository, args):
-    """Check the newest entry and commit it and, with --push, tag and push it."""
+    """Check the newest entry and commit it, with a lightweight tag, or with --push an annotated tag that is
+    pushed."""
     newest = repository.entry(0)
     if not newest:
         fail(f'{repository.changelog} has no "## x.y.z" entry')
@@ -266,12 +270,16 @@ def release(repository, args):
     if repository.read("branch", "--show-current") != BRANCH:
         fail(f"a release is made from {BRANCH}")
 
+    # The local tags and their object types: "tag" for the annotated tag of a public release, "commit" for
+    # the lightweight tag of a local one.
+    refs = repository.read("for-each-ref", "refs/tags", "--format=%(objecttype) %(refname:short)").split("\n")
+    tags = {name: kind for kind, name in (ref.split(" ", 1) for ref in refs if ref)}
+
     # The entry is published once the remote has its tag.
-    local_tags = set(repository.read("tag", "--list").split("\n"))
-    refs = repository.read("ls-remote", "--tags", REMOTE, required=True).split("\n")
-    remote_tags = {ref.split("refs/tags/")[1].removesuffix("^{}") for ref in refs if "refs/tags/" in ref}
-    if tag in remote_tags:
-        fail(f"{tag} is published on {REMOTE}; add a new CHANGELOG.md entry first")
+    if args.push:
+        refs = repository.read("ls-remote", "--tags", REMOTE, required=True).split("\n")
+        if any(ref.endswith(f"refs/tags/{tag}") for ref in refs):
+            fail(f"{tag} is published on {REMOTE}; add a new CHANGELOG.md entry first")
 
     # The release commit of an entry is a commit of the branch whose message is the entry's joined summary.
     committed = summary in repository.read("log", "--format=%s", BRANCH).split("\n")
@@ -286,23 +294,29 @@ def release(repository, args):
     if not committed:
         repository.git("add", "-A")
         repository.git("commit", "-m", summary)
+
+    tagging = not args.no_tag and not UNTAGGED.fullmatch(version)
     if not args.push:
+        if tagging and tag not in tags:
+            repository.git("tag", tag)
         return
     if args.no_tag:
         repository.git("push", REMOTE, BRANCH)
         return
-    if UNTAGGED.fullmatch(version):
+    if not tagging:
         repository.git("fetch", ".", f"{BRANCH}:{PUBLISHED}")
         repository.git("push", "--atomic", REMOTE, BRANCH, PUBLISHED)
         return
 
-    # The tag is made once; a tag left by a --push that failed is pushed as it is.
-    if tag not in local_tags:
+    # The annotated tag replaces the lightweight tag of a local release; one left by a --push that failed is
+    # pushed as it is.
+    if tags.get(tag) != "tag":
         with tempfile.TemporaryDirectory(prefix="release-") as directory:
             notes = pathlib.Path(directory) / "notes.md"
-            notes.write_text(tag_notes(repository, local_tags | remote_tags), encoding="utf-8")
+            public = {name for name, kind in tags.items() if kind == "tag"}
+            notes.write_text(tag_notes(repository, public), encoding="utf-8")
             # --cleanup=whitespace keeps the Markdown headings of the notes.
-            repository.git("tag", "-a", tag, "--cleanup=whitespace", "-F", str(notes))
+            repository.git("tag", "-a", "-f", tag, "--cleanup=whitespace", "-F", str(notes))
     repository.git("fetch", ".", f"{BRANCH}:{PUBLISHED}")
     repository.git("push", "--atomic", REMOTE, BRANCH, PUBLISHED, tag)
 

@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.28.2
+
+fix: release.py tags a local release with a lightweight tag and a public one with an annotated tag,
+whose notes hold the entries since the last public release.
+
+- release.py without --push makes the lightweight tag vX.Y.Z of a local release; --no-tag makes a
+  release without a tag.
+- release.py --push makes the annotated tag of a public release, in place of the lightweight tag of
+  a local one; its notes hold the entries since the last annotated tag, those of the local releases
+  included.
+- release.py without --push asks origin for nothing.
+
 ## 1.28.1
 
 fix: build.py publish --full builds the files of simple-ca-full and --download downloads them from

@@ -449,26 +449,28 @@ and `--version` gives it another version. `--item` is repeated for further chang
 with `-` is given as `--item=VALUE`, and `-n` prints the entry instead of writing it.
 
 `./release.py`, run on `dev`, releases the newest entry, without pushing anything: it commits
-everything with the entry's summary as the message. Releases made this way stay on the machine; each
-next one needs a new entry, with a new version.
+everything with the entry's summary as the message and makes the lightweight tag `vx.y.z` of a
+local release on `dev`. Releases made this way stay on the machine, tagged for the builds of a
+local instance; each next one needs a new entry, with a new version.
 
 `./release.py --push` publishes the newest entry on the git remote `origin`:
 
-1. commits everything with the entry's summary as the message, when the entry is not
-   released yet;
-2. makes the annotated tag `vx.y.z` on `dev`, unless an earlier `--push` made it; its message,
-   which the workflow publishes as the release notes, is the entry followed by the entries released
-   since the last tagged one, each under its own heading;
+1. commits everything with the entry's summary as the message, when the entry is not released
+   yet;
+2. makes the annotated tag `vx.y.z` of a public release, in place of the lightweight tag of a
+   local release, unless an earlier `--push` made it; its message, which the workflow publishes as
+   the release notes, is the entry followed by the entries released since the last annotated tag,
+   local releases included, each under its own heading;
 3. fast-forwards `main` to `dev`;
 4. pushes `dev`, `main` and the tag in one atomic push to `origin`; the tag builds and publishes
    the release there.
 
-`./release.py --no-tag` makes an internal release: it commits the entry as `./release.py`
-does, and with `--push` it pushes `dev` alone, without a tag, so `main` stays at the last tagged
-release and nothing is built. The entry goes into the notes of the next tagged release.
+`./release.py --no-tag` makes an internal release without a tag: it commits the entry as
+`./release.py` does, and with `--push` it pushes `dev` alone, so `main` stays at the last tagged
+release and nothing is built. The entry goes into the notes of the next annotated tag.
 
 ```sh
-./release.py                  # release the newest CHANGELOG.md entry, but push nothing
+./release.py                  # release and tag the newest CHANGELOG.md entry, but push nothing
 ./release.py --push           # publish the newest CHANGELOG.md entry on origin
 ./release.py --no-tag --push  # push it to origin as an internal release, on dev alone
 ./release.py -n --push        # print the commands instead of running them
