@@ -64,6 +64,9 @@ const tokenSetupValid = 15 * time.Minute
 // purgeTokens removes from tokens-db.json of caDir, when it exists, the tokens that expired, or
 // were revoked, at least kept ago, every expired token for a kept of zero, and returns their count.
 func purgeTokens(caDir string, kept time.Duration) (int, error) {
+	if err := simpleca.CheckOperable(caDir); err != nil {
+		return 0, err
+	}
 	if !tokens.Exists(caDir) {
 		return 0, nil
 	}
@@ -123,6 +126,9 @@ func renewToken(caDir, name string, valid time.Duration) (string, error) {
 func reissueToken(caDir, name string, valid, setupValid time.Duration, setupClients []string) (string, error) {
 	if valid != 0 && valid < time.Second {
 		return "", errors.New("the validity of a token must be at least 1s")
+	}
+	if err := simpleca.CheckOperable(caDir); err != nil {
+		return "", err
 	}
 	caKeyPath := filepath.Join(caDir, "ca_key.pem")
 	if !simpleca.FileExists(filepath.Join(caDir, "ca_cert.pem")) || !simpleca.FileExists(caKeyPath) {
@@ -1057,7 +1063,10 @@ func signCAWithToken(caDir, token string, client netip.Addr, csrData []byte, bas
 	if rootCert, err = simpleca.LoadCert(filepath.Join(rootDir, "ca_cert.pem")); err != nil {
 		return nil, nil, nil, err
 	}
-	if crt, err = cert.IssueCA(caDir, cn, days, csr.PublicKey); err != nil {
+	if err := tokens.CheckSignCA(caDir); err != nil {
+		return nil, nil, nil, apiErr(http.StatusForbidden, "%v", err)
+	}
+	if crt, err = cert.IssueCA(caDir, cn, days, 0, csr.PublicKey); err != nil {
 		return nil, nil, nil, err
 	}
 	if _, err := storeSigned(db, caDir, name, tok, crt, "ca", fileName, false, client); err != nil {

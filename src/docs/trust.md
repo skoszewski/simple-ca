@@ -46,6 +46,14 @@ The certificates must hold exactly one root CA, a CA certificate signed by its o
 other certificate among them must be a CA certificate the root CA signed. Certificates that do
 not are refused before anything is changed.
 
+## A re-created root CA
+
+`ca create --recreate` gives the root CA a new certificate with the same key and subject, which
+has another fingerprint. `add` of the new `ca_bundle.pem` adds it beside the former one. The
+former certificate still verifies the certificates of the issuing CAs it verified before; a chain
+that needs a longer path length verifies against the new one alone, and a machine holding both may
+choose the former. Remove the former one by its fingerprint from `list`.
+
 ## The commands
 
 - `add` adds the root CA as a trusted root and the issuing CAs as intermediate CAs. On Windows

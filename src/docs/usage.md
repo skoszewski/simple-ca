@@ -8,7 +8,11 @@ write in [directory-layout.md](directory-layout.md).
 
 ```sh
 simple-ca ca create    [--ca-dir DIR] [--days N] [--ca-url URL] [--key-type rsa|ec]
-                       [--issuing-ca NAME] [--path-length N] [--write-conf] CA_NAME
+                       [--issuing-ca NAME] [--path-length N] [--write-conf] [--force] CA_NAME
+simple-ca ca create    --recreate [--ca-dir DIR] [--issuing-ca NAME] [--days N]
+                       [--path-length N] [--ca-url URL] [--write-conf] [--yes] [CA_NAME]
+simple-ca ca create    --csr FILE --issuing-ca NAME [--ca-dir DIR] [--days N]
+                       [--path-length N] [--force] [--yes] [CA_NAME]
 simple-ca ca show      [--ca-dir DIR]
 
 simple-ca cert create  [--ca-dir DIR] [--cert-dir DIR] [--days N] [--type server|user|none]
@@ -83,8 +87,9 @@ creates an issuing CA in `CA_DIR/NAME/`, signed by the root CA in the CA directo
 to `ca_bundle.pem` and to `index.txt` of the root CA. `NAME` is a **kebab-case** name: words of
 lower-case letters and digits joined by hyphens, such as `servers` or `lab-servers`, but not
 `help`, `docs`, `tokens`, `certificates`, `audit`, `downloads` or `apt`, the routes of the pages of
-[serve](serve.md). The CA directory must not hold an issuing CA. A CA that exists is left as it
-is. `--days` defaults to `days.ca` of `simple-ca.json`, 3650 without it; an issuing CA without
+[serve](serve.md). The CA directory must not hold an issuing CA. `ca create` stops, writing
+nothing, when a file it would create exists; [`--force`](#replacing-a-ca-with-one-of-a-new-key)
+replaces the CA. `--days` defaults to `days.ca` of `simple-ca.json`, 3650 without it; an issuing CA without
 either is valid as long as its root CA.
 
 No certificate is issued for longer than its CA: `ca create --issuing-ca`, `cert create`,
@@ -101,8 +106,10 @@ and the reverse.
 below it: `1` by default for the root CA, or `2`, and `0` by default for an issuing CA, or `1`
 under a root CA of path length 2. An issuing CA of path length 0 signs leaves; one of path
 length 1 also signs the issuing CAs of another PKI, with a token of the scope `sign-ca` at
-[`/NAME/api/sign-ca`](signing-api.md#ca-certificates). The certificate of a CA that exists is
-not changed: a hierarchy of three levels starts with `ca create --path-length 2` for its root.
+[`/NAME/api/sign-ca`](signing-api.md#ca-certificates), and one whose
+[certificate signing request](#signing-the-ca-of-another-authority) you hold. A hierarchy of
+three levels needs a root CA of path length 2, made with `--path-length 2` or
+[re-created](#re-creating-a-ca-certificate) with it.
 
 ```sh
 simple-ca ca create --ca-dir /tmp/ca --path-length 2 "My Root CA"
@@ -122,7 +129,8 @@ another web server can publish as
 `--ca-publish-base-url` is an alias of it.
 
 `--write-conf` also writes `openssl.cnf`, a configuration of `openssl ca`, to the directory of the
-CA, the root CA or the issuing CA `--issuing-ca`; for a CA that exists, it writes the file again.
+CA, the root CA or the issuing CA `--issuing-ca`; for a CA that exists with its key and
+`index.txt`, it writes that file alone.
 With it, `openssl ca` signs requests into the same `index.txt`, and simple-ca and `openssl ca`
 can be used side by side:
 
@@ -142,6 +150,94 @@ openssl ca -config /tmp/ca/servers/openssl.cnf -extensions ext_user \
   -in alice.csr -out alice_cert.pem
 openssl ca -config /tmp/ca/servers/openssl.cnf -gencrl -out /tmp/ca/servers/crl.pem
 ```
+
+### Re-creating a CA certificate
+
+`--recreate` signs a new certificate for the CA of `--ca-dir`, or of `--issuing-ca` under the root
+CA of `--ca-dir`, with the key the CA has, which is not written. The certificates and CRLs the CA
+signed stay valid, as the key and the subject are the same.
+
+- The subject, the subject key identifier, the key usages and the other extensions are kept; the
+  serial number is new, and the validity starts now. `CA_NAME`, if given, is the CN of the CA.
+- `--path-length` is kept unless given: `1` or `2` for the root CA, `0` or `1` for an issuing CA,
+  below that of the root CA. A length that a CA certificate it signed no longer fits is refused.
+- `--days` defaults to `days.ca`, without it 3650 for the root CA, and as long as the root CA for
+  an issuing CA. A validity ending before a valid certificate the CA signed is refused.
+- `--ca-url` replaces the AIA and CRL Distribution Point URLs of an issuing CA; without it they
+  are kept.
+- The certificate is shown, and signed when the answer is `y` or `yes`; `--yes` does not ask.
+- The new certificate of an issuing CA is recorded in `index.txt` of the root CA. The former
+  certificate is not revoked.
+- `crl.pem`, `crl.crl`, `ca_cert.crt` and `ca_bundle.pem` are written again, and the former
+  certificate is kept as [a copy](#copies-of-replaced-files).
+
+A new root CA certificate has to reach the machines that trust the root CA, see
+[Trust stores](trust.md#a-re-created-root-ca).
+
+```sh
+simple-ca ca create --recreate --ca-dir /tmp/ca --path-length 2
+```
+
+### Signing the CA of another authority
+
+`--csr FILE` signs a CA certificate for the key of a certificate signing request, for an
+authority that keeps its key, such as the one of a Kubernetes cluster. The signer is the CA of
+`--ca-dir`, the root CA or an issuing CA, and `--issuing-ca NAME` names the directory of the new
+CA, `NAME/` of the root CA.
+
+- The subject is the CN alone, `CA_NAME`, else the CN of the request. The extensions of the
+  request are left out.
+- `--path-length` is `0` by default, and below that of the signer. Signing under an issuing CA
+  needs that CA to be of path length 1.
+- `--days` defaults to `days.ca`, else as long as the signer.
+- The certificate is shown, and signed when the answer is `y` or `yes`; `--yes` does not ask.
+- It is recorded in `index.txt` of the signer and added to `ca_bundle.pem`. `cert revoke` of the
+  signer revokes it, and `crl create` publishes that.
+- `--force` replaces the certificate of such a CA, keeping a copy; without it, an existing
+  certificate stops the command. A CA with a key or an `index.txt` is never written over.
+
+The directory of such a CA holds `ca_cert.pem` and `ca_cert.crt` alone. A directory under the
+root CA with neither `ca_key.pem` nor `index.txt` is an **external CA**, and simple-ca only shows
+and publishes its certificate:
+
+- `ca show` and `cert show` show it;
+- [serve](serve.md) lists it and answers `ca_cert.pem` and `ca_cert.crt`, and `ca_bundle.pem`
+  includes it;
+- `ca create --csr --force` of its signer replaces the certificate, and `cert revoke` of the
+  signer revokes it.
+
+Every other command with it as `--ca-dir` is an error, `cert list` among them, and so is
+`ca create` without `--csr` of its directory, also with `--force`. It has no CRL, tokens, secrets,
+pages or APIs.
+
+```sh
+simple-ca ca create --ca-dir /tmp/ca/partners --issuing-ca k8s --csr k8s.csr
+```
+
+The authority sends its certificates with `ca_cert.pem` of the new CA and of every issuing CA
+above it, so that machines trusting the root CA accept them. A machine that trusts the root CA
+accepts the certificates of every CA below it.
+
+### Replacing a CA with one of a new key
+
+`--force` creates the CA also when its files exist: with a new key, a new certificate, an empty
+database and CRL number 1. The certificates of the former CA do not verify against the new one.
+The former files are kept as copies. An [external CA](#signing-the-ca-of-another-authority) is
+not replaced.
+
+### Copies of replaced files
+
+`--force` and `--recreate` keep a copy of each file they replace, named `SERIAL-` and the name of
+the file, `SERIAL` being the serial number of the replaced CA certificate, or the date and time
+when there is none.
+
+| Copy | Kept by |
+|---|---|
+| `SERIAL-ca_cert.pem` | `--force`, `--recreate` |
+| `SERIAL-ca_key.pem`, `SERIAL-index.txt`, `SERIAL-crlnumber`, `SERIAL-crl.pem` | `--force` |
+
+A copy of a key is as private as the key, encrypted as it was, and `key encrypt` and
+`key decrypt` convert it with the other keys.
 
 ## cert create
 

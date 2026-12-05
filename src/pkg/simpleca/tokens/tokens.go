@@ -249,6 +249,9 @@ func tokensTable(caDir string) (table, ca string, err error) {
 	if err != nil {
 		return "", "", nil
 	}
+	if err := simpleca.CheckOperable(caDir); err != nil {
+		return "", "", err
+	}
 	cfg, err := simpleca.LoadConfig(rootDir)
 	if err != nil {
 		return "", "", err
@@ -621,6 +624,9 @@ func PrepareToken(caDir, name string, fed *TokenFederate, valid time.Duration, s
 		if _, ok := types[t]; !ok && t != "*" {
 			return nil, nil, fmt.Errorf("unknown type %q: must be one of %s or *", t, cert.TypeNames(types))
 		}
+	}
+	if err := simpleca.CheckOperable(caDir); err != nil {
+		return nil, nil, err
 	}
 	caKeyPath := filepath.Join(caDir, "ca_key.pem")
 	if !simpleca.FileExists(filepath.Join(caDir, "ca_cert.pem")) || !simpleca.FileExists(caKeyPath) {

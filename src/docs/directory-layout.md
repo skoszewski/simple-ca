@@ -56,7 +56,16 @@ CA_DIR/
     {name}_cert.pem        certificate issued by the issuing CA
     {name}_key.pem         key of a certificate issued by the issuing CA
     {name}.pfx             PKCS#12 bundle (cert pfx)
+  {external-ca}/
+    ca_cert.pem            certificate of an external CA (ca create --csr)
+    ca_cert.crt            ca_cert.pem in DER, to publish
+  SERIAL-ca_cert.pem       copy of a replaced CA certificate, in its CA directory
 ```
+
+A CA that `ca create --force` replaces also has [copies](usage.md#copies-of-replaced-files) of its
+key, database and CRL. Every CA directory is directly under the root CA, also that of a CA signed
+by an issuing CA, whose certificate names its signer. A
+[external CA](usage.md#signing-the-ca-of-another-authority) has the two files shown.
 
 `{name}` follows the name rules of the certificate type: with the server rules, of the types
 `server` and `none` and of a type of `simple-ca.json` without other rules, it is the CN up to its
@@ -89,7 +98,7 @@ Linux, macOS and Windows without hash symlinks.
 
 ## Certificate database
 
-Every CA directory holds the database of `openssl ca`, so the directory can also be used with
+Every directory of a CA with its key holds the database of `openssl ca`, so the directory can also be used with
 `openssl ca` and `openssl ocsp -index`:
 
 - `index.txt` - one line per certificate the CA issued, the issuing CAs included in that of the

@@ -189,7 +189,8 @@ type webuiRequest struct {
 }
 
 // caDir returns the directory of the CA id, the root CA when id is empty, or false for an id
-// that is not an issuing CA of the root CA, or is not the CA of an issuing CA token.
+// that is not an issuing CA of the root CA, is an external CA, or is not the CA of an issuing CA
+// token.
 func (s *webuiServer) caDir(id string) (string, bool) {
 	if s.userCA != "" && id != s.userCA {
 		return "", false
@@ -197,10 +198,11 @@ func (s *webuiServer) caDir(id string) (string, bool) {
 	if id == "" {
 		return s.rootDir, true
 	}
-	if !simpleca.KebabCaseRE.MatchString(id) || !simpleca.FileExists(filepath.Join(s.rootDir, id, "ca_cert.pem")) {
+	dir := filepath.Join(s.rootDir, id)
+	if !simpleca.IssuingCAExists(s.rootDir, id) || simpleca.CheckOperable(dir) != nil {
 		return "", false
 	}
-	return filepath.Join(s.rootDir, id), true
+	return dir, true
 }
 
 // authenticate takes the bearer token of r, as identify does, the client held back by the guard

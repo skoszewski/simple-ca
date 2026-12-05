@@ -84,6 +84,10 @@ func MakeCRL(caDir string, days int) error {
 		return errors.New("the validity in days must be a positive integer")
 	}
 
+	if err := simpleca.CheckOperable(caDir); err != nil {
+		return err
+	}
+
 	signingDir := caDir
 	caCertPath := filepath.Join(signingDir, "ca_cert.pem")
 	caKeyPath := filepath.Join(signingDir, "ca_key.pem")
@@ -206,6 +210,9 @@ func AuditCRL(caDir string, args ...any) {
 // CA in caDir, for reason, a name of CRLReasons, or for no reason when empty; it returns false
 // when the certificate was revoked already.
 func MarkRevoked(caDir, serial, reason string) (bool, error) {
+	if err := simpleca.CheckOperable(caDir); err != nil {
+		return false, err
+	}
 	unlock, err := simpleca.LockFile(filepath.Join(caDir, indexFile))
 	if err != nil {
 		return false, err

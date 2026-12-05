@@ -87,6 +87,9 @@ func EncodePFX(certPath, caDir, password string) ([]byte, error) {
 // EncodePFXKey returns the PKCS#12 bundle, protected with password, of cert, its key and the
 // chain of the CA in caDir that signed it.
 func EncodePFXKey(key crypto.Signer, cert *x509.Certificate, caDir, password string) ([]byte, error) {
+	if err := simpleca.CheckOperable(caDir); err != nil {
+		return nil, err
+	}
 	rootDir, issuingCA, err := simpleca.LocateCA(caDir)
 	if err != nil {
 		return nil, err

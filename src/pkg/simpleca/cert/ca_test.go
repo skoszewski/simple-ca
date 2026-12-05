@@ -114,8 +114,9 @@ func TestRootExists(t *testing.T) {
 	if err := MakeCA(caDir, "Test CA", 3650, "", "", "rsa"); err != nil {
 		t.Fatalf("makeCA: %v", err)
 	}
-	if err := MakeCA(caDir, "Test CA", 3650, "", "", "rsa"); err != nil {
-		t.Fatalf("makeCA second run: %v", err)
+	if err := MakeCA(caDir, "Test CA", 3650, "", "", "rsa"); err == nil ||
+		!strings.Contains(err.Error(), "already exists; --force") {
+		t.Fatalf("makeCA second run: %v, want an error", err)
 	}
 }
 
@@ -225,8 +226,8 @@ func TestInitialCRL(t *testing.T) {
 			t.Fatalf("the first CRL of %s is valid for %v days, want days.crl, 7", dir, days)
 		}
 	}
-	if err := MakeCA(caDir, "Test CA", 3650, "", "", "rsa"); err != nil {
-		t.Fatalf("makeCA second run: %v", err)
+	if err := MakeCA(caDir, "Test CA", 3650, "", "", "rsa"); err == nil {
+		t.Fatal("makeCA second run: no error")
 	}
 	if b, err := os.ReadFile(filepath.Join(caDir, CRLNumberFile)); err != nil || strings.TrimSpace(string(b)) != "02" {
 		t.Fatalf("ca create of an existing CA changed its CRL number: %q, %v", b, err)
@@ -298,31 +299,31 @@ func TestCAPathLength(t *testing.T) {
 		t.Errorf("default issuing path length %d, want 0", got)
 	}
 	// An issuing CA of path length 1 needs a root CA of path length 2.
-	if err := CreateCA(caDir, "Sub", 0, "sub", "", "ec", 1); err == nil || !strings.Contains(err.Error(), "path length 2") {
+	if err := CreateCA(caDir, "Sub", 0, "sub", "", "ec", 1, false); err == nil || !strings.Contains(err.Error(), "path length 2") {
 		t.Errorf("path length 1 under a root of path length 1: %v, want an error", err)
 	}
 
 	for _, n := range []int{0, 3} {
-		if err := CreateCA(t.TempDir(), "Root", 3650, "", "", "ec", n); err == nil {
+		if err := CreateCA(t.TempDir(), "Root", 3650, "", "", "ec", n, false); err == nil {
 			t.Errorf("root path length %d accepted", n)
 		}
 	}
 
 	// A root CA of path length 2 has issuing CAs of path length 0 and 1, never 2.
 	caDir = t.TempDir()
-	if err := CreateCA(caDir, "Root", 3650, "", "", "ec", 2); err != nil {
+	if err := CreateCA(caDir, "Root", 3650, "", "", "ec", 2, false); err != nil {
 		t.Fatal(err)
 	}
 	if got := pathLen(caDir); got != 2 {
 		t.Errorf("root path length %d, want 2", got)
 	}
-	if err := CreateCA(caDir, "Sub", 0, "sub", "", "ec", 2); err == nil {
+	if err := CreateCA(caDir, "Sub", 0, "sub", "", "ec", 2, false); err == nil {
 		t.Error("issuing path length 2 accepted")
 	}
-	if err := CreateCA(caDir, "Sub", 0, "sub", "", "ec", 1); err != nil {
+	if err := CreateCA(caDir, "Sub", 0, "sub", "", "ec", 1, false); err != nil {
 		t.Fatal(err)
 	}
-	if err := CreateCA(caDir, "Leaves", 0, "leaves", "", "ec", -1); err != nil {
+	if err := CreateCA(caDir, "Leaves", 0, "leaves", "", "ec", -1, false); err != nil {
 		t.Fatal(err)
 	}
 	if got := pathLen(filepath.Join(caDir, "sub")); got != 1 {

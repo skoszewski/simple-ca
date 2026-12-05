@@ -305,6 +305,9 @@ func MakeCert(subjectName string, sans []string, caDir, certDir, certType string
 
 	caCertPath := filepath.Join(caDir, "ca_cert.pem")
 	caKeyPath := filepath.Join(caDir, "ca_key.pem")
+	if err := simpleca.CheckOperable(caDir); err != nil {
+		return nil, err
+	}
 	if !simpleca.FileExists(caCertPath) || !simpleca.FileExists(caKeyPath) {
 		return nil, fmt.Errorf("CA certificate and key not found in %q, which is not a CA directory", caDir)
 	}

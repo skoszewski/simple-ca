@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.25.0
+
+feature: ca create re-creates a CA certificate with the same key and signs the CA of an external
+authority.
+
+- ca create --recreate signs a new certificate for the root CA or an issuing CA with the key it has,
+  also with another path length.
+- ca create --csr signs the CA certificate of an external CA for a certificate signing request, into
+  a directory of the root CA.
+- A directory under the root CA with a ca_cert.pem and neither ca_key.pem nor index.txt is an
+  external CA. Its certificate is only shown and published; every other command with it is an error.
+- ca create stops with an error when a file it would create exists, in place of skipping the CA; ca
+  create --force replaces the CA with one of a new key.
+- Replaced CA files are kept as copies named after the serial number of the replaced certificate.
+- The audit record ca.create gives the path length and the serial number; ca.recreate is a new
+  record.
+
 ## 1.24.14
 
 update: the control scripts build.py and release.py are Python, in place of build.mjs and

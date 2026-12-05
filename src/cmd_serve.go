@@ -84,7 +84,11 @@ func runServe(args []string) error {
 		}
 	}
 	downloadsDir, packagesDir = *downloads, *packages
-	rootDir, _, err := simpleca.LocateCA(cli.ResolveCADir(*caDir))
+	dir := cli.ResolveCADir(*caDir)
+	if err := simpleca.CheckOperable(dir); err != nil {
+		return err
+	}
+	rootDir, _, err := simpleca.LocateCA(dir)
 	if err != nil {
 		return err
 	}
@@ -176,14 +180,8 @@ func runServe(args []string) error {
 		}
 		go func() {
 			for {
-				dirs := []string{rootDir}
-				entries, _ := os.ReadDir(rootDir)
-				for _, e := range entries {
-					if e.IsDir() && simpleca.FileExists(filepath.Join(rootDir, e.Name(), "ca_cert.pem")) {
-						dirs = append(dirs, filepath.Join(rootDir, e.Name()))
-					}
-				}
-				for _, d := range dirs {
+				for _, id := range simpleca.CAIDs(rootDir) {
+					d := filepath.Join(rootDir, id)
 					n, err := purgeTokens(d, kept)
 					if err != nil {
 						slog.Error("serve.error", "message", "could not remove the expired tokens", "dir", d, "error", err.Error())

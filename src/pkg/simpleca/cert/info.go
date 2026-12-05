@@ -294,6 +294,14 @@ func ShowInfo(w io.Writer, caDir string) error {
 	if err != nil {
 		return err
 	}
+	// An external CA has its certificate alone.
+	if simpleca.CheckOperable(signingDir) != nil {
+		tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+		fmt.Fprintf(tw, "Role:\texternal CA %q, signed by %s\n", issuingCA, simpleca.Printable(NameString(cert.Issuer)))
+		fmt.Fprintf(tw, "Directory:\t%s\n", simpleca.Printable(signingDir))
+		WriteCertFields(tw, cert, time.Now())
+		return tw.Flush()
+	}
 	entries, err := ReadIndex(signingDir)
 	if err != nil {
 		return err
@@ -366,6 +374,9 @@ func ListCerts(w io.Writer, caDir string, statuses []string) error {
 	if !DirExists(signingDir) {
 		return fmt.Errorf("CA directory not found: %q", signingDir)
 	}
+	if err := simpleca.CheckOperable(signingDir); err != nil {
+		return err
+	}
 	entries, err := ReadIndex(signingDir)
 	if err != nil {
 		return err
@@ -435,7 +446,7 @@ func CertFiles(dir string) map[string]string {
 	paths, _ := filepath.Glob(filepath.Join(dir, "*_cert.pem"))
 	files := map[string]string{}
 	for _, path := range paths {
-		if filepath.Base(path) == "ca_cert.pem" {
+		if name := filepath.Base(path); name == "ca_cert.pem" || BackupCertRE.MatchString(name) {
 			continue
 		}
 		if cert, err := simpleca.LoadCert(path); err == nil {

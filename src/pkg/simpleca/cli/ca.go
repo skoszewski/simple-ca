@@ -23,71 +23,244 @@
 package cli
 
 import (
+	"crypto/x509"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca"
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca/cert"
+	"github.com/skoszewski/simple-ca/src/pkg/weburl"
 )
+
+// caOptions are the options of ca create, as parsed, with the names of those given.
+type caOptions struct {
+	dir, name, issuingCA, baseURL, keyType, csr string
+	days, pathLen                               int
+	force, yes, writeConf                       bool
+	given                                       map[string]bool
+}
 
 // runCACreate runs ca create.
 func runCACreate(args []string) error {
 	fs := NewFlagSet("ca create", "CA_NAME",
 		"Creates the root CA CA_NAME in --ca-dir, or with --issuing-ca an issuing CA in its subdirectory,\n"+
-			"signed by the root CA. An encrypted root CA key needs its passphrase.")
-	days := fs.Int("days", 3650, "validity period in `days`; an issuing CA is valid as long as its root CA by default")
-	issuingCA := fs.String("issuing-ca", "", "create an issuing CA with this directory `name`")
-	baseURL := fs.String("ca-url", "", "`URL` of serve for the AIA and CRL distribution point extensions, scheme and host\n"+
+			"signed by the root CA. It stops when a file it would create exists.\n\n"+
+			"With --recreate, signs a new certificate for the CA of --ca-dir or --issuing-ca with its key.\n"+
+			"With --csr, signs the certificate of an external CA, which keeps its key, with the CA of --ca-dir, in\n"+
+			"the directory --issuing-ca of the root CA. CA_NAME is optional with both. An encrypted CA key\n"+
+			"needs its passphrase.")
+	var o caOptions
+	fs.IntVar(&o.days, "days", 3650, "validity period in `days`; an issuing CA is valid as long as its signer by default")
+	fs.StringVar(&o.issuingCA, "issuing-ca", "", "directory `name` of the issuing CA")
+	fs.StringVar(&o.baseURL, "ca-url", "", "`URL` of serve for the AIA and CRL distribution point extensions, scheme and host\n"+
 		"only, such as http://pki.example.com")
-	fs.StringVar(baseURL, "ca-publish-base-url", "", "former name of --ca-url")
-	caDir := fs.String("ca-dir", "", "`directory` of the root CA")
-	keyType := fs.String("key-type", "rsa", "`type` of the CA key: rsa (RSA 4096, RS256 tokens) or ec (ECDSA P-256, ES256 tokens)")
-	pathLen := fs.Int("path-length", 0, "path `length` of the CA certificate: 1 or 2 for the root CA, 1 by default; 0 or 1 for\n"+
-		"an issuing CA, 0 by default, 1 only under a root CA of path length 2")
-	writeConf := fs.Bool("write-conf", false, "also write openssl.cnf for the openssl ca command to the CA directory")
-	rest, given, err := ParseArgs(fs, args, 1, 1)
+	fs.StringVar(&o.baseURL, "ca-publish-base-url", "", "former name of --ca-url")
+	caDir := fs.String("ca-dir", "", "`directory` of the root CA; with --csr of the signing CA, with --recreate of the CA")
+	fs.StringVar(&o.keyType, "key-type", "rsa", "`type` of the CA key: rsa (RSA 4096, RS256 tokens) or ec (ECDSA P-256, ES256 tokens)")
+	fs.IntVar(&o.pathLen, "path-length", 0, "path `length` of the CA certificate: 1 or 2 for the root CA, 1 by default; 0 or 1 for\n"+
+		"an issuing CA, 0 by default, 1 only under a CA of path length 2; --recreate keeps it by default")
+	fs.BoolVar(&o.writeConf, "write-conf", false, "also write openssl.cnf for the openssl ca command to the CA directory;\n"+
+		"for a CA that exists, write that file alone")
+	recreate := fs.Bool("recreate", false, "sign a new certificate for the existing CA with the key it has")
+	fs.StringVar(&o.csr, "csr", "", "sign the CA certificate of the certificate signing request in this `file`")
+	fs.BoolVar(&o.force, "force", false, "replace an existing CA with one of a new key, keeping copies of its files; with\n"+
+		"--csr, replace the certificate of an external CA")
+	fs.BoolVar(&o.yes, "yes", false, "with --recreate or --csr, sign without asking")
+	rest, given, err := ParseArgs(fs, args, 0, 1)
 	if err != nil {
 		return err
 	}
-	dir := ResolveCADir(*caDir)
-	if *issuingCA != "" {
-		if err := simpleca.ReadKeyPassphrase(filepath.Join(dir, "ca_key.pem")); err != nil {
+	o.dir, o.given = ResolveCADir(*caDir), given
+	if len(rest) == 1 {
+		o.name = rest[0]
+	}
+	if !given["path-length"] {
+		o.pathLen = -1
+	}
+	switch {
+	case *recreate && o.csr != "":
+		return errors.New("--recreate and --csr are not given together")
+	case *recreate && o.force:
+		return errors.New("--recreate keeps the key, which --force replaces; give one of them")
+	case o.yes && !*recreate && o.csr == "":
+		return errors.New("--yes needs --recreate or --csr")
+	case o.csr != "" && o.issuingCA == "":
+		return errors.New("--csr needs --issuing-ca, the directory of the new CA")
+	case o.csr != "" && (o.writeConf || o.baseURL != ""):
+		return errors.New("--csr takes neither --write-conf nor --ca-url; the URLs are those of the signing CA")
+	case *recreate:
+		return recreateCA(o)
+	case o.csr != "":
+		return signCA(o)
+	case len(rest) == 0:
+		fmt.Fprintf(fs.Output(), "%s: wrong number of arguments\n", fs.Name())
+		fs.Usage()
+		return ErrUsage
+	}
+
+	target := filepath.Join(o.dir, o.issuingCA)
+	// A complete CA that exists takes its openssl.cnf alone.
+	if _, id, err := simpleca.LocateCA(o.dir); o.writeConf && !o.force && err == nil && id == "" &&
+		simpleca.FileExists(filepath.Join(target, "ca_cert.pem")) && simpleca.FileExists(filepath.Join(target, "ca_key.pem")) &&
+		simpleca.FileExists(filepath.Join(target, "index.txt")) {
+		return writeOpenSSLConf(target)
+	}
+	if o.issuingCA != "" {
+		if err := simpleca.ReadKeyPassphrase(filepath.Join(o.dir, "ca_key.pem")); err != nil {
 			return err
 		}
 	}
-	cfg, err := simpleca.LoadConfig(dir)
+	cfg, err := simpleca.LoadConfig(o.dir)
 	if err != nil {
 		return err
 	}
 	switch {
 	case !given["days"] && cfg.Days.CA > 0:
-		*days = cfg.Days.CA
-	case !given["days"] && *issuingCA != "":
-		*days = 0
+		o.days = cfg.Days.CA
+	case !given["days"] && o.issuingCA != "":
+		o.days = 0
 	}
-	if !given["path-length"] {
-		*pathLen = -1
-	}
-	if err := cert.CreateCA(dir, rest[0], *days, *issuingCA, *baseURL, *keyType, *pathLen); err != nil {
+	if err := cert.CreateCA(o.dir, o.name, o.days, o.issuingCA, o.baseURL, o.keyType, o.pathLen, o.force); err != nil {
 		return err
 	}
-	target := dir
-	if *issuingCA != "" {
-		target = filepath.Join(dir, *issuingCA)
+	crt, err := simpleca.LoadCert(filepath.Join(target, "ca_cert.pem"))
+	if err != nil {
+		return err
 	}
-	if crt, err := simpleca.LoadCert(filepath.Join(target, "ca_cert.pem")); *days == 0 && err == nil {
-		*days = int(crt.NotAfter.Sub(crt.NotBefore).Hours() / 24)
-	}
-	pairs := []any{"subject", rest[0], "days", *days, "key_type", *keyType}
-	if crt, err := simpleca.LoadCert(filepath.Join(target, "ca_cert.pem")); err == nil {
-		pairs = append(pairs, "path_length", crt.MaxPathLen)
-	}
-	simpleca.Audit(target, "ca.create", append(pairs, "via", "cli", "actor", simpleca.CLIActor())...)
-	if !*writeConf {
+	simpleca.Audit(target, "ca.create", "subject", o.name, "days", validDays(crt), "key_type", o.keyType,
+		"path_length", crt.MaxPathLen, "serial", cert.SerialHex(crt.SerialNumber), "via", "cli", "actor", simpleca.CLIActor())
+	if !o.writeConf {
 		return nil
 	}
-	path, err := cert.WriteOpenSSLConf(target)
+	return writeOpenSSLConf(target)
+}
+
+// recreateCA runs ca create --recreate.
+func recreateCA(o caOptions) error {
+	target := filepath.Join(o.dir, o.issuingCA)
+	rootDir, id, err := simpleca.LocateCA(target)
+	if err != nil {
+		return err
+	}
+	if err := simpleca.CheckOperable(target); err != nil {
+		return err
+	}
+	old, err := simpleca.LoadCert(filepath.Join(target, "ca_cert.pem"))
+	if err != nil {
+		return err
+	}
+	if o.name != "" && o.name != old.Subject.CommonName {
+		return fmt.Errorf("--recreate keeps the subject; the CN of the CA is %q, not %q", old.Subject.CommonName, o.name)
+	}
+	if err := checkKeyType(o, old); err != nil {
+		return err
+	}
+	if err := simpleca.ReadKeyPassphrase(filepath.Join(target, "ca_key.pem"), filepath.Join(rootDir, "ca_key.pem")); err != nil {
+		return err
+	}
+	cfg, err := simpleca.LoadConfig(rootDir)
+	if err != nil {
+		return err
+	}
+	switch {
+	case !o.given["days"] && cfg.Days.CA > 0:
+		o.days = cfg.Days.CA
+	case !o.given["days"] && id != "":
+		o.days = 0
+	}
+	if o.baseURL != "" {
+		if o.baseURL, err = weburl.Server(o.baseURL, false); err != nil {
+			return fmt.Errorf("--ca-url: %w", err)
+		}
+	}
+	crt, err := cert.RecreateCA(target, o.days, o.pathLen, o.baseURL)
+	if err != nil {
+		return err
+	}
+	if err := confirmCert(fmt.Sprintf("The new certificate of the CA in %q:", target), crt, o.yes, Input); err != nil {
+		return err
+	}
+	if o.baseURL != "" {
+		cfg.CAPublishBaseURL = o.baseURL
+		if err := cfg.Save(); err != nil {
+			return err
+		}
+	}
+	if err := cert.InstallCACert(target, rootDir, crt); err != nil {
+		return err
+	}
+	simpleca.Audit(target, "ca.recreate", "subject", old.Subject.CommonName, "serial", cert.SerialHex(crt.SerialNumber),
+		"previous_serial", cert.SerialHex(old.SerialNumber), "days", validDays(crt), "path_length", crt.MaxPathLen,
+		"via", "cli", "actor", simpleca.CLIActor())
+	if !o.writeConf {
+		return nil
+	}
+	return writeOpenSSLConf(target)
+}
+
+// signCA runs ca create --csr.
+func signCA(o caOptions) error {
+	rootDir, signerID, err := simpleca.LocateCA(o.dir)
+	if err != nil {
+		return err
+	}
+	if err := simpleca.ReadKeyPassphrase(filepath.Join(o.dir, "ca_key.pem")); err != nil {
+		return err
+	}
+	cfg, err := simpleca.LoadConfig(rootDir)
+	if err != nil {
+		return err
+	}
+	switch {
+	case !o.given["days"] && cfg.Days.CA > 0:
+		o.days = cfg.Days.CA
+	case !o.given["days"]:
+		o.days = 0
+	}
+	data, err := os.ReadFile(o.csr)
+	if err != nil {
+		return err
+	}
+	crt, err := cert.SignCACSR(o.dir, o.issuingCA, o.name, data, o.days, o.pathLen, o.force)
+	if err != nil {
+		return err
+	}
+	if err := checkKeyType(o, crt); err != nil {
+		return err
+	}
+	if err := confirmCert(fmt.Sprintf("The CA certificate for %q:", o.csr), crt, o.yes, Input); err != nil {
+		return err
+	}
+	target := filepath.Join(rootDir, o.issuingCA)
+	if err := cert.InstallCACert(target, o.dir, crt); err != nil {
+		return err
+	}
+	cert.AuditIssued(o.dir, crt, "ca", "via", "cli", "actor", simpleca.CLIActor())
+	simpleca.Audit(target, "ca.create", "subject", crt.Subject.CommonName, "days", validDays(crt),
+		"key_type", map[string]string{"RSA": "rsa", "ECDSA": "ec"}[cert.KeyOf(crt).Algorithm], "path_length", crt.MaxPathLen,
+		"serial", cert.SerialHex(crt.SerialNumber), "signer", signerID, "via", "cli", "actor", simpleca.CLIActor())
+	return nil
+}
+
+// checkKeyType returns an error when --key-type was given and is not the type of the key of crt.
+func checkKeyType(o caOptions, crt *x509.Certificate) error {
+	algorithm := cert.KeyOf(crt).Algorithm
+	if o.given["key-type"] && algorithm != map[string]string{"rsa": "RSA", "ec": "ECDSA"}[o.keyType] {
+		return fmt.Errorf("--key-type %q is not the type of the key, %s", o.keyType, algorithm)
+	}
+	return nil
+}
+
+// validDays returns the whole days of the validity of crt.
+func validDays(crt *x509.Certificate) int {
+	return int(crt.NotAfter.Sub(crt.NotBefore).Hours() / 24)
+}
+
+// writeOpenSSLConf writes openssl.cnf of the CA in caDir and says where.
+func writeOpenSSLConf(caDir string) error {
+	path, err := cert.WriteOpenSSLConf(caDir)
 	if err != nil {
 		return err
 	}

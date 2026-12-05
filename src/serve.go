@@ -222,7 +222,7 @@ func pageTheme(caDir string) template.CSS {
 }
 
 // indexCA is a CA of the index page: its subject, the fields of its certificate, its role,
-// Root CA or Subordinate CA, its expiry as "expired" or the days left, whether fewer than 30 days
+// Root CA, Subordinate CA or External CA, its expiry as "expired" or the days left, whether fewer than 30 days
 // are left, its SHA-256 fingerprint in four groups of eight bytes, its CRL, the URL path of its
 // files, the URLs of its ACME directory and signing API, and the ID of its row, the name of an
 // issuing CA.
@@ -234,13 +234,14 @@ type indexCA struct {
 }
 
 // issuingCADir returns the directory of the issuing CA the path value ca of r names, and false
-// when it names none.
+// when it names none, or an external CA.
 func issuingCADir(rootDir string, r *http.Request) (string, bool) {
 	ca := r.PathValue("ca")
-	if !simpleca.IssuingCAExists(rootDir, ca) {
+	dir := filepath.Join(rootDir, ca)
+	if !simpleca.IssuingCAExists(rootDir, ca) || simpleca.CheckOperable(dir) != nil {
 		return "", false
 	}
-	return filepath.Join(rootDir, ca), true
+	return dir, true
 }
 
 // newServeMux returns the handler serving an index page at /, the files of servedFiles of the
@@ -318,7 +319,10 @@ func newServeMux(rootDir string, docs, webui bool) *http.ServeMux {
 			if simpleca.FileExists(filepath.Join(dir, "ca_key.pem")) {
 				ca.SignForm = origin + ca.Path + "sign"
 			}
-			if b, err := os.ReadFile(filepath.Join(dir, "crl.pem")); err == nil {
+			if simpleca.CheckOperable(dir) != nil {
+				ca.Role = "External CA"
+			}
+			if b, err := os.ReadFile(filepath.Join(dir, "crl.pem")); err == nil && ca.Role != "External CA" {
 				ca.CRL = "unreadable"
 				if block, _ := pem.Decode(b); block != nil {
 					if crl, err := x509.ParseRevocationList(block.Bytes); err == nil {
@@ -348,6 +352,11 @@ func newServeMux(rootDir string, docs, webui bool) *http.ServeMux {
 		f, ok := servedFiles[name]
 		if !ok {
 			f.source, f.contentType = name, "application/x-pem-file"
+		}
+		// An external CA publishes its certificate alone.
+		if f.source != "ca_cert.pem" && simpleca.CheckOperable(dir) != nil {
+			http.NotFound(w, r)
+			return
 		}
 		b, err := os.ReadFile(filepath.Join(dir, f.source))
 		if errors.Is(err, os.ErrNotExist) {
@@ -433,12 +442,12 @@ func newServeMux(rootDir string, docs, webui bool) *http.ServeMux {
 			serve(w, r, rootDir, name)
 		})
 		mux.HandleFunc("GET /{ca}/"+name, func(w http.ResponseWriter, r *http.Request) {
-			dir, ok := issuingCADir(rootDir, r)
-			if !ok {
+			ca := r.PathValue("ca")
+			if !simpleca.IssuingCAExists(rootDir, ca) {
 				http.NotFound(w, r)
 				return
 			}
-			serve(w, r, dir, name)
+			serve(w, r, filepath.Join(rootDir, ca), name)
 		})
 	}
 
@@ -590,7 +599,7 @@ func newServeMux(rootDir string, docs, webui bool) *http.ServeMux {
 	// /CA and /CA/ of an issuing CA redirect to its section of the index page.
 	for _, pattern := range []string{"GET /{ca}", "GET /{ca}/{$}"} {
 		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
-			if _, ok := issuingCADir(rootDir, r); !ok {
+			if !simpleca.IssuingCAExists(rootDir, r.PathValue("ca")) {
 				http.NotFound(w, r)
 				return
 			}

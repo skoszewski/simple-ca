@@ -188,13 +188,13 @@ func TestTokenWebUISignCA(t *testing.T) {
 	log.SetOutput(io.Discard)
 	t.Cleanup(func() { log.SetOutput(os.Stderr) })
 	caDir := t.TempDir()
-	if err := cert.CreateCA(caDir, "Test CA", 3650, "", "", "ec", 2); err != nil {
+	if err := cert.CreateCA(caDir, "Test CA", 3650, "", "", "ec", 2, false); err != nil {
 		t.Fatal(err)
 	}
-	if err := cert.CreateCA(caDir, "Sub CA", 0, "sub", "", "ec", 1); err != nil {
+	if err := cert.CreateCA(caDir, "Sub CA", 0, "sub", "", "ec", 1, false); err != nil {
 		t.Fatal(err)
 	}
-	if err := cert.CreateCA(caDir, "Servers CA", 0, "servers", "", "ec", 0); err != nil {
+	if err := cert.CreateCA(caDir, "Servers CA", 0, "servers", "", "ec", 0, false); err != nil {
 		t.Fatal(err)
 	}
 	admin, err := tokens.MakeToken(caDir, "admin", time.Hour, []string{"*"}, []string{"server"}, []string{"*"}, nil, nil)

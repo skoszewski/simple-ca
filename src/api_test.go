@@ -1360,10 +1360,10 @@ func TestAPISignCA(t *testing.T) {
 	caDir := t.TempDir()
 	log.SetOutput(io.Discard)
 	t.Cleanup(func() { log.SetOutput(os.Stderr) })
-	if err := cert.CreateCA(caDir, "Test Root CA", 3650, "", "http://pki.example.com", "ec", 2); err != nil {
+	if err := cert.CreateCA(caDir, "Test Root CA", 3650, "", "http://pki.example.com", "ec", 2, false); err != nil {
 		t.Fatal(err)
 	}
-	if err := cert.CreateCA(caDir, "Test Sub CA", 0, "sub", "", "ec", 1); err != nil {
+	if err := cert.CreateCA(caDir, "Test Sub CA", 0, "sub", "", "ec", 1, false); err != nil {
 		t.Fatal(err)
 	}
 	subDir := filepath.Join(caDir, "sub")

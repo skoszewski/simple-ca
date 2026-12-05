@@ -126,9 +126,13 @@ simple-ca serve --ca-dir /etc/simple-ca --trusted-proxy 127.0.0.1
 | `/apt/` | with `--packages`, the page telling how to set up the apt repository | `text/html` |
 | `/apt/...` | with `--packages`, the files and the subdirectory listings of the apt repository | |
 
+An [external CA](usage.md#signing-the-ca-of-another-authority) is listed on the index page with
+the role External CA, and has its `/NAME` redirect, `ca_cert.pem` and `ca_cert.crt`; every other
+route below `/NAME`, `crl.pem` and `crl.crl` among them, is `404 Not Found`.
+
 The index page lists the root CA and all its issuing CAs, also when `--ca-dir` is an issuing CA,
 each with its name, the CN of its subject, or the whole subject without one, whose popup lists
-the attributes of the subject, its role, Root CA or Subordinate CA, and its expiry, with the days
+the attributes of the subject, its role, Root CA, Subordinate CA or External CA, and its expiry, with the days
 left, marked when fewer than 30 are left, and in the Sign Form Link column the URL of its
 [signing form](signing-api.md#signing-form) when its key is on the server, `-` without it; the
 copy button after the URL copies it to the clipboard.

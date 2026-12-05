@@ -678,6 +678,29 @@ of the pages can make one. The answer holds the root CA in `chain`, unlike `/api
 other PKI can check the whole path against the root it was given; storing, recording, the errors
 and the counting of refused tokens are shared with `/api/sign`.
 
+## ca create replaces files only when told which
+
+`ca create` stops when any file it would create exists, so that no run changes a CA by accident,
+also one that was left incomplete. Each way of writing over files is an option that says what
+happens to the key: `--recreate` keeps it and never writes it, `--force` replaces it with the
+files that belong to it, and `--csr` has none. `--recreate` keeps the subject and the subject key
+identifier byte for byte, as the certificates signed before name their issuer by them. Every
+replaced file is kept under the serial number of the certificate it belonged to, so that a set of
+files can be told apart and restored.
+
+## A CA of another authority is an external CA in a directory under the root CA
+
+`ca create --csr` puts the certificate in a directory directly under the root CA, also when an
+issuing CA signs it, so that every CA keeps one level of directories, one name and one URL; the
+signer is read from the certificate. The directory holds the certificate alone. A directory with
+neither a key nor an `index.txt` is taken as such a CA, so an issuing CA whose key is moved away
+keeps its database and its tokens as before. Only showing and publishing its certificate apply to
+an external CA, and every other use is an error: its authority holds the key and knows what it
+issued and revoked, so a listing, a CRL, a token or a page here would claim what simple-ca cannot
+know or do. What changes the certificate is an act of its signer, `ca create --csr --force` and
+`cert revoke`. `ca create --force` does not turn an external CA into a CA of a new key, as that
+would take its name and URL away from the authority.
+
 ## A one-time secret is encrypted with a key derived from its code, and removed when it is shown
 
 A secret is handed out as a setup code is: the creator gets a one-time code, and its holder sees

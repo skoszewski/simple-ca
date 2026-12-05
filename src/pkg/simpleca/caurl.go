@@ -45,5 +45,10 @@ func CheckCAURL(rootDir, raw string) (string, error) {
 	if ca != "" && !IssuingCAExists(rootDir, ca) {
 		return "", fmt.Errorf("%q names the issuing CA %s, which the root CA in %q does not have", raw, ca, rootDir)
 	}
+	if ca != "" {
+		if err := CheckOperable(filepath.Join(rootDir, ca)); err != nil {
+			return "", err
+		}
+	}
 	return ca, nil
 }

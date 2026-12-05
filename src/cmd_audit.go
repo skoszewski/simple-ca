@@ -68,7 +68,11 @@ func runAuditList(args []string) error {
 			return err
 		}
 	}
-	rootDir, _, err := simpleca.LocateCA(cli.ResolveCADir(*caDir))
+	dir := cli.ResolveCADir(*caDir)
+	if err := simpleca.CheckOperable(dir); err != nil {
+		return err
+	}
+	rootDir, _, err := simpleca.LocateCA(dir)
 	if err != nil {
 		return err
 	}

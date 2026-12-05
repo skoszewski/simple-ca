@@ -95,6 +95,9 @@ func runTokenCreate(args []string) error {
 		return err
 	}
 	dir := cli.ResolveCADir(*caDir)
+	if err := simpleca.CheckOperable(dir); err != nil {
+		return err
+	}
 	if err := simpleca.ReadKeyPassphrase(filepath.Join(dir, "ca_key.pem")); err != nil {
 		return err
 	}
@@ -199,6 +202,9 @@ func runTokenIssue(args []string) error {
 		return fmt.Errorf("name %q is not a kebab-case name, such as web-deploy", name)
 	}
 	dir := cli.ResolveCADir(*caDir)
+	if err := simpleca.CheckOperable(dir); err != nil {
+		return err
+	}
 	caKeyPath := filepath.Join(dir, "ca_key.pem")
 	if !simpleca.FileExists(filepath.Join(dir, "ca_cert.pem")) || !simpleca.FileExists(caKeyPath) {
 		return fmt.Errorf("CA certificate and key not found in %q. Please point --ca-dir to a CA directory", dir)
@@ -336,6 +342,11 @@ func runTokenDescribe(args []string) error {
 		var caCert *x509.Certificate
 		var c *tokens.JWTClaims
 		dir := cli.ResolveCADir(*caDir)
+		if given["ca-dir"] {
+			if err := simpleca.CheckOperable(dir); err != nil {
+				return err
+			}
+		}
 		switch {
 		case *caBundle != "":
 			cas, err := cert.ReadCerts(*caBundle)
@@ -474,6 +485,9 @@ func runTokenJWKS(args []string) error {
 		return err
 	}
 	dir := cli.ResolveCADir(*caDir)
+	if err := simpleca.CheckOperable(dir); err != nil {
+		return err
+	}
 	if !simpleca.FileExists(filepath.Join(dir, "ca_cert.pem")) {
 		return fmt.Errorf("CA certificate not found in %q. Please point --ca-dir to a CA directory", dir)
 	}

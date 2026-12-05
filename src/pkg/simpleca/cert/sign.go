@@ -151,6 +151,9 @@ func leafKeyUsage(ku x509.KeyUsage, pub any) x509.KeyUsage {
 // extensions of tmpl are kept; the key usages and extended key usages are those of the type with
 // kus and ekus added, and the AIA and CRL Distribution Point URLs those of the CA.
 func IssueLeaf(caDir, certType string, days int, ekus, kus []string, tmpl *x509.Certificate, pub any) (*x509.Certificate, error) {
+	if err := simpleca.CheckOperable(caDir); err != nil {
+		return nil, err
+	}
 	rootDir, issuingCA, err := simpleca.LocateCA(caDir)
 	if err != nil {
 		return nil, err
@@ -217,11 +220,17 @@ func IssueLeaf(caDir, certType string, days int, ekus, kus []string, tmpl *x509.
 	return x509.ParseCertificate(der)
 }
 
-// IssueCA signs a CA certificate of path length 0 with the subject CN cn for the public key pub
-// with the CA in caDir, an issuing CA of path length 1, valid for days from now, and returns it
-// without recording it in index.txt. Its key usages are keyCertSign and cRLSign, and the AIA and
-// CRL Distribution Point URLs are those of the CA.
-func IssueCA(caDir, cn string, days int, pub any) (*x509.Certificate, error) {
+// IssueCA signs a CA certificate of path length pathLen with the subject CN cn for the public key
+// pub with the CA in caDir, whose path length is longer, valid for days from now, or with days of
+// zero as long as that CA, and returns it without recording it in index.txt. Its key usages are
+// keyCertSign and cRLSign, and the AIA and CRL Distribution Point URLs are those of the CA.
+func IssueCA(caDir, cn string, days, pathLen int, pub any) (*x509.Certificate, error) {
+	if err := simpleca.CheckOperable(caDir); err != nil {
+		return nil, err
+	}
+	if days < 0 {
+		return nil, errors.New("the validity in days must be a positive integer")
+	}
 	rootDir, issuingCA, err := simpleca.LocateCA(caDir)
 	if err != nil {
 		return nil, err
@@ -239,8 +248,8 @@ func IssueCA(caDir, cn string, days int, pub any) (*x509.Certificate, error) {
 	if err != nil {
 		return nil, err
 	}
-	if issuingCA == "" || caCert.MaxPathLen != 1 {
-		return nil, fmt.Errorf("the CA in %q is not an issuing CA of path length 1", caDir)
+	if !caCert.IsCA || pathLen < 0 || (caCert.MaxPathLen >= 0 && pathLen >= caCert.MaxPathLen) {
+		return nil, fmt.Errorf("the CA in %q of path length %d signs no CA of path length %d", caDir, caCert.MaxPathLen, pathLen)
 	}
 	caKey, err := simpleca.LoadKey(caKeyPath)
 	if err != nil {
@@ -251,22 +260,30 @@ func IssueCA(caDir, cn string, days int, pub any) (*x509.Certificate, error) {
 		return nil, err
 	}
 	now := time.Now().UTC()
-	if err := CheckValidity(caCert, now, days); err != nil {
+	notAfter := now.AddDate(0, 0, days)
+	if days == 0 {
+		if notAfter = caCert.NotAfter; !now.Before(notAfter) {
+			return nil, fmt.Errorf("the CA certificate in %q has expired", caDir)
+		}
+	} else if err := CheckValidity(caCert, now, days); err != nil {
 		return nil, err
 	}
 	tmpl := &x509.Certificate{
 		SerialNumber:          serial,
 		Subject:               pkix.Name{CommonName: cn},
 		NotBefore:             now,
-		NotAfter:              now.AddDate(0, 0, days),
+		NotAfter:              notAfter,
 		IsCA:                  true,
 		BasicConstraintsValid: true,
-		MaxPathLen:            0,
-		MaxPathLenZero:        true,
+		MaxPathLen:            pathLen,
+		MaxPathLenZero:        pathLen == 0,
 		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageCRLSign,
 	}
 	if cfg.CAPublishBaseURL != "" {
-		publishURL := cfg.CAPublishBaseURL + "/" + issuingCA
+		publishURL := cfg.CAPublishBaseURL
+		if issuingCA != "" {
+			publishURL += "/" + issuingCA
+		}
 		tmpl.IssuingCertificateURL = []string{publishURL + "/ca_cert.crt"}
 		tmpl.CRLDistributionPoints = []string{publishURL + "/crl.crl"}
 	}

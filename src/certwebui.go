@@ -288,6 +288,7 @@ func (s *webuiServer) listCerts(w http.ResponseWriter, dir string) {
 // issued certificate in cert.NewCertsDir.
 func (s *webuiServer) showCert(w http.ResponseWriter, dir, serial string) {
 	paths, _ := filepath.Glob(filepath.Join(dir, "*_cert.pem"))
+	paths = slices.DeleteFunc(paths, func(path string) bool { return cert.BackupCertRE.MatchString(filepath.Base(path)) })
 	if dir == s.rootDir {
 		issuing, _ := filepath.Glob(filepath.Join(dir, "*", "ca_cert.pem"))
 		paths = append(paths, issuing...)

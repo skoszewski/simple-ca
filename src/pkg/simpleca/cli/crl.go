@@ -45,6 +45,9 @@ func runCRLCreate(args []string) error {
 		return err
 	}
 	dir := ResolveCADir(*caDir)
+	if err := simpleca.CheckOperable(dir); err != nil {
+		return err
+	}
 	rootDir, _, err := simpleca.LocateCA(dir)
 	if err != nil {
 		return err

@@ -43,7 +43,11 @@ var databaseObjects = []string{"tokens_db", "secrets_db", "oidc_users"}
 
 // databaseConfig returns the root CA directory of --ca-dir and its simple-ca.json.
 func databaseConfig(caDir string) (string, *simpleca.Config, error) {
-	rootDir, _, err := simpleca.LocateCA(cli.ResolveCADir(caDir))
+	dir := cli.ResolveCADir(caDir)
+	if err := simpleca.CheckOperable(dir); err != nil {
+		return "", nil, err
+	}
+	rootDir, _, err := simpleca.LocateCA(dir)
 	if err != nil {
 		return "", nil, err
 	}

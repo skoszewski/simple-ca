@@ -64,6 +64,9 @@ func WriteOpenSSLConf(caDir string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	if err := simpleca.CheckOperable(dir); err != nil {
+		return "", err
+	}
 	rootDir, issuingCA, err := simpleca.LocateCA(dir)
 	if err != nil {
 		return "", err

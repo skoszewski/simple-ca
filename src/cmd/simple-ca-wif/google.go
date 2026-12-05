@@ -291,6 +291,9 @@ func runGoogleSetup(args []string) error {
 
 	// The issuer and the keys of the CA.
 	dir := resolveCADir(*caDir)
+	if err := simpleca.CheckOperable(dir); err != nil {
+		return err
+	}
 	_, caID, err := simpleca.LocateCA(dir)
 	if err != nil {
 		return err
@@ -555,6 +558,9 @@ func runGoogleMachine(args []string) error {
 
 	// The token type gives the provider, and the principal the subject of NAME.
 	dir := resolveCADir(*caDir)
+	if err := simpleca.CheckOperable(dir); err != nil {
+		return err
+	}
 	if err := simpleca.ReadKeyPassphrase(filepath.Join(dir, "ca_key.pem")); err != nil {
 		return err
 	}

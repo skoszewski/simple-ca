@@ -23,6 +23,8 @@
 package cert
 
 import (
+	"bytes"
+	"cmp"
 	"crypto/rand"
 	"crypto/x509"
 	"crypto/x509/pkix"
@@ -30,6 +32,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"time"
 
@@ -67,23 +70,95 @@ func rebuildCABundle(caDir string) error {
 		bundle = append(bundle, data...)
 	}
 
-	return os.WriteFile(filepath.Join(caDir, "ca_bundle.pem"), bundle, 0o644)
+	return simpleca.ReplaceFile(filepath.Join(caDir, "ca_bundle.pem"), bundle, 0o644, "")
 }
 
-// MakeCA creates a CA as CreateCA does, with the default path length.
+// caFiles are the files of a CA directory that CreateCA creates.
+var caFiles = []string{"ca_cert.pem", "ca_key.pem", "ca_cert.crt", indexFile, indexAttrFile, CRLNumberFile,
+	"crl.pem", "crl.crl"}
+
+// BackupCertRE matches the name of the copy of a replaced CA certificate, SERIAL-ca_cert.pem.
+var BackupCertRE = regexp.MustCompile(`^[0-9A-F]{14,}-ca_cert\.pem$`)
+
+// backupCA copies each of the files names that the CA directory dir holds to PREFIX-NAME in dir,
+// with the mode and, when the account may give them, the owner of the file. PREFIX is the serial
+// number of the certificate in ca_cert.pem, or the time in UTC, YYYYMMDDHHMMSS, when there is
+// none to read. A copy of other contents is never overwritten.
+func backupCA(dir string, names ...string) error {
+	prefix := time.Now().UTC().Format("20060102150405")
+	if crt, err := simpleca.LoadCert(filepath.Join(dir, "ca_cert.pem")); err == nil {
+		prefix = SerialHex(crt.SerialNumber)
+		// A serial number of fewer than 14 digits is padded, so BackupCertRE matches the name.
+		for len(prefix) < 14 {
+			prefix = "0" + prefix
+		}
+	}
+	for _, name := range names {
+		path := filepath.Join(dir, name)
+		data, err := os.ReadFile(path)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		info, err := os.Stat(path)
+		if err != nil {
+			return err
+		}
+		backup := filepath.Join(dir, prefix+"-"+name)
+		f, err := os.OpenFile(backup, os.O_WRONLY|os.O_CREATE|os.O_EXCL, info.Mode().Perm())
+		if errors.Is(err, os.ErrExist) {
+			if old, rerr := os.ReadFile(backup); rerr == nil && bytes.Equal(old, data) {
+				continue
+			}
+			return fmt.Errorf("the backup %q exists with other contents", backup)
+		}
+		if err != nil {
+			return err
+		}
+		_, err = f.Write(data)
+		if err := cmp.Or(err, f.Chmod(info.Mode().Perm()), f.Sync(), f.Close()); err != nil {
+			return err
+		}
+		if err := simpleca.KeepOwner(backup, info); err != nil && !errors.Is(err, os.ErrPermission) {
+			return err
+		}
+		fmt.Printf("%q copied to %q\n", path, backup)
+	}
+	return nil
+}
+
+// MakeCA creates a CA as CreateCA does, with the default path length and without force.
 func MakeCA(caDir, caName string, days int, issuingCA, baseURL, keyType string) error {
-	return CreateCA(caDir, caName, days, issuingCA, baseURL, keyType, -1)
+	return CreateCA(caDir, caName, days, issuingCA, baseURL, keyType, -1, false)
+}
+
+// CheckCAName returns an error when name cannot name the directory of an issuing CA.
+func CheckCAName(name string) error {
+	switch {
+	case !simpleca.KebabCaseRE.MatchString(name):
+		return fmt.Errorf("issuing CA name %q is not a kebab-case name, such as servers or lab-servers", name)
+	case slices.Contains(ReservedNames, name):
+		return fmt.Errorf("issuing CA name %q is taken by the pages that serve shows at /%s/", name, name)
+	case name == NewCertsDir:
+		return fmt.Errorf("issuing CA name %q is taken by the folder of the issued certificates", name)
+	}
+	return nil
 }
 
 // CreateCA creates the root CA in caDir, or with issuingCA, a kebab-case name, an issuing CA in
 // caDir/issuingCA signed by the root CA in caDir, with a key of keyType, rsa or ec, its database
-// and an empty first CRL valid for days.crl of simple-ca.json, 30 days without it, and skips a CA
-// that exists. An issuing CA with days of zero is valid as long as its root CA.
+// and an empty first CRL valid for days.crl of simple-ca.json, 30 days without it. An issuing CA
+// with days of zero is valid as long as its root CA.
 //
 // pathLen is the path length of the CA certificate, its default when negative: 1 or 2 for the
 // root CA, 1 by default, and 0 or 1 for an issuing CA, 0 by default, 1 only under a root CA of
 // path length 2.
-func CreateCA(caDir, caName string, days int, issuingCA, baseURL, keyType string, pathLen int) error {
+//
+// CreateCA writes nothing when a file it would create exists, unless force, with which it replaces
+// the files and keeps copies of those of the earlier CA, as backupCA does.
+func CreateCA(caDir, caName string, days int, issuingCA, baseURL, keyType string, pathLen int, force bool) error {
 	if days < 1 && (days != 0 || issuingCA == "") {
 		return errors.New("--days must be a positive integer")
 	}
@@ -106,14 +181,10 @@ func CreateCA(caDir, caName string, days int, issuingCA, baseURL, keyType string
 	if caName == "" {
 		return errors.New("CA name is required")
 	}
-	if issuingCA != "" && !simpleca.KebabCaseRE.MatchString(issuingCA) {
-		return fmt.Errorf("issuing CA name %q is not a kebab-case name, such as servers or lab-servers", issuingCA)
-	}
-	if slices.Contains(ReservedNames, issuingCA) {
-		return fmt.Errorf("issuing CA name %q is taken by the pages that serve shows at /%s/", issuingCA, issuingCA)
-	}
-	if issuingCA == NewCertsDir {
-		return fmt.Errorf("issuing CA name %q is taken by the folder of the issued certificates", issuingCA)
+	if issuingCA != "" {
+		if err := CheckCAName(issuingCA); err != nil {
+			return err
+		}
 	}
 	if baseURL != "" {
 		srv, err := weburl.Server(baseURL, false)
@@ -121,6 +192,12 @@ func CreateCA(caDir, caName string, days int, issuingCA, baseURL, keyType string
 			return fmt.Errorf("--ca-url: %w", err)
 		}
 		baseURL = srv
+	}
+	// An external CA is not replaced, also with force.
+	for _, dir := range []string{caDir, filepath.Join(caDir, issuingCA)} {
+		if err := simpleca.CheckOperable(dir); err != nil {
+			return err
+		}
 	}
 	if simpleca.FileExists(filepath.Join(caDir, "ca_cert.pem")) {
 		rootDir, name, err := simpleca.LocateCA(caDir)
@@ -133,145 +210,123 @@ func CreateCA(caDir, caName string, days int, issuingCA, baseURL, keyType string
 		}
 	}
 
+	rootCertPath := filepath.Join(caDir, "ca_cert.pem")
+	rootKeyPath := filepath.Join(caDir, "ca_key.pem")
+	if issuingCA != "" && (!simpleca.FileExists(rootCertPath) || !simpleca.FileExists(rootKeyPath)) {
+		return fmt.Errorf("cannot create issuing CA %q without existing root CA. "+
+			"Please create the root CA first", caName)
+	}
+
+	dir := filepath.Join(caDir, issuingCA)
+	if !force {
+		files := slices.Clone(caFiles)
+		if issuingCA == "" {
+			files = append(files, "ca_bundle.pem")
+		}
+		for _, file := range files {
+			path := filepath.Join(dir, file)
+			switch _, err := os.Lstat(path); {
+			case err == nil:
+				return fmt.Errorf("%q already exists; --force replaces the CA with one of a new key", path)
+			case !errors.Is(err, os.ErrNotExist):
+				return err
+			}
+		}
+	}
+
 	cfg, err := simpleca.LoadConfig(caDir)
 	if err != nil {
 		return err
 	}
-	if baseURL != "" {
+	storeURL := baseURL != ""
+	if storeURL {
 		cfg.CAPublishBaseURL = baseURL
-		if err := cfg.Save(); err != nil {
-			return err
-		}
 	}
 	baseURL = cfg.CAPublishBaseURL
-	crlDays := 30
-	if cfg.Days.CRL > 0 {
-		crlDays = cfg.Days.CRL
-	}
+	crlDays := cmp.Or(max(cfg.Days.CRL, 0), 30)
 
-	rootCertPath := filepath.Join(caDir, "ca_cert.pem")
-	rootKeyPath := filepath.Join(caDir, "ca_key.pem")
-
-	// ---- root CA ----
-	if !simpleca.FileExists(rootCertPath) || !simpleca.FileExists(rootKeyPath) {
-		if issuingCA != "" {
-			return fmt.Errorf(
-				"cannot create issuing CA %q without existing root CA. "+
-					"Please create the root CA first", caName)
-		}
-		fmt.Printf("Generating root CA certificate %q and key...\n", caName)
-		key, err := NewKey(keyType)
-		if err != nil {
-			return err
-		}
-		serial, err := randomSerial()
-		if err != nil {
-			return err
-		}
-		now := time.Now().UTC()
-		tmpl := &x509.Certificate{
-			SerialNumber:          serial,
-			Subject:               pkix.Name{CommonName: caName},
-			NotBefore:             now,
-			NotAfter:              now.AddDate(0, 0, days),
-			IsCA:                  true,
-			BasicConstraintsValid: true,
-			MaxPathLen:            pathLen,
-			KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageCRLSign,
-		}
-		der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, key.Public(), key)
-		if err != nil {
-			return err
-		}
-		if err := writeKey(key, rootKeyPath); err != nil {
-			return err
-		}
-		if err := writeCert(der, rootCertPath); err != nil {
-			return err
-		}
-		if err := initCADatabase(caDir); err != nil {
-			return err
-		}
-		if err := MakeCRL(caDir, crlDays); err != nil {
-			return err
-		}
-		fmt.Printf("CRL written to %q\n", filepath.Join(caDir, "crl.pem"))
-		return rebuildCABundle(caDir)
-	}
-
-	if issuingCA == "" {
-		fmt.Printf("Root CA already exists in %q, skipping.\n", caDir)
-		return nil
-	}
-
-	// ---- issuing CA ----
-	issuingCADir := filepath.Join(caDir, issuingCA)
-	issuingCACert := filepath.Join(issuingCADir, "ca_cert.pem")
-	issuingCAKey := filepath.Join(issuingCADir, "ca_key.pem")
-
-	if simpleca.FileExists(issuingCACert) && simpleca.FileExists(issuingCAKey) {
-		fmt.Printf("Issuing CA %q already exists in %q, skipping.\n", issuingCA, issuingCADir)
-	} else {
-		fmt.Printf("Generating issuing CA certificate %q and key...\n", caName)
-		if err := simpleca.MkdirAll(issuingCADir); err != nil {
-			return err
-		}
-		rootCert, err := simpleca.LoadCert(rootCertPath)
-		if err != nil {
+	// The root CA signs an issuing CA, whose path length and validity it limits.
+	var rootCert *x509.Certificate
+	now := time.Now().UTC()
+	notAfter := now.AddDate(0, 0, days)
+	if issuingCA != "" {
+		if rootCert, err = simpleca.LoadCert(rootCertPath); err != nil {
 			return err
 		}
 		if pathLen >= rootCert.MaxPathLen && rootCert.MaxPathLen >= 0 {
 			return fmt.Errorf("--path-length %d of an issuing CA needs a root CA of path length %d; "+
 				"that of the root CA in %q is %d", pathLen, pathLen+1, caDir, rootCert.MaxPathLen)
 		}
-		rootKey, err := simpleca.LoadKey(rootKeyPath)
-		if err != nil {
+		if days == 0 {
+			notAfter = rootCert.NotAfter
+		} else if err := CheckValidity(rootCert, now, days); err != nil {
 			return err
 		}
-		key, err := NewKey(keyType)
-		if err != nil {
+		fmt.Printf("Generating issuing CA certificate %q and key...\n", caName)
+	} else {
+		fmt.Printf("Generating root CA certificate %q and key...\n", caName)
+	}
+
+	key, err := NewKey(keyType)
+	if err != nil {
+		return err
+	}
+	serial, err := randomSerial()
+	if err != nil {
+		return err
+	}
+	tmpl := &x509.Certificate{
+		SerialNumber:          serial,
+		Subject:               pkix.Name{CommonName: caName},
+		NotBefore:             now,
+		NotAfter:              notAfter,
+		IsCA:                  true,
+		BasicConstraintsValid: true,
+		MaxPathLen:            pathLen,
+		MaxPathLenZero:        pathLen == 0,
+		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageCRLSign,
+	}
+	parent, signer := tmpl, key
+	if issuingCA != "" {
+		parent = rootCert
+		if signer, err = simpleca.LoadKey(rootKeyPath); err != nil {
 			return err
-		}
-		serial, err := randomSerial()
-		if err != nil {
-			return err
-		}
-		now := time.Now().UTC()
-		notAfter := rootCert.NotAfter
-		if days > 0 {
-			if err := CheckValidity(rootCert, now, days); err != nil {
-				return err
-			}
-			notAfter = now.AddDate(0, 0, days)
-		}
-		tmpl := &x509.Certificate{
-			SerialNumber:          serial,
-			Subject:               pkix.Name{CommonName: caName},
-			NotBefore:             now,
-			NotAfter:              notAfter,
-			IsCA:                  true,
-			BasicConstraintsValid: true,
-			MaxPathLen:            pathLen,
-			MaxPathLenZero:        pathLen == 0,
-			KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageCRLSign,
 		}
 		if baseURL != "" {
 			tmpl.IssuingCertificateURL = []string{baseURL + "/ca_cert.crt"}
 			tmpl.CRLDistributionPoints = []string{baseURL + "/crl.crl"}
 		}
-		der, err := x509.CreateCertificate(rand.Reader, tmpl, rootCert, key.Public(), rootKey)
-		if err != nil {
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, parent, key.Public(), signer)
+	if err != nil {
+		return err
+	}
+
+	if storeURL {
+		if err := cfg.Save(); err != nil {
 			return err
 		}
-		if err := writeKey(key, issuingCAKey); err != nil {
+	}
+	if issuingCA != "" {
+		if err := simpleca.MkdirAll(dir); err != nil {
 			return err
 		}
-		if err := writeCert(der, issuingCACert); err != nil {
+	}
+	if force {
+		if err := backupCA(dir, "ca_cert.pem", "ca_key.pem", indexFile, CRLNumberFile, "crl.pem"); err != nil {
 			return err
 		}
-		if err := initCADatabase(issuingCADir); err != nil {
-			return err
-		}
+	}
+	if err := writeKey(key, filepath.Join(dir, "ca_key.pem")); err != nil {
+		return err
+	}
+	if err := writeCert(der, filepath.Join(dir, "ca_cert.pem")); err != nil {
+		return err
+	}
+	if err := initCADatabase(dir); err != nil {
+		return err
+	}
+	if issuingCA != "" {
 		issued, err := x509.ParseCertificate(der)
 		if err != nil {
 			return err
@@ -279,12 +334,11 @@ func CreateCA(caDir, caName string, days int, issuingCA, baseURL, keyType string
 		if err := recordIssued(caDir, issued); err != nil {
 			return err
 		}
-		if err := MakeCRL(issuingCADir, crlDays); err != nil {
-			return err
-		}
-		fmt.Printf("CRL written to %q\n", filepath.Join(issuingCADir, "crl.pem"))
 	}
-
+	if err := MakeCRL(dir, crlDays); err != nil {
+		return err
+	}
+	fmt.Printf("CRL written to %q\n", filepath.Join(dir, "crl.pem"))
 	return rebuildCABundle(caDir)
 }
 

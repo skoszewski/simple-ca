@@ -74,12 +74,26 @@ func FileExists(path string) bool {
 	return err == nil && !info.IsDir()
 }
 
-// CAIDs returns the IDs of the root CA in rootDir, empty, and of its issuing CAs.
+// CheckOperable returns an error when caDir holds an external CA: a CA under the root CA with
+// neither ca_key.pem nor index.txt, of which simple-ca only shows and publishes the certificate.
+// It returns nil for the root CA, for any other CA and for a directory that holds no CA.
+func CheckOperable(caDir string) error {
+	_, id, err := LocateCA(caDir)
+	if err != nil || id == "" || FileExists(filepath.Join(caDir, "ca_key.pem")) || FileExists(filepath.Join(caDir, "index.txt")) {
+		return nil
+	}
+	return fmt.Errorf("%q holds the external CA %q, of which simple-ca only shows and publishes the certificate",
+		caDir, id)
+}
+
+// CAIDs returns the IDs of the root CA in rootDir, empty, and of its issuing CAs, without the
+// external CAs of CheckOperable.
 func CAIDs(rootDir string) []string {
 	ids := []string{""}
 	entries, _ := os.ReadDir(rootDir)
 	for _, e := range entries {
-		if e.IsDir() && KebabCaseRE.MatchString(e.Name()) && FileExists(filepath.Join(rootDir, e.Name(), "ca_cert.pem")) {
+		if e.IsDir() && KebabCaseRE.MatchString(e.Name()) && FileExists(filepath.Join(rootDir, e.Name(), "ca_cert.pem")) &&
+			CheckOperable(filepath.Join(rootDir, e.Name())) == nil {
 			ids = append(ids, e.Name())
 		}
 	}

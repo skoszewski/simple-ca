@@ -66,7 +66,11 @@ var contextGroup = cli.Command{Name: "context", Summary: "Switch the CA of the s
 // runREPL runs the commands of a session on a terminal, else the lines of stdin as a script.
 func runREPL() error {
 	cli.Session = true
-	placeCA(cli.ResolveCADir(""))
+	dir := cli.ResolveCADir("")
+	if err := simpleca.CheckOperable(dir); err != nil {
+		fmt.Fprintf(os.Stderr, "ERROR: %v\n", err)
+	}
+	placeCA(dir)
 	if term.IsTerminal(int(os.Stdin.Fd())) {
 		return runInteractive()
 	}
@@ -402,6 +406,11 @@ func runContextUse(args []string) error {
 			return err
 		}
 		return setContext(sessionRoot, "")
+	case sessionRoot != "" && simpleca.IssuingCAExists(sessionRoot, rest[0]) &&
+		simpleca.CheckOperable(filepath.Join(sessionRoot, rest[0])) != nil:
+		return simpleca.CheckOperable(filepath.Join(sessionRoot, rest[0]))
+	case simpleca.CheckOperable(rest[0]) != nil:
+		return simpleca.CheckOperable(rest[0])
 	case sessionRoot != "" && rest[0] != "" && simpleca.KebabCaseRE.MatchString(rest[0]) &&
 		isCADir(filepath.Join(sessionRoot, rest[0])):
 		return setContext(sessionRoot, rest[0])

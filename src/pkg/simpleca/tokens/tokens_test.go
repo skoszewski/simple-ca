@@ -539,13 +539,13 @@ func TestSignCAScope(t *testing.T) {
 
 	// The scope is given only to a token of an issuing CA of path length 1, also with a setup code.
 	caDir := t.TempDir()
-	if err := cert.CreateCA(caDir, "Root", 3650, "", "", "ec", 2); err != nil {
+	if err := cert.CreateCA(caDir, "Root", 3650, "", "", "ec", 2, false); err != nil {
 		t.Fatal(err)
 	}
-	if err := cert.CreateCA(caDir, "Sub", 0, "sub", "", "ec", 1); err != nil {
+	if err := cert.CreateCA(caDir, "Sub", 0, "sub", "", "ec", 1, false); err != nil {
 		t.Fatal(err)
 	}
-	if err := cert.CreateCA(caDir, "Leaves", 0, "leaves", "", "ec", 0); err != nil {
+	if err := cert.CreateCA(caDir, "Leaves", 0, "leaves", "", "ec", 0, false); err != nil {
 		t.Fatal(err)
 	}
 	for _, dir := range []string{caDir, filepath.Join(caDir, "leaves")} {

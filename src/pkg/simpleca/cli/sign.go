@@ -64,30 +64,39 @@ func signCSR(csrPath, caDir, certDir, certType string, days int, ekus, kus []str
 		return nil, fmt.Errorf("%q: %w", csrPath, err)
 	}
 
-	// The certificate is shown, and written only once it is approved or with force.
-	fmt.Printf("The %s certificate for %q:\n\n", certType, csrPath)
-	tw := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
-	cert.WriteCertFields(tw, crt, time.Now())
-	if err := tw.Flush(); err != nil {
+	if err := confirmCert(fmt.Sprintf("The %s certificate for %q:", certType, csrPath), crt, force, confirm); err != nil {
 		return nil, err
-	}
-	fmt.Println()
-	if !force {
-		fmt.Print("Sign this certificate? [y/N] ")
-		answer, err := bufio.NewReader(confirm).ReadString('\n')
-		if err != nil && !errors.Is(err, io.EOF) {
-			return nil, err
-		}
-		if a := strings.ToLower(strings.TrimSpace(answer)); a != "y" && a != "yes" {
-			if errors.Is(err, io.EOF) {
-				fmt.Println()
-			}
-			return nil, errors.New("the certificate was not signed")
-		}
 	}
 	if err := cert.StoreCert(caDir, certOut, crt); err != nil {
 		return nil, err
 	}
 	fmt.Printf("Certificate written to %q\n", certOut)
 	return crt, nil
+}
+
+// confirmCert shows crt under heading on stdout and, unless skip, asks whether to sign it; it
+// returns an error unless the answer read from confirm is y or yes.
+func confirmCert(heading string, crt *x509.Certificate, skip bool, confirm io.Reader) error {
+	fmt.Printf("%s\n\n", heading)
+	tw := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
+	cert.WriteCertFields(tw, crt, time.Now())
+	if err := tw.Flush(); err != nil {
+		return err
+	}
+	fmt.Println()
+	if skip {
+		return nil
+	}
+	fmt.Print("Sign this certificate? [y/N] ")
+	answer, err := bufio.NewReader(confirm).ReadString('\n')
+	if err != nil && !errors.Is(err, io.EOF) {
+		return err
+	}
+	if a := strings.ToLower(strings.TrimSpace(answer)); a != "y" && a != "yes" {
+		if errors.Is(err, io.EOF) {
+			fmt.Println()
+		}
+		return errors.New("the certificate was not signed")
+	}
+	return nil
 }

@@ -62,6 +62,10 @@ func runSecretCreate(args []string) error {
 	if err != nil {
 		return err
 	}
+	dir := cli.ResolveCADir(*caDir)
+	if err := simpleca.CheckOperable(dir); err != nil {
+		return err
+	}
 	in := os.Stdin
 	if *file != "" {
 		if in, err = os.Open(*file); err != nil {
@@ -73,7 +77,6 @@ func runSecretCreate(args []string) error {
 	if err != nil {
 		return err
 	}
-	dir := cli.ResolveCADir(*caDir)
 	actor := simpleca.CLIActor()
 	code, err := secrets.Add(dir, rest[0], value, *valid, clients, actor)
 	if err != nil {

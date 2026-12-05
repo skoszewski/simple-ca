@@ -89,6 +89,9 @@ func secretsTable(caDir string) (table, ca string, err error) {
 	if err != nil {
 		return "", "", err
 	}
+	if err := simpleca.CheckOperable(caDir); err != nil {
+		return "", "", err
+	}
 	cfg, err := simpleca.LoadConfig(rootDir)
 	if err != nil {
 		return "", "", err

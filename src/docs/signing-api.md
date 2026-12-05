@@ -466,6 +466,11 @@ root CA, path length 2           ca create --path-length 2
       leaves of the other PKI
 ```
 
+A root CA of path length 1 is
+[re-created](usage.md#re-creating-a-ca-certificate) with path length 2, and
+[`ca create --csr`](usage.md#signing-the-ca-of-another-authority) signs such a CA on the command
+line and publishes its certificate.
+
 `serve` signs them at `/NAME/api/sign-ca`, a `POST` with a `sign-ca` token of the issuing CA
 `NAME` as the bearer token; a root CA has no such route. The token is made with
 `token create --scope sign-ca`, also with `--otc`, or on the [token page](#token-page), and only

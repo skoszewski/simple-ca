@@ -103,8 +103,10 @@
           <dd class="grid grid-cols-1 font-mono text-xs sm:grid-cols-[repeat(2,max-content)]">
             {{- range $i, $group := .Fingerprint}}<span class="whitespace-nowrap">{{$group}}{{if lt $i 3}}:{{end}}</span>{{end -}}
           </dd>
+          {{- if ne .Role "External CA"}}
           <dt class="text-muted">CRL</dt>
           <dd>{{if .CRL}}{{.CRL}}{{else}}none yet{{end}}</dd>
+          {{- end}}
           {{- if .ACME}}
           <dt class="text-muted">ACME directory</dt>
           <dd class="font-mono text-xs break-all sm:text-sm">{{.ACME}}</dd>
