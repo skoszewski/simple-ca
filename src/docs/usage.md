@@ -605,9 +605,10 @@ its standard input as a script, `simple-ca < commands.txt`.
 
 A line is a group and its command, as on the command line, without `simple-ca`, which may also be
 left in front, then the options and the arguments of the command. Every command of the command line
-is accepted but `serve`, which runs on its own, and the session adds the group `context`. `help`
-lists the commands, `GROUP help` the commands of a group, `GROUP COMMAND help` the options of a
-command, and `exit` or `quit` ends the session. Blank lines and lines starting with `#` are
+is accepted but `serve`, which runs on its own, and the session adds the group `context`, with
+`use` as the short form of `context use`. `help` lists the commands, `help GROUP` or `GROUP help`
+the commands of a group, `help GROUP COMMAND` or `GROUP COMMAND help` the options of a command as
+`NAME=VALUE`, and `exit` or `quit` ends the session. Blank lines and lines starting with `#` are
 skipped.
 
 ```text
@@ -635,8 +636,10 @@ simple-ca:servers> exit
   lines.
 - **History:** the lines are kept in `~/.simple-ca_history`, or the file of
   `SIMPLE_CA_HISTORY`, mode 0600, the last 500 of them.
-- **Tab** completes the groups and their commands, and the issuing CAs and the option names of
-  the `context` commands; with several matches, it lists them.
+- **Tab** completes the groups and their commands, also after `help`, and the option names of a
+  command as `NAME=`; after `context use` and `use` the issuing CAs, after `context set` and
+  `context add` the option names of every command, and after `context delete` the options of the
+  context. Values are not completed; with several matches, it lists them.
 - **Ending:** Ctrl-D, Ctrl-C, `exit` and `quit` end the session. Ctrl-C while a command runs
   ends simple-ca too.
 - **Errors:** a failing command prints its error, and the session goes on.
@@ -667,6 +670,7 @@ given. They are kept in `simple-ca.json` of the root CA, as described in
 ```text
 context list                             # the CAs of the hierarchy, root first, the active one marked *
 context use servers                      # work on the issuing CA servers
+use servers                              # the same, the short form of context use
 context use                              # work on the root CA
 context use DIR                          # work on the CA in DIR, in the hierarchy of its root CA
 context set valid=45d                    # valid=45d for this CA, replacing the values held

@@ -39,6 +39,39 @@ import (
 // subcommand, those of every subcommand under "".
 var HiddenFlags = map[string][]string{"": {"ca-publish-base-url"}}
 
+// describe, when set, is given the flag set of the command ParseArgs is called for, which then
+// returns errDescribed without parsing its args.
+var describe func(fs *flag.FlagSet)
+
+// errDescribed is the error of ParseArgs in place of parsing, while OptionNames describes a command.
+var errDescribed = errors.New("described")
+
+// OptionNames returns the names of the options of the command c in the usage of a session,
+// without running it: c.Run defines its flag set and calls ParseArgs first, which hands the set
+// over in place of parsing. It fails for a command that does not.
+func OptionNames(c Command) ([]string, error) {
+	var names []string
+	describe = func(fs *flag.FlagSet) { names = sessionOptions(fs) }
+	defer func() { describe = nil }()
+	if err := c.Run(nil); !errors.Is(err, errDescribed) {
+		return nil, fmt.Errorf("%s does not call ParseArgs first", c.Name)
+	}
+	return names, nil
+}
+
+// sessionOptions returns the names of the options of fs in the usage of a session, sorted,
+// without ca-dir and the HiddenFlags of its subcommand.
+func sessionOptions(fs *flag.FlagSet) []string {
+	name := strings.TrimPrefix(fs.Name(), Program+" ")
+	var names []string
+	fs.VisitAll(func(f *flag.Flag) {
+		if f.Name != "ca-dir" && !slices.Contains(HiddenFlags[""], f.Name) && !slices.Contains(HiddenFlags[name], f.Name) {
+			names = append(names, f.Name)
+		}
+	})
+	return names
+}
+
 // NewFlagSet returns the flag set of the subcommand name, whose usage names its arguments, its
 // description and its options without its HiddenFlags; in a session, as NAME=VALUE, without
 // ca-dir.
@@ -49,10 +82,8 @@ func NewFlagSet(name, arguments, description string) *flag.FlagSet {
 			line := strings.TrimSpace(name + " [NAME=VALUE...] " + arguments)
 			fmt.Fprintf(fs.Output(), "Usage: %s\n\n%s\n", line, description)
 			header := "\nOptions:\n"
-			fs.VisitAll(func(f *flag.Flag) {
-				if f.Name == "ca-dir" || slices.Contains(HiddenFlags[""], f.Name) || slices.Contains(HiddenFlags[name], f.Name) {
-					return
-				}
+			for _, option := range sessionOptions(fs) {
+				f := fs.Lookup(option)
 				value, usage := flag.UnquoteUsage(f)
 				if value == "" {
 					value = "true"
@@ -62,7 +93,7 @@ func NewFlagSet(name, arguments, description string) *flag.FlagSet {
 				}
 				fmt.Fprintf(fs.Output(), "%s  %s=%s\n    \t%s\n", header, f.Name, value, strings.ReplaceAll(usage, "\n", "\n    \t"))
 				header = ""
-			})
+			}
 			return
 		}
 		line := strings.TrimSpace(Program + " " + name + " [options] " + arguments)
@@ -84,8 +115,13 @@ func NewFlagSet(name, arguments, description string) *flag.FlagSet {
 // it was given from minArgs to maxArgs arguments, maxArgs -1 for any number. In a session, args
 // are -h alone, or the options as --NAME=VALUE, then --, then the arguments, and ca-dir is
 // refused. An option not given takes the values of the context of its CA in simple-ca.json. It
-// returns the arguments and the names of the options given or taken from the context.
+// returns the arguments and the names of the options given or taken from the context. While
+// OptionNames describes a command, it hands fs over and parses nothing.
 func ParseArgs(fs *flag.FlagSet, args []string, minArgs, maxArgs int) ([]string, map[string]bool, error) {
+	if describe != nil {
+		describe(fs)
+		return nil, nil, errDescribed
+	}
 	var rest []string
 	if Session {
 		end := slices.Index(args, "--")

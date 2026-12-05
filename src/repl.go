@@ -226,7 +226,10 @@ func runLine(args []string) error {
 		err = runGroup(&contextGroup, args[1:])
 	case "-h", "-help", "--help", "help":
 		cli.PrintUsage(os.Stdout, commands, nil)
-		fmt.Printf("\nIn a session:\n  %-8s %s\n  %-8s %s\n", contextGroup.Name, contextGroup.Summary,
+		fmt.Printf("\nIn a session:\n  %-8s %s\n  %-8s %s\n  %-8s %s\n  %-8s %s\n", contextGroup.Name, contextGroup.Summary,
+			"use", "Make a CA the CA of the commands, as context use does.",
+			"help", "List the groups, the commands of a group with help GROUP, or the options of a\n"+
+				"           command with help GROUP COMMAND.",
 			"exit", "End the session; quit, Ctrl-D and Ctrl-C too.")
 	default:
 		err = run(args)
@@ -259,8 +262,10 @@ func runGroup(g *cli.Command, args []string) error {
 }
 
 // lineArgs returns the args of a line of the session, parsed by replline, a leading simple-ca
-// dropped: the words naming the group and its command, then, when the line has more, -h for the
-// word help alone, else its assignments as --NAME=VALUE, --, and its words.
+// dropped and a leading use read as context use: the words naming the group and its command,
+// then, when the line has more, -h for the word help alone, else its assignments as
+// --NAME=VALUE, --, and its words. help followed by a group, and a command of it, is those words
+// and -h.
 func lineArgs(line string) ([]string, error) {
 	elements, err := replline.Parse(line)
 	if err != nil {
@@ -268,6 +273,26 @@ func lineArgs(line string) ([]string, error) {
 	}
 	if len(elements) > 0 && elements[0] == (replline.Element{Value: "simple-ca"}) {
 		elements = elements[1:]
+	}
+	help := len(elements) > 1 && elements[0] == (replline.Element{Value: "help"})
+	if help {
+		elements = elements[1:]
+	}
+	if len(elements) > 0 && elements[0] == (replline.Element{Value: "use"}) {
+		elements = append([]replline.Element{{Value: "context"}}, elements...)
+	}
+	if help {
+		if len(elements) > 2 {
+			return nil, errors.New("help takes a group and one of its commands")
+		}
+		var args []string
+		for _, e := range elements {
+			if e.Name != "" {
+				return nil, fmt.Errorf("%q is not a group or a command", e.Name+"="+e.Value)
+			}
+			args = append(args, e.Value)
+		}
+		return append(args, "-h"), nil
 	}
 	if len(elements) == 0 {
 		return nil, nil
@@ -304,14 +329,26 @@ func lineArgs(line string) ([]string, error) {
 	return append(append(args, "--"), words...), nil
 }
 
-// complete completes the word before pos in line: a group or command name, an issuing CA after
-// context use, or an option of the active context after context set, add and delete.
+// complete completes the word before pos in line, after help and use as after context use: a
+// group or command name, an issuing CA after context use, an option of the active context after
+// context delete, and an option name as NAME= after a command, and after context set and add of
+// any command.
 func complete(t *term.Terminal, line string, pos int) (string, int, bool) {
 	before := line[:pos]
 	words := strings.Fields(before)
 	partial := ""
 	if len(words) > 0 && !strings.HasSuffix(before, " ") {
 		partial, words = words[len(words)-1], words[:len(words)-1]
+	}
+	if strings.Contains(partial, "=") {
+		return "", 0, false
+	}
+	help := len(words) > 0 && words[0] == "help"
+	if help {
+		words = words[1:]
+	}
+	if len(words) > 0 && words[0] == "use" {
+		words = append([]string{"context"}, words...)
 	}
 	groups := append(slices.Clone(commands), contextGroup)
 	var candidates []string
@@ -320,24 +357,50 @@ func complete(t *term.Terminal, line string, pos int) (string, int, bool) {
 		for _, g := range groups {
 			candidates = append(candidates, g.Name)
 		}
-		candidates = append(candidates, "help", "exit", "quit")
+		if !help {
+			candidates = append(candidates, "help", "use", "exit", "quit")
+		}
 	case len(words) == 1:
 		if i := slices.IndexFunc(groups, func(c cli.Command) bool { return c.Name == words[0] }); i >= 0 {
 			for _, c := range groups[i].Sub {
 				candidates = append(candidates, c.Name)
 			}
 		}
-	case len(words) == 2 && words[0] == "context" && words[1] == "use" && sessionRoot != "":
-		candidates = slices.DeleteFunc(sessionCAs(), func(id string) bool { return id == "" })
-	case len(words) == 2 && words[0] == "context" && slices.Contains([]string{"set", "add", "delete"}, words[1]) &&
-		sessionRoot != "":
+	case help:
+	case words[0] == "context" && words[1] == "use":
+		if len(words) == 2 && sessionRoot != "" {
+			candidates = slices.DeleteFunc(sessionCAs(), func(id string) bool { return id == "" })
+		}
+	case words[0] == "context" && words[1] == "delete":
+		if sessionRoot == "" {
+			break
+		}
 		if cfg, err := simpleca.LoadConfig(sessionRoot); err == nil {
 			for key := range cfg.ContextValues(sessionCA) {
-				name := strings.ReplaceAll(key, "_", "-")
-				if words[1] != "delete" {
-					name += "="
+				candidates = append(candidates, strings.ReplaceAll(key, "_", "-"))
+			}
+		}
+	case words[0] == "context" && (words[1] == "set" || words[1] == "add"):
+		for _, g := range commands {
+			for _, c := range append(slices.Clone(g.Sub), g) {
+				if c.Run == nil {
+					continue
 				}
-				candidates = append(candidates, name)
+				names, _ := cli.OptionNames(c)
+				for _, name := range names {
+					candidates = append(candidates, name+"=")
+				}
+			}
+		}
+		slices.Sort(candidates)
+		candidates = slices.Compact(candidates)
+	default:
+		if i := slices.IndexFunc(commands, func(c cli.Command) bool { return c.Name == words[0] }); i >= 0 {
+			if j := slices.IndexFunc(commands[i].Sub, func(c cli.Command) bool { return c.Name == words[1] }); j >= 0 {
+				names, _ := cli.OptionNames(commands[i].Sub[j])
+				for _, name := range names {
+					candidates = append(candidates, name+"=")
+				}
 			}
 		}
 	}

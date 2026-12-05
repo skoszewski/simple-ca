@@ -154,6 +154,27 @@ func TestResolveCADir(t *testing.T) {
 	}
 }
 
+func TestDescribe(t *testing.T) {
+	fs := NewFlagSet("test", "", "test")
+	fs.String("ca-dir", "", "")
+	fs.Int("days", 1, "")
+	fs.String("ca-publish-base-url", "", "")
+	var described *flag.FlagSet
+	describe = func(set *flag.FlagSet) { described = set }
+	_, _, err := ParseArgs(fs, []string{"--bogus"}, 5, 5)
+	describe = nil
+	if !errors.Is(err, errDescribed) || described != fs {
+		t.Errorf("ParseArgs while describing: %v, %v, want errDescribed and the flag set", err, described)
+	}
+	c := Command{Name: "test", Run: func(args []string) error { _, _, err := ParseArgs(fs, args, 0, 0); return err }}
+	if names, err := OptionNames(c); err != nil || !slices.Equal(names, []string{"days"}) || describe != nil {
+		t.Errorf("OptionNames: %q, %v, want days alone", names, err)
+	}
+	if _, err := OptionNames(Command{Name: "other", Run: func([]string) error { return nil }}); err == nil {
+		t.Error("OptionNames of a command without ParseArgs succeeded, want an error")
+	}
+}
+
 func TestParseArgs(t *testing.T) {
 	caDir := t.TempDir()
 	if err := cert.MakeCA(caDir, "Test CA", 3650, "", "", "rsa"); err != nil {

@@ -84,6 +84,14 @@ func TestLineArgs(t *testing.T) {
 			[]string{"cert", "create", "--days=30", "--san=a", "--san=b c", "--", "web.example.com"}},
 		{`context set otc-valid=1h`, []string{"context", "set", "--otc-valid=1h", "--"}},
 		{`context delete domain`, []string{"context", "delete", "--", "domain"}},
+		{"help cert", []string{"cert", "-h"}},
+		{"help cert create", []string{"cert", "create", "-h"}},
+		{"help context set", []string{"context", "set", "-h"}},
+		{"help nosuch", []string{"nosuch", "-h"}},
+		{"simple-ca help ca show", []string{"ca", "show", "-h"}},
+		{"help use", []string{"context", "use", "-h"}},
+		{"use", []string{"context", "use"}},
+		{"use servers", []string{"context", "use", "--", "servers"}},
 	} {
 		got, err := lineArgs(c.line)
 		if err != nil || !slices.Equal(got, c.want) {
@@ -91,7 +99,7 @@ func TestLineArgs(t *testing.T) {
 		}
 	}
 	for _, line := range []string{`a "b`, `cert create days = 30`, `cert create --days 30 web`,
-		`cert days=30 create`, `days=30`} {
+		`cert days=30 create`, `days=30`, `help cert create x`, `help cert days=1`} {
 		if got, err := lineArgs(line); err == nil {
 			t.Errorf("lineArgs(%q) = %q, want an error", line, got)
 		}
@@ -177,6 +185,9 @@ func TestRunScript(t *testing.T) {
 		{"cert create other.example.com days = 30\n", errReported},
 		{"cert create other.example.com -days 30\n", errReported},
 		{"cert pfx help\n", nil},
+		{"help\nhelp cert\nhelp cert create\nhelp context\nhelp context set\nhelp use\n", nil},
+		{"help nosuch\n", cli.ErrUsage},
+		{"help cert nosuch\n", cli.ErrUsage},
 	} {
 		if err := runScript(strings.NewReader(c.script)); !errors.Is(err, c.want) {
 			t.Errorf("runScript(%q) = %v, want %v", c.script, err, c.want)
@@ -262,6 +273,54 @@ func TestContextCommands(t *testing.T) {
 	sameDir(t, caDir)
 	if err := runText("context use ca-dir=" + caDir); err == nil {
 		t.Fatal("context use took ca-dir")
+	}
+
+	// use is context use.
+	if err := runText("use servers"); err != nil || sessionCA != "servers" {
+		t.Fatalf("use servers: %v, %q", err, sessionCA)
+	}
+	sameDir(t, filepath.Join(caDir, "servers"))
+	if err := runText("use"); err != nil || sessionCA != "" {
+		t.Fatalf("use: %v, %q", err, sessionCA)
+	}
+}
+
+func TestOptionNames(t *testing.T) {
+	startSession(t)
+	dir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("SIMPLE_CA_DIR", "")
+	out, err := os.Create(filepath.Join(t.TempDir(), "out"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdout, stderr := os.Stdout, os.Stderr
+	os.Stdout, os.Stderr = out, out
+	t.Cleanup(func() { os.Stdout, os.Stderr = stdout, stderr })
+	all := map[string][]string{}
+	for _, g := range commands {
+		for _, c := range append(slices.Clone(g.Sub), g) {
+			if c.Run == nil {
+				continue
+			}
+			names, err := cli.OptionNames(c)
+			if err != nil || slices.Contains(names, "ca-dir") {
+				t.Errorf("OptionNames of %s %s: %q, %v, want the options without ca-dir", g.Name, c.Name, names, err)
+			}
+			all[g.Name+" "+c.Name] = names
+		}
+	}
+	if names := all["token create"]; slices.Contains(names, "type") || !slices.Contains(names, "cert-type") {
+		t.Errorf("options of token create: %q, want cert-type and not its former name type", names)
+	}
+	if names := all["ca create"]; slices.Contains(names, "ca-publish-base-url") || !slices.Contains(names, "ca-url") {
+		t.Errorf("options of ca create: %q, want ca-url and not its former name", names)
+	}
+	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
+		t.Errorf("describing the commands left %v, %v in the working directory, want nothing", entries, err)
+	}
+	if info, err := out.Stat(); err != nil || info.Size() != 0 {
+		t.Errorf("describing the commands printed %v bytes, %v, want nothing", info.Size(), err)
 	}
 }
 
@@ -373,7 +432,7 @@ func TestComplete(t *testing.T) {
 		}
 	}
 
-	lists("", "audit", "cert", "context", "token", "help", "exit", "quit")
+	lists("", "audit", "cert", "context", "token", "help", "use", "exit", "quit")
 	lists("c", "ca  cert  context  crl")
 	completes("ce", 2, "cert ")
 	completes("cert cr", 7, "cert create ")
@@ -382,19 +441,46 @@ func TestComplete(t *testing.T) {
 	lists("token re", "renew  revoke")
 	completes("nosuch x", 8, "")
 	completes("context use ", 12, "")
+	completes("use ", 4, "")
+
+	// help completes the groups and their commands, and no options.
+	completes("help ce", 7, "help cert ")
+	completes("help cert cr", 12, "help cert create ")
+	completes("help cert create d", 18, "")
+	completes("help e", 6, "")
+	completes("help us", 7, "")
+
+	// The options of a command, at any place after it, but not the value of one.
+	completes("cert create d", 13, "cert create days=")
+	completes("cert create web.example.com d", 29, "cert create web.example.com days=")
+	completes("cert create days=3", 18, "")
+	lists("ca create c", "ca-url=  csr=")
+	completes("ca create ca-", 13, "ca create ca-url=")
+	lists("token create ", "cert-type=")
+	if strings.Contains(" "+out.String(), " type=") {
+		t.Errorf("token create offers its former option type: %q", out.String())
+	}
+
+	// context set and add offer the options of every command, with or without a CA.
+	completes("context set otc-v", 17, "context set otc-valid=")
+	completes("context set days=1 otc-v", 24, "context set days=1 otc-valid=")
+	lists("context set ", "days=", "otc-valid=", "valid=", "cert-type=")
+	if strings.Contains(out.String(), "ca-dir=") {
+		t.Errorf("context set offers ca-dir: %q", out.String())
+	}
 
 	caDir := newHierarchy(t)
 	if err := placeCA(caDir); err != nil {
 		t.Fatal(err)
 	}
 	completes("context use ", 12, "context use servers ")
-	completes("context set ", 12, "")
+	completes("use ", 4, "use servers ")
 	if err := runText("context set otc-valid=1h"); err != nil {
 		t.Fatal(err)
 	}
-	completes("context set ", 12, "context set otc-valid=")
-	completes("context add o", 13, "context add otc-valid=")
+	completes("context add otc-v", 17, "context add otc-valid=")
 	completes("context delete ", 15, "context delete otc-valid ")
+	completes("context delete otc-valid ", 25, "context delete otc-valid otc-valid ")
 }
 
 func TestRunREPLScript(t *testing.T) {

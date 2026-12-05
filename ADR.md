@@ -151,6 +151,21 @@ its context and controls it, so it does not copy that syntax:
 - **No escapes.** `"..."` holds `'` and `'...'` holds `"`, and quoted parts join, which is enough
   for every value; a backslash stays literal, as in the Windows paths a value may hold.
 
+## Help and completion of a session read the options from the flag sets of the commands
+
+`help GROUP COMMAND` and the completion of `NAME=` need the options of a command without running
+it. The options are defined in the function that runs the command, where its flag set is built,
+and no table lists them a second time, so the two cannot drift apart. Every such function defines
+its flags and calls `ParseArgs` before doing anything else, so `cli.OptionNames` runs the command
+with a hook that makes `ParseArgs` hand over the flag set and return before parsing. A test runs
+every command so in an empty directory and checks that each reaches `ParseArgs` and leaves
+nothing behind. The names offered are those of the usage of a session, without `ca-dir` and the
+former names of `HiddenFlags`, from one function both use. `help GROUP COMMAND` is the `-h` of the
+command, so it prints the same usage as `GROUP COMMAND help`. `context set` and `context add`
+offer the options of every command, as a context value applies to any command of its CA that
+takes it. Values are not completed, since most are free text checked by the command. `use` is
+`context use`, the context command of most lines, rewritten before the line is parsed further.
+
 ## The key of a CA is RSA or EC P-256, and its algorithms follow the key
 
 `ca create --key-type` gives a CA an RSA 4096 or an ECDSA P-256 key, chosen for each CA, so an

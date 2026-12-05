@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.27.0
+
+feature: a session prints the help of a group or a command, completes option names, and takes use
+for context use.
+
+- help GROUP lists the commands of a group and help GROUP COMMAND prints the options of a command as
+  NAME=VALUE in a session; Tab completes the group and the command after help.
+- Tab completes the option names of a command as NAME=, and after context set and context add those
+  of every command; ca-dir and former option names are left out.
+- use is the short form of context use in a session, with the issuing CAs completed after it.
+
 ## 1.26.0
 
 feature: the OIDC claim settings are lists only, and simple-ca-mini is removed.
