@@ -83,8 +83,6 @@ command of its own;
 - [Docker](src/docs/docker.md) - the container image.
 - [Simple CA Lite](src/docs/simple-ca-lite.md) - `simple-ca-lite`, the `ca`, `cert`, `crl` and
   `key` commands of `simple-ca` alone, in a program and a Debian package of their own.
-- [Simple CA Mini](src/docs/simple-ca-mini.md) - `simple-ca-mini.py`, a single Python 3 script
-  that drives the `openssl` command, for the CAs, certificates, PFX bundles and `serve`.
 - [Development](src/docs/development.md) - building, testing and releasing.
 
 The documentation reads in a browser with

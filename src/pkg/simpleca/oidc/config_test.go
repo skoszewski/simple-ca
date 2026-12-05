@@ -39,19 +39,19 @@ func TestOIDCResolved(t *testing.T) {
 		in                  simpleca.OIDCConfig
 		label               string
 		scopes              []string
-		user, groups, roles simpleca.ClaimPaths
+		user, groups, roles []string
 	}{
 		{simpleca.OIDCConfig{Issuer: "https://idp.example.com", ClientID: "simple-ca"}, "OIDC",
-			[]string{"openid", "profile", "email"}, simpleca.ClaimPaths{"sub"}, simpleca.ClaimPaths{"groups"}, simpleca.ClaimPaths{"roles"}},
+			[]string{"openid", "profile", "email"}, []string{"sub"}, []string{"groups"}, []string{"roles"}},
 		{simpleca.OIDCConfig{Provider: "keycloak", Issuer: "http://idp.example.com/realms/lab", ClientID: "simple-ca"}, "Keycloak",
-			[]string{"openid", "profile", "email"}, simpleca.ClaimPaths{"preferred_username"}, simpleca.ClaimPaths{"groups"},
-			simpleca.ClaimPaths{"realm_access.roles", "resource_access.CLIENT_ID.roles"}},
+			[]string{"openid", "profile", "email"}, []string{"preferred_username"}, []string{"groups"},
+			[]string{"realm_access.roles", "resource_access.CLIENT_ID.roles"}},
 		{simpleca.OIDCConfig{Provider: "entra", Issuer: "https://login.example.com/tenant/v2.0", ClientID: "simple-ca",
 			Scopes: []string{"email"}}, "Entra ID",
-			[]string{"openid", "email"}, simpleca.ClaimPaths{"preferred_username"}, simpleca.ClaimPaths{"groups"}, simpleca.ClaimPaths{"roles"}},
+			[]string{"openid", "email"}, []string{"preferred_username"}, []string{"groups"}, []string{"roles"}},
 		{simpleca.OIDCConfig{Issuer: "https://idp.example.com", ClientID: "simple-ca", Scopes: []string{"profile", "openid"},
-			Label: "Lab", UserClaim: simpleca.ClaimPaths{"email"}, GroupsClaim: simpleca.ClaimPaths{"teams"}, RolesClaim: simpleca.ClaimPaths{"app.roles"}},
-			"Lab", []string{"profile", "openid"}, simpleca.ClaimPaths{"email"}, simpleca.ClaimPaths{"teams"}, simpleca.ClaimPaths{"app.roles"}},
+			Label: "Lab", UserClaim: []string{"email"}, GroupsClaim: []string{"teams"}, RolesClaim: []string{"app.roles"}},
+			"Lab", []string{"profile", "openid"}, []string{"email"}, []string{"teams"}, []string{"app.roles"}},
 	} {
 		got, on, err := Resolved(c.in, path)
 		if err != nil || !on || got.Label != c.label || !slices.Equal(got.Scopes, c.scopes) ||
@@ -63,13 +63,13 @@ func TestOIDCResolved(t *testing.T) {
 	// The email and name claims of each provider, and the scopes of the client of request-cert.
 	got, _, err := Resolved(simpleca.OIDCConfig{Provider: "entra", Issuer: "https://idp.example.com", ClientID: "simple-ca",
 		CLIClientID: "simple-ca-cli"}, path)
-	if err != nil || !slices.Equal(got.EmailClaim, simpleca.ClaimPaths{"email", "preferred_username"}) ||
-		!slices.Equal(got.NameClaim, simpleca.ClaimPaths{"name"}) || !slices.Equal(got.CLIScopes, []string{"openid", "profile", "email"}) {
+	if err != nil || !slices.Equal(got.EmailClaim, []string{"email", "preferred_username"}) ||
+		!slices.Equal(got.NameClaim, []string{"name"}) || !slices.Equal(got.CLIScopes, []string{"openid", "profile", "email"}) {
 		t.Errorf("Resolved of Entra ID with a CLI client: %+v, %v", got, err)
 	}
 	got, _, err = Resolved(simpleca.OIDCConfig{Issuer: "https://idp.example.com", ClientID: "simple-ca", CLIClientID: "cli",
-		CLIScopes: []string{"email"}, EmailClaim: simpleca.ClaimPaths{"mail"}}, path)
-	if err != nil || !slices.Equal(got.EmailClaim, simpleca.ClaimPaths{"mail"}) || !slices.Equal(got.CLIScopes, []string{"openid", "email"}) {
+		CLIScopes: []string{"email"}, EmailClaim: []string{"mail"}}, path)
+	if err != nil || !slices.Equal(got.EmailClaim, []string{"mail"}) || !slices.Equal(got.CLIScopes, []string{"openid", "email"}) {
 		t.Errorf("Resolved with CLI scopes and an email claim: %+v, %v", got, err)
 	}
 	if got, _, _ := Resolved(simpleca.OIDCConfig{Issuer: "https://idp.example.com", ClientID: "simple-ca"}, path); got.CLIScopes != nil {

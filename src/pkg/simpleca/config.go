@@ -132,38 +132,22 @@ type AuditConfig struct {
 
 // OIDCConfig is the oidc section of simple-ca.json, the OIDC sign-in of serve, off without an
 // issuer. ClientID is the public client of the pages, and CLIClientID, when given, the public
-// client of request-cert, which asks for CLIScopes.
+// client of request-cert, which asks for CLIScopes. Each claim is a list of dotted paths of claims
+// of an ID token.
 type OIDCConfig struct {
-	Provider    string     `json:"provider,omitempty"`
-	Issuer      string     `json:"issuer,omitempty"`
-	ClientID    string     `json:"client_id,omitempty"`
-	Scopes      []string   `json:"scopes,omitempty"`
-	Label       string     `json:"label,omitempty"`
-	UserClaim   ClaimPaths `json:"user_claim,omitempty"`
-	GroupsClaim ClaimPaths `json:"groups_claim,omitempty"`
-	RolesClaim  ClaimPaths `json:"roles_claim,omitempty"`
-	EmailClaim  ClaimPaths `json:"email_claim,omitempty"`
-	NameClaim   ClaimPaths `json:"name_claim,omitempty"`
-	ReuseToken  bool       `json:"reuse_token,omitempty"`
-	CLIClientID string     `json:"cli_client_id,omitempty"`
-	CLIScopes   []string   `json:"cli_scopes,omitempty"`
-}
-
-// ClaimPaths are the dotted paths of claims of an ID token, given as one string or a list.
-type ClaimPaths []string
-
-func (p *ClaimPaths) UnmarshalJSON(b []byte) error {
-	var one string
-	if json.Unmarshal(b, &one) == nil {
-		*p = ClaimPaths{one}
-		return nil
-	}
-	var list []string
-	if err := json.Unmarshal(b, &list); err != nil {
-		return errors.New("a claim must be a dotted path or a list of them")
-	}
-	*p = list
-	return nil
+	Provider    string   `json:"provider,omitempty"`
+	Issuer      string   `json:"issuer,omitempty"`
+	ClientID    string   `json:"client_id,omitempty"`
+	Scopes      []string `json:"scopes,omitempty"`
+	Label       string   `json:"label,omitempty"`
+	UserClaim   []string `json:"user_claim,omitempty"`
+	GroupsClaim []string `json:"groups_claim,omitempty"`
+	RolesClaim  []string `json:"roles_claim,omitempty"`
+	EmailClaim  []string `json:"email_claim,omitempty"`
+	NameClaim   []string `json:"name_claim,omitempty"`
+	ReuseToken  bool     `json:"reuse_token,omitempty"`
+	CLIClientID string   `json:"cli_client_id,omitempty"`
+	CLIScopes   []string `json:"cli_scopes,omitempty"`
 }
 
 // ContextConfig is the context section of simple-ca.json: the option values of the commands of

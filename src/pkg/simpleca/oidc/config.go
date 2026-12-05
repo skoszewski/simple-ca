@@ -35,15 +35,13 @@ import (
 // oidcProviders are the label and claim defaults of each provider.
 var oidcProviders = map[string]struct {
 	label                            string
-	user, groups, roles, email, name simpleca.ClaimPaths
+	user, groups, roles, email, name []string
 }{
-	"generic": {"OIDC", simpleca.ClaimPaths{"sub"}, simpleca.ClaimPaths{"groups"}, simpleca.ClaimPaths{"roles"},
-		simpleca.ClaimPaths{"email"}, simpleca.ClaimPaths{"name"}},
-	"keycloak": {"Keycloak", simpleca.ClaimPaths{"preferred_username"}, simpleca.ClaimPaths{"groups"},
-		simpleca.ClaimPaths{"realm_access.roles", "resource_access.CLIENT_ID.roles"}, simpleca.ClaimPaths{"email"},
-		simpleca.ClaimPaths{"name"}},
-	"entra": {"Entra ID", simpleca.ClaimPaths{"preferred_username"}, simpleca.ClaimPaths{"groups"},
-		simpleca.ClaimPaths{"roles"}, simpleca.ClaimPaths{"email", "preferred_username"}, simpleca.ClaimPaths{"name"}},
+	"generic": {"OIDC", []string{"sub"}, []string{"groups"}, []string{"roles"}, []string{"email"}, []string{"name"}},
+	"keycloak": {"Keycloak", []string{"preferred_username"}, []string{"groups"},
+		[]string{"realm_access.roles", "resource_access.CLIENT_ID.roles"}, []string{"email"}, []string{"name"}},
+	"entra": {"Entra ID", []string{"preferred_username"}, []string{"groups"}, []string{"roles"},
+		[]string{"email", "preferred_username"}, []string{"name"}},
 }
 
 // Resolved returns c validated, with the defaults of its provider, and false when it is off.

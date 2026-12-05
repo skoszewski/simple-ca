@@ -23,7 +23,6 @@
 package simpleca
 
 import (
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -238,13 +237,17 @@ func TestContextValues(t *testing.T) {
 	}
 }
 
-func TestClaimPaths(t *testing.T) {
-	var c OIDCConfig
-	if err := json.Unmarshal([]byte(`{"user_claim": "email", "groups_claim": ["a.b", "c"]}`), &c); err != nil ||
-		!slices.Equal(c.UserClaim, ClaimPaths{"email"}) || !slices.Equal(c.GroupsClaim, ClaimPaths{"a.b", "c"}) {
-		t.Errorf("claims of one path and of a list: %+v, %v", c, err)
+func TestClaims(t *testing.T) {
+	dir := t.TempDir()
+	writeConfig(t, dir, `{"oidc": {"user_claim": ["email"], "groups_claim": ["a.b", "c"]}}`)
+	if c, err := LoadConfig(dir); err != nil || !slices.Equal(c.OIDC.UserClaim, []string{"email"}) ||
+		!slices.Equal(c.OIDC.GroupsClaim, []string{"a.b", "c"}) {
+		t.Errorf("claims of lists: %+v, %v", c, err)
 	}
-	if err := json.Unmarshal([]byte(`{"roles_claim": 5}`), &c); err == nil || !strings.Contains(err.Error(), "dotted path") {
-		t.Errorf("a claim of a number: %v, want an error", err)
+	for _, settings := range []string{`{"oidc": {"user_claim": "email"}}`, `{"oidc": {"roles_claim": 5}}`} {
+		writeConfig(t, dir, settings)
+		if _, err := LoadConfig(dir); err == nil || !strings.Contains(err.Error(), filepath.Join(dir, ConfigFile)) {
+			t.Errorf("LoadConfig of %s: %v, want an error naming the file", settings, err)
+		}
 	}
 }

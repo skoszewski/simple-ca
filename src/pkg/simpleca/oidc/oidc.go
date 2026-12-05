@@ -360,7 +360,7 @@ func (c *Client) use(t *idToken) bool {
 }
 
 // claimValues returns the strings of claims at the dotted paths, CLIENT_ID replaced by clientID.
-func claimValues(claims map[string]any, paths simpleca.ClaimPaths, clientID string) []string {
+func claimValues(claims map[string]any, paths []string, clientID string) []string {
 	var values []string
 	for _, path := range paths {
 		var v any = claims

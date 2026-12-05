@@ -550,6 +550,10 @@ keeps no copy, unlike `cert create`, whose keys are kept to make PKCS#12 files l
 who wants the key never to leave their machine sends a CSR instead, or uses `request-cert`, which
 makes the key locally.
 
+The claim settings of the `oidc` section, `user_claim`, `groups_claim`, `roles_claim`,
+`email_claim` and `name_claim`, are lists only, also for a single claim. One shape needs no
+decoder of its own for the settings, and reads the same in every file that holds them.
+
 ## The CA core is pkg/simpleca with a subpackage per domain, and the client code pkg/client
 
 `simple-ca`, `simple-ca-lite` and `simple-ca-wif` share the code of a CA, so it is the public
@@ -612,8 +616,7 @@ rather than a build tag or a mode of `simple-ca`, so its archive and its Debian 
 small executable with nothing of `serve`, embedded files or serve-markdown, and a release builds
 it as it builds the other programs. Its commands are the groups of `cli.CertGroups()`, the same
 functions `simple-ca` runs, so the two have the same options, help, files and audit records, and
-either works on the same CA. `simple-ca-mini.py` stays the program for a system with `openssl`
-and Python alone.
+either works on the same CA.
 
 `simple-ca-lite` may leave features out, but what it does it does as `simple-ca` does, writing
 `audit.log` and every other file, since both work on the same CA directory. A side effect of a

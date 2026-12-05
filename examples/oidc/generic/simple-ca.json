@@ -8,6 +8,8 @@
       "email",
       "sub"
     ],
-    "groups_claim": "groups"
+    "groups_claim": [
+      "groups"
+    ]
   }
 }

@@ -84,14 +84,13 @@ The `oidc` section of [simple-ca.json](configuration.md) turns the sign-in on:
 - `scopes` - the scopes the pages ask for; `openid`, `profile` and `email` by default, and
   `openid` is always asked for.
 - `label` - the text after "Sign in with" on the button.
-- `user_claim` - the claim naming the user, or a list of claims, the first one present naming the
+- `user_claim` - the list of claims naming the user, the first one present naming the user.
+- `groups_claim` and `roles_claim` - the lists of claims holding the groups and the roles of the
   user.
-- `groups_claim` and `roles_claim` - the claims holding the groups and the roles of the user, one
-  or a list.
 - `reuse_token` - `true` offers "Use the current token" when a user signs in with an active
   token, which gives that token again in place of a new one; off by default.
-- `email_claim` and `name_claim` - the claims giving the email address and the CN of a user
-  certificate, one or a list, the first one present giving the value.
+- `email_claim` and `name_claim` - the lists of claims giving the email address and the CN of a
+  user certificate, the first one present giving the value.
 - `cli_client_id` - the client ID of the public client of `request-cert`, another client than
   `client_id`, with a loopback redirect URI and the device authorization grant. Without it,
   `request-cert --oidc` and `--oidc-device` are refused.
@@ -100,7 +99,8 @@ The `oidc` section of [simple-ca.json](configuration.md) turns the sign-in on:
 
 A claim is a dotted path into the ID token, such as `realm_access.roles`, and the segment
 `CLIENT_ID` stands for the client ID the ID token was issued for, `client_id` or
-`cli_client_id`. A claim is a string or a list of strings.
+`cli_client_id`. Each claim setting is a list of strings, also for a single claim, such as
+`["email"]`.
 
 | `provider` | `label` | `user_claim` | `groups_claim` | `roles_claim` | `email_claim` | `name_claim` |
 |---|---|---|---|---|---|---|

@@ -17,6 +17,5 @@ menu:
       - systemd: src/docs/systemd.md
       - Docker: src/docs/docker.md
       - Simple CA Lite: src/docs/simple-ca-lite.md
-      - Simple CA Mini: src/docs/simple-ca-mini.md
       - Development: src/docs/development.md
   - Changelog: CHANGELOG.md

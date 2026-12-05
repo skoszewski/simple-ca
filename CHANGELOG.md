@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.26.0
+
+feature: the OIDC claim settings are lists only, and simple-ca-mini is removed.
+
+- user_claim, groups_claim, roles_claim, email_claim and name_claim of the oidc section of
+  simple-ca.json are lists only; a single string, such as "groups_claim": "groups", is refused and
+  has to become ["groups"].
+- simple-ca-mini.py, its guide and its systemd unit simple-ca-mini.service are removed.
+
 ## 1.25.2
 
 fix: the colours of theme.json take effect in the browser.
