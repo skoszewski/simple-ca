@@ -61,7 +61,7 @@ def build_images(args):
     prefix = _prefix_of(args.registry)
     full = args.full_dirs is not None
 
-    # With --full, the release archives and the apt repository are checked before any build.
+    # For simple-ca-full, the release archives and the apt repository are checked before any build.
     dirs = args.full_dirs or []
     downloads_dir = dirs[0] if dirs else ROOT / "dist"
     repo_dir = dirs[1] if len(dirs) > 1 else ROOT / "apt"
@@ -70,10 +70,10 @@ def build_images(args):
         pattern = re.compile(rf"simple-ca(-lite)?-{re.escape(version)}-.*\.(tar\.gz|zip)")
         archives = sorted(name for name in os.listdir(downloads_dir) if pattern.fullmatch(name))
     if full and not archives:
-        fail(f"--full: {downloads_dir} holds no release archives of {version}; see ./build.py dist")
+        fail(f"simple-ca-full: {downloads_dir} holds no release archives of {version}; see ./build.py dist")
     missing = [name for name in ("Release", "InRelease", "key.asc") if full and not (repo_dir / name).exists()]
     if missing:
-        fail(f"--full: {repo_dir} has no {', '.join(missing)}; see ./build.py apt")
+        fail(f"simple-ca-full: {repo_dir} has no {', '.join(missing)}; see ./build.py apt")
 
     def build_image(dockerfile, context, tags, build_arg):
         """Build the image of dockerfile in context with tags into the local image store."""

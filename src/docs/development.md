@@ -95,14 +95,21 @@ export SIMPLE_CA_GPG_PASSPHRASE_FILE=$HOME/.config/simple-ca/apt-signing-key.pas
 `./build.py publish` runs `dist --dpkg`, `apt`, `sums` and `docker build` in turn, with their
 options: `--all` of `dist`, `--key` and `--passphrase-file` of `apt`, which also come from
 `SIMPLE_CA_GPG_KEY_FILE` and `SIMPLE_CA_GPG_PASSPHRASE_FILE`, `--registry`, `--full` and the
-platforms of `docker build`, and `--glob`, the glob of `sums`. `apt` signs the packages of
-`dist/` into the `APT` directory of `--full`, `apt/` by default, and `sums` writes the sum files
-of its `DL` directory, `dist/` by default. With `--push`, `publish` then runs `docker push`:
+platforms of `docker build`, and `--glob`, the glob of `sums`. `--full` of `publish` has `dist`
+build the archives of every platform, as `--all` does; `--download`, which takes the same
+directories and platforms, has `dist` download every file of the GitHub release instead (see
+[Public release of simple-ca-full](#public-release-of-simple-ca-full)). The two exclude each
+other. `apt` signs the packages of `dist/` into the `APT` directory of `--full` or `--download`,
+`apt/` by default, and `sums` writes the sum files of its `DL` directory, `dist/` by default.
+With `--push`, `publish` then runs `docker push`:
 
 ```sh
 ./release.py --no-tag
-./build.py publish --all --registry "$REGISTRY" --push --full
+./build.py publish --registry "$REGISTRY" --push --full
 ```
+
+The archives of every platform are built on the host, and the Debian packages for the
+architecture of the Docker engine.
 
 ### Public release of simple-ca
 
@@ -116,9 +123,9 @@ REGISTRY=registry.example.com
 
 ### Public release of simple-ca-full
 
-The GitHub workflow must have published the release before `dist` runs. Of a tagged entry,
-`dist --all --dpkg` downloads the archives and the packages from that release and builds
-nothing, so any host does it.
+The GitHub workflow must have published the release before `dist` runs. `dist --download`
+downloads the archives and the packages of every platform from that release and builds nothing,
+so any host does it.
 
 ```sh
 REGISTRY=registry.example.com
@@ -127,7 +134,7 @@ export SIMPLE_CA_GPG_PASSPHRASE_FILE=$HOME/.config/simple-ca/apt-signing-key.pas
 
 ./release.py --push
 # wait until the release workflow has published the release on GitHub
-./build.py publish --all --registry "$REGISTRY" --push --full
+./build.py publish --registry "$REGISTRY" --push --download
 ```
 
 ## Programs
@@ -356,6 +363,8 @@ APT_DIR=apt
                                # write the archives of an internal release for the host, or with
                                # --all for every platform, to dist/, and with --dpkg the Debian
                                # packages
+./build.py dist --download    # download the archives and the Debian packages of every platform
+                               # of the GitHub release to dist/
 ```
 
 `./build.py dist` writes the archives the release workflow builds for the platform of the host
@@ -376,20 +385,22 @@ and the newest `simple-ca-lite` one of `dist/` into `bin/`, overwriting the file
 when `dist/` holds no archive for the host.
 
 `--all` writes the archives of every platform of the workflow, `linux`, `darwin` and `windows`,
-each for `amd64` and `arm64`, and `--dpkg` the Debian packages `X.Y.Z-1`. Where they come from
-depends on the newest entry:
+each for `amd64` and `arm64`, and `--dpkg` the Debian packages `X.Y.Z-1`, whether the entry is
+tagged or not. How they are built depends on the host:
 
-- **Not tagged, on macOS:** a full internal build. The Go programs are cross-compiled, and each
-  `simple-ca-trust` is built by its own toolchain, so `--all` needs Swift and the .NET SDK, and
-  is refused, before anything is built, without them. `--dpkg` builds the packages with
-  `docker buildx`, for the architecture of the Docker engine.
-- **Not tagged, on another host:** a partial internal build. The archives are built as on macOS,
-  but the `darwin` `simple-ca-trust`, which only macOS builds, is skipped with a note, and so is
-  the `windows` one without the .NET SDK; those `simple-ca` archives are packed without it.
-  `--dpkg` builds the packages as on macOS.
-- **Tagged `vX.Y.Z`:** the release build. The files of the release are downloaded from GitHub,
-  `https://github.com/skoszewski/simple-ca/releases/download/vX.Y.Z/`, where the release
-  workflow published them, and nothing is built; any host does it.
+- **On macOS:** a full build. The Go programs are cross-compiled, and each `simple-ca-trust` is
+  built by its own toolchain, so `--all` needs Swift and the .NET SDK, and is refused, before
+  anything is built, without them. `--dpkg` builds the packages with `docker buildx`, for the
+  architecture of the Docker engine.
+- **On another host:** a partial build. The archives are built as on macOS, but the `darwin`
+  `simple-ca-trust`, which only macOS builds, is skipped with a note, and so is the `windows` one
+  without the .NET SDK; those `simple-ca` archives are packed without it. `--dpkg` builds the
+  packages as on macOS.
+
+`--download` builds nothing: it downloads the archives of every platform and the Debian packages
+of both architectures from GitHub,
+`https://github.com/skoszewski/simple-ca/releases/download/vX.Y.Z/`, where the release workflow
+published them, so any host does it. It fails when the release has no such file.
 
 ## Release workflow
 

@@ -131,11 +131,16 @@ archive of `X.Y.Z` or the second has no `Release`, `InRelease` or `key.asc`. The
 copied as it is, so it is built for the same version first with `./build.py apt`.
 
 The archives of every platform and the Debian packages come first, see
-[Development](development.md#internal-releases): built on macOS before the version is tagged, and
-downloaded from its GitHub release after it:
+[Development](development.md#internal-releases): built on macOS for an internal release:
 
 ```sh
 ./build.py dist --all --dpkg
+```
+
+or downloaded from the GitHub release of a public one:
+
+```sh
+./build.py dist --download
 ```
 
 The repository is built in a container of the image `simple-ca-builder`, built once:
@@ -178,9 +183,9 @@ docker run -d --rm --name simple-ca -p 8080:8080 -v simple-ca:/data "$IMAGE"
 `IMAGE` is the name `build.py` gives the image, below `SIMPLE_CA_REGISTRY` when it is set; with
 `--registry REGISTRY`, it is `REGISTRY/simple-ca-full`.
 
-Built on another host before the tag, the `darwin` archives lack `simple-ca-trust`, and the
-packages are those of the architecture of the Docker engine; without `--all`, `./build.py dist`
-writes the archives of the host only. The image offers what `dist/` holds.
+Built on another host, the `darwin` archives lack `simple-ca-trust`; built anywhere, the packages
+are those of the architecture of the Docker engine; without `--all`, `./build.py dist` writes the
+archives of the host only. The image offers what `dist/` holds.
 
 The `FROM` of `Dockerfile.full` reads `simple-ca:X.Y.Z` where the builder reads images, so
 `--full` needs a builder that reads the local images, as the `docker` driver of buildx does.

@@ -426,6 +426,12 @@ the units are kept in one place. The units are neither enabled nor started on in
 they need a CA that `ca create` makes first. Purge removes the user `simple-ca` but leaves
 `/etc/simple-ca`, since it holds the keys of the CA.
 
+Where the files of simple-ca-full come from is named on the command line, not inferred from a
+tag: `--full` builds them and `--download` takes those of the GitHub release, and the two exclude
+each other. A tag made but not pushed, as an interim release for a local instance has, would
+otherwise send the build to a release that does not exist. The archives of every platform are
+cross-compiled on the host, so only the packages and the images follow the Docker engine.
+
 ## The audit log is slog lines in one file, copied to the journal or stderr by serve
 
 The audit records are written by the standard library's `log/slog` with its `TextHandler`, which

@@ -9,7 +9,7 @@ import urllib.error
 import urllib.request
 
 from .context import (CHANGELOG_SUMMARY, CHANGELOG_VERSION, ENV, HOST, HOST_ARCH, ROOT, SRC, fail, run, scratch_dir,
-                      step, tagged, works, written)
+                      step, works, written)
 from .deb import DEB_PACKAGES, build_deb
 from .go import PROGRAMS
 from .trust import build_trust
@@ -48,7 +48,8 @@ def _download(version, names, dist_dir):
 
 
 def dist(args):
-    """Write the release archives, and with --dpkg the Debian packages, to dist/."""
+    """Write the release archives, and with --dpkg the Debian packages, to dist/: built, or with --download
+    downloaded from the GitHub release."""
     if not CHANGELOG_VERSION:
         fail('CHANGELOG.md has no "## x.y.z" entry')
     # The newest entry must be committed, with a clean tree.
@@ -59,22 +60,18 @@ def dist(args):
     version = f"v{CHANGELOG_VERSION}"
     dist_dir = ROOT / "dist"
     dist_dir.mkdir(parents=True, exist_ok=True)
+
+    # With --download, every archive and Debian package of the GitHub release, and nothing is built.
+    if args.download:
+        names = [_archive_file(name, goos, goarch) for goos in GOOS for goarch in GOARCH for name, _ in ARCHIVES]
+        names += [f"{source}_{CHANGELOG_VERSION}-1_{arch}.deb" for arch in GOARCH for _, source in DEB_PACKAGES]
+        _download(version, names, dist_dir)
+        return
+
     # The platform of the host, or with --all every platform of the release workflow.
     targets = [(goos, goarch) for goos in GOOS for goarch in GOARCH] if args.all_platforms else [(HOST, HOST_ARCH)]
     if not args.all_platforms and (HOST not in GOOS or HOST_ARCH not in GOARCH):
         fail(f"dist: the release workflow builds no archive for {HOST}/{HOST_ARCH}")
-
-    # A tagged entry is released on GitHub: --all and --dpkg download its files instead of building.
-    released = tagged(CHANGELOG_VERSION)
-    if released:
-        names = []
-        if args.all_platforms:
-            names += [_archive_file(name, goos, goarch) for goos, goarch in targets for name, _ in ARCHIVES]
-        if args.dpkg:
-            names += [f"{source}_{CHANGELOG_VERSION}-1_{arch}.deb" for arch in GOARCH for _, source in DEB_PACKAGES]
-        _download(version, names, dist_dir)
-        if args.all_platforms:
-            return
 
     # A simple-ca-trust the host cannot build is skipped on a partial build; that of the host, and on
     # macOS every one of --all, must be built.
@@ -107,6 +104,6 @@ def dist(args):
                 written(f"dist/{file_name}")
             finally:
                 shutil.rmtree(pack, ignore_errors=True)
-    if args.dpkg and not released:
+    if args.dpkg:
         for directory, source in DEB_PACKAGES:
             build_deb(directory, source, internal=True)

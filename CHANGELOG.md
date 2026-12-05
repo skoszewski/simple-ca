@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.28.1
+
+fix: build.py publish --full builds the files of simple-ca-full and --download downloads them from
+GitHub, whether the entry is tagged or not.
+
+- build.py dist builds the archives, and with --dpkg the Debian packages, also for a tagged entry;
+  dist --download downloads the archives of every platform and the Debian packages of both
+  architectures from the GitHub release instead.
+- build.py publish --full builds the archives of every platform, without --all; publish --download,
+  which takes the same directories and platforms, downloads the files of the GitHub release. The two
+  exclude each other.
+- The errors of simple-ca-full name the image instead of --full.
+
 ## 1.28.0
 
 feature: token describe reads the file of a JWT as its argument, describes JWTs of any origin, asks
