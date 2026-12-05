@@ -1,6 +1,9 @@
 package main
 
 import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
@@ -115,6 +118,88 @@ func TestTokenIssue(t *testing.T) {
 	}
 }
 
+func TestTokenDescribeJWT(t *testing.T) {
+	root := tokFederationCA(t)
+	servers := filepath.Join(root, "servers")
+	out, err := tokCapture(t, "token", "issue", "--ca-dir", servers, "--token-type", "azure", "--claim", "env=prod", "build-01")
+	if err != nil {
+		t.Fatal(err)
+	}
+	issued := filepath.Join(t.TempDir(), "issued")
+	if err := os.WriteFile(issued, []byte(out), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	foreign, err := jose.SignJWT(key, []byte(`{"iss":"https://idp.example.com","sub":"user-1","aud":["api","web"],`+
+		`"iat":1700000000,"exp":1700003600,"groups":["admins","ops"],"ctx":{"a":1}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	foreignFile := filepath.Join(t.TempDir(), "foreign")
+	if err := os.WriteFile(foreignFile, []byte(foreign+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, c := range []struct {
+		args []string
+		want []string
+	}{
+		{[]string{issued}, []string{"Issuer:", "https://pki.example.com/servers", "Signature:", "not checked"}},
+		{[]string{issued}, []string{"Issuer:", "https://pki.example.com/servers", "Subject:", "build-01",
+			"Audience:", "api://AzureADTokenExchange", "valid until", "Claim env:", "prod", "Algorithm:", "Key ID:", "not checked"}},
+		{[]string{"--ca-dir", servers, issued}, []string{"build-01", "Signature:", "valid, of the CA CN=Servers CA"}},
+		{[]string{"--ca-bundle", filepath.Join(root, "ca_bundle.pem"), issued}, []string{"build-01", "valid, of the CA CN=Servers CA"}},
+		{[]string{foreignFile}, []string{"https://idp.example.com", "user-1", "Audience:", "api, web",
+			"Status:", "expired at 2023-11-14 23:13:20 UTC", "Issued:", "2023-11-14 22:13:20 UTC", "Claim groups:", "admins, ops",
+			`Claim ctx:`, `{"a":1}`, "ES256", "not checked"}},
+	} {
+		out, err := tokCapture(t, append([]string{"token", "describe"}, c.args...)...)
+		if err != nil {
+			t.Errorf("token describe %q: %v", c.args, err)
+			continue
+		}
+		for _, w := range c.want {
+			if !strings.Contains(out, w) {
+				t.Errorf("token describe %q:\n%s\nwant %q", c.args, out, w)
+			}
+		}
+		if strings.Contains(out, "Name:") || strings.Contains(out, "Scopes:") {
+			t.Errorf("token describe %q describes a JWT as a token:\n%s", c.args, out)
+		}
+	}
+	for _, c := range []struct {
+		args []string
+		want []string
+	}{
+		{[]string{"--json", foreignFile}, []string{`"subject": null`, `"alg": "ES256"`, `"groups": [`, `"admins"`}},
+		{[]string{"--json", "--ca-dir", servers, issued}, []string{`"subject": "CN=Servers CA`, `"iss": "https://pki.example.com/servers"`}},
+	} {
+		out, err := tokCapture(t, append([]string{"token", "describe"}, c.args...)...)
+		for _, w := range c.want {
+			if err != nil || !strings.Contains(out, w) {
+				t.Errorf("token describe %q: %v\n%s\nwant %q", c.args, err, out, w)
+			}
+		}
+	}
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"--ca-dir", root, issued}, "the token is not one signed by the CA in"},
+		{[]string{"--ca-dir", servers, foreignFile}, "the token is not one signed by the CA in"},
+		{[]string{"--ca-dir", servers, foreignFile}, "the token is not one signed by the CA in"},
+		{[]string{"--ca-dir", servers, "build-01"}, `token "build-01" not found in`},
+		{[]string{"--ca-bundle", filepath.Join(root, "ca_bundle.pem"), foreignFile}, "the token is not one signed by a CA of"},
+	} {
+		if _, err := tokCapture(t, append([]string{"token", "describe"}, c.args...)...); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("token describe %q: %v, want %s", c.args, err, c.want)
+		}
+	}
+}
+
 func TestClaimFlag(t *testing.T) {
 	var claims map[string]string
 	set := claimFlag(&claims)
@@ -155,13 +240,13 @@ func TestTokenDescribeRenew(t *testing.T) {
 		t.Fatal(err)
 	}
 	contains("token describe NAME", out, "Name:", "web-deploy", "Status:", "valid until", "Domains:", "example.com")
-	out, err = tokCapture(t, "token", "describe", "--token-file", jwtFile)
+	out, err = tokCapture(t, "token", "describe", jwtFile)
 	if err != nil {
 		t.Fatal(err)
 	}
-	contains("token describe --token-file", out, "web-deploy", "Signature:", "not checked")
+	contains("token describe FILE", out, "web-deploy", "Signature:", "not checked")
 	if strings.Contains(out, "Domains:") {
-		t.Errorf("token describe --token-file without --ca-dir shows the limits:\n%s", out)
+		t.Errorf("token describe FILE without --ca-dir shows the limits:\n%s", out)
 	}
 	input := cli.Input
 	t.Cleanup(func() { cli.Input = input })
@@ -171,6 +256,11 @@ func TestTokenDescribeRenew(t *testing.T) {
 		t.Fatal(err)
 	}
 	contains("token describe --stdin --ca-dir", out, "web-deploy", "Domains:", "example.com")
+	out, err = tokCapture(t, "token", "describe", "--ca-dir", servers, "--json", "web-deploy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	contains("token describe --json NAME", out, `"ca": "servers"`, `"status": "valid"`, `"name": "web-deploy"`, `"domains": [`)
 	cli.Input = strings.NewReader(jwt)
 	if _, err := tokCapture(t, "token", "describe", "--ca-dir", root, "--stdin"); err == nil ||
 		!strings.Contains(err.Error(), "the token is not one signed by the CA in") {
@@ -178,7 +268,7 @@ func TestTokenDescribeRenew(t *testing.T) {
 	}
 	// --ca-bundle finds the issuing CA among the CAs of ca_bundle.pem, and reads no entry.
 	bundle := filepath.Join(root, "ca_bundle.pem")
-	out, err = tokCapture(t, "token", "describe", "--ca-bundle", bundle, "--token-file", jwtFile)
+	out, err = tokCapture(t, "token", "describe", "--ca-bundle", bundle, jwtFile)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -186,7 +276,7 @@ func TestTokenDescribeRenew(t *testing.T) {
 	if strings.Contains(out, "Domains:") {
 		t.Errorf("token describe --ca-bundle shows the limits:\n%s", out)
 	}
-	if _, err := tokCapture(t, "token", "describe", "--ca-bundle", filepath.Join(root, "ca_cert.pem"), "--token-file", jwtFile); err == nil ||
+	if _, err := tokCapture(t, "token", "describe", "--ca-bundle", filepath.Join(root, "ca_cert.pem"), jwtFile); err == nil ||
 		!strings.Contains(err.Error(), "the token is not one signed by a CA of") {
 		t.Errorf("token describe with a bundle without its CA: %v", err)
 	}
@@ -194,8 +284,8 @@ func TestTokenDescribeRenew(t *testing.T) {
 	if err := os.WriteFile(garbage, []byte("not a token"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := tokCapture(t, "token", "describe", "--token-file", garbage); err == nil ||
-		err.Error() != "the token is not a JWT of simple-ca token create" {
+	if _, err := tokCapture(t, "token", "describe", garbage); err == nil ||
+		err.Error() != "the input is not a JWT" {
 		t.Errorf("token describe of a file without a token: %v", err)
 	}
 
@@ -204,11 +294,11 @@ func TestTokenDescribeRenew(t *testing.T) {
 	if renewed := strings.TrimSpace(out); err != nil || !strings.HasPrefix(renewed, "eyJ") || renewed == jwt {
 		t.Fatalf("token renew: %q, %v, want a new JWT", out, err)
 	}
-	out, err = tokCapture(t, "token", "describe", "--ca-dir", servers, "--token-file", jwtFile)
+	out, err = tokCapture(t, "token", "describe", "--ca-dir", servers, jwtFile)
 	if err != nil {
 		t.Fatal(err)
 	}
-	contains("token describe of a renewed token", out, "refused: the token was renewed, revoked or removed in")
+	contains("token describe of a renewed token", out, "refused: the token was renewed, revoked or removed")
 	out, err = tokCapture(t, "token", "renew", "--ca-dir", servers, "--otc", "web-deploy")
 	if code := strings.TrimSpace(out); err != nil || code == "" || strings.HasPrefix(code, "eyJ") {
 		t.Errorf("token renew --otc: %q, %v, want a setup code", out, err)
@@ -223,15 +313,17 @@ func TestTokenDescribeRenew(t *testing.T) {
 		args []string
 		want string
 	}{
-		{[]string{"describe", "--token-file", jwtFile, "--stdin"}, "give --token-file or --stdin, not both"},
-		{[]string{"describe", "--stdin", "web-deploy"}, "give NAME, or --token-file or --stdin, not both"},
-		{[]string{"describe"}, "give NAME, --token-file or --stdin"},
-		{[]string{"describe", "--ca-dir", servers, "--ca-bundle", jwtFile, "--stdin"}, "give --ca-dir or --ca-bundle, not both"},
+		{[]string{"describe", "--stdin", "web-deploy"}, "give NAME or --stdin, not both"},
+		{[]string{"describe"}, "give NAME, FILE or --stdin"},
+		{[]string{"describe", "--stdin", jwtFile}, "give FILE or --stdin, not both"},
+		{[]string{"describe", "--ca-dir", servers, "--ca-bundle", jwtFile, "--stdin"}, "give one of --ca-dir, --ca-bundle and --ca-url"},
+		{[]string{"describe", "--ca-url", "https://pki.example.com", "--ca-bundle", jwtFile, "--stdin"}, "give one of --ca-dir, --ca-bundle and --ca-url"},
+		{[]string{"describe", "--ca-url", "https://pki.example.com", "web-deploy"}, "NAME is read with --ca-dir"},
 		{[]string{"describe", "--ca-bundle", jwtFile, "web-deploy"}, "NAME is read with --ca-dir"},
-		{[]string{"describe", "--ca-bundle", jwtFile, "--token-file", jwtFile}, "no PEM or DER certificate"},
+		{[]string{"describe", "--ca-bundle", jwtFile, jwtFile}, "no PEM or DER certificate"},
 		{[]string{"describe", "--ca-dir", servers, "nosuch"}, `token "nosuch" not found in`},
 		{[]string{"describe", "--ca-dir", t.TempDir(), "web-deploy"}, "CA certificate not found in"},
-		{[]string{"describe", "--token-file", filepath.Join(t.TempDir(), "missing")}, "no such file"},
+		{[]string{"describe", filepath.Join(t.TempDir(), "missing")}, "no such file"},
 		{[]string{"renew", "--ca-dir", servers, "--otc-valid", "30", "web-deploy"}, "--otc-valid and --otc-network need --otc"},
 		{[]string{"renew", "--ca-dir", servers, "nosuch"}, "nosuch"},
 	} {
@@ -239,7 +331,7 @@ func TestTokenDescribeRenew(t *testing.T) {
 			t.Errorf("token %q: %v, want %s", c.args, err, c.want)
 		}
 	}
-	for _, args := range [][]string{{"renew", "--ca-dir", servers}, {"describe", "a", "b"}, {"jwks", "--ca-dir", servers, "extra"},
+	for _, args := range [][]string{{"renew", "--ca-dir", servers}, {"describe", "a", "b"}, {"describe", "--token-file", jwtFile}, {"jwks", "--ca-dir", servers, "extra"},
 		{"issue", "--token-type", "azure"}} {
 		if _, err := tokCapture(t, append([]string{"token"}, args...)...); !errors.Is(err, cli.ErrUsage) {
 			t.Errorf("token %q: %v, want the usage", args, err)

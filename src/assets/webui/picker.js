@@ -1,7 +1,8 @@
 // The parts the pages of serve share, the index page, the signing form, the setup code page and
 // the token, certificate and audit pages: element, which makes elements, picker, the dropdown
 // chooser, withPopup, which shows a popup by an element, copying, the Copy button of a token or a
-// code, named, the name of a subject with its attributes, and readable, the words of a name.
+// code, named, the name of a subject with its attributes, time and address, which show a time and
+// a prefix, tokenAttributes, the attributes of a token, and readable, the words of a name.
 
 // element returns a new element with the properties given and the children appended.
 function element(tag, props = {}, ...children) {
@@ -136,6 +137,47 @@ function named(name, attributes) {
     className: "cursor-help underline decoration-muted decoration-dotted underline-offset-4" }), popup), popup];
 }
 
+
+// time shows a time of the API in UTC, and address a prefix of a single address as that address.
+const time = (value) => new Date(value).toISOString().replace("T", " ").replace(/\.\d+Z$/, " UTC");
+const address = (prefix) => prefix.replace(prefix.includes(":") ? /\/128$/ : /\/32$/, "");
+
+// tokenAttributes returns the attributes of the token u, as the API answers with it, each a label
+// and a value, as token describe shows them; with limits, also what it allows and where it is used
+// from, which only the tokens of the CA hold, and not its JWT.
+function tokenAttributes(u, limits) {
+  const joined = (values, none) => (values || []).join(", ") || none;
+  const status = u.revoked ? "revoked at " + time(u.expires)
+    : u.pending && u.expired ? "setup code expired at " + time(u.expires)
+    : u.pending ? "waits for its setup code, until " + time(u.expires)
+    : u.expired ? "expired at " + time(u.expires) : "valid until " + time(u.expires);
+  const attributes = [["Name", u.name], ["Status", status], ["Issued", time(u.issued)], ["Scopes", joined(u.scopes, "-")]];
+  if (u.oidc) {
+    attributes.push(["OIDC user", u.oidc.user], ["OIDC issuer", u.oidc.issuer],
+      ...[["OIDC profile", u.oidc.profile], ["OIDC email", u.oidc.email], ["OIDC name", u.oidc.name]].filter(([, v]) => v));
+  }
+  if (!limits) {
+    return attributes;
+  }
+  const signs = u.scopes.some((scope) => scope === "sign" || scope === "*");
+  if (signs) {
+    attributes.push(["Cert types", joined(u.types, "-")], ["Domains", joined(u.domains, "-")],
+      ["IP addresses", joined((u.ips || []).map(address), "-")]);
+  }
+  if (u.federate) {
+    attributes.push(["Federates", u.federate.type], ["Audience", u.federate.audience || "that of the token type"],
+      ...Object.entries(u.federate.claims || {}).sort().map(([name, value]) => ["Claim " + name, value]));
+  }
+  attributes.push(["Used from", joined((u.clients || []).map(address), "any client")]);
+  if (u.pending) {
+    attributes.push(["Code usable from", joined((u.setup_clients || []).map(address), "any client")],
+      ["Valid after the exchange", u.valid]);
+  }
+  if (signs || u.scopes.includes("sign-ca")) {
+    attributes.push(["Certificates", u.certs.length + (u.certs.length ? ": " + u.certs.join(", ") : "")]);
+  }
+  return attributes;
+}
 
 // readableAcronyms are the words readable writes in capitals.
 const readableAcronyms = { ca: "CA", crl: "CRL", ip: "IP", oidc: "OIDC", otc: "OTC" };

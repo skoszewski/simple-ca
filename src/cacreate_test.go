@@ -268,7 +268,7 @@ func TestSubordinateAuthority(t *testing.T) {
 		{"audit", "list", "--ca-dir", k8s},
 		{"database", "setup", "--ca-dir", k8s},
 		{"serve", "--ca-dir", k8s},
-		{"token", "describe", "--ca-dir", k8s, "--token-file", value},
+		{"token", "describe", "--ca-dir", k8s, value},
 		{"ca", "create", "--ca-dir", root, "--issuing-ca", "k8s", "--key-type", "ec", "New CA"},
 		{"ca", "create", "--ca-dir", root, "--issuing-ca", "k8s", "--key-type", "ec", "--force", "New CA"},
 		{"ca", "create", "--ca-dir", k8s, "--force", "New CA"},

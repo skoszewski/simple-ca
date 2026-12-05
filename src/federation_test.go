@@ -7,7 +7,6 @@ import (
 	"log"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -185,40 +184,119 @@ func TestTokenIssuerRoutes(t *testing.T) {
 	}
 }
 
+func TestTokenDescribeLocal(t *testing.T) {
+	root := tokFederationCA(t)
+	servers := filepath.Join(root, "servers")
+	srv := tokServer(t, root)
+	write := func(name, jwt string) string {
+		t.Helper()
+		path := filepath.Join(t.TempDir(), name)
+		if err := os.WriteFile(path, []byte(jwt+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	token := write("deploy.token", tokCreate(t, "--ca-dir", servers, "--domain", "example.com", "deploy"))
+	issued, err := tokCapture(t, "token", "issue", "--ca-dir", servers, "--token-type", "azure", "build-01")
+	if err != nil {
+		t.Fatal(err)
+	}
+	issuedFile := write("issued.jwt", strings.TrimSpace(issued))
+
+	for _, c := range []struct {
+		args []string
+		want []string
+	}{
+		{[]string{"--ca-url", srv.URL + "/servers", "--local", token},
+			[]string{"Name:", "deploy", "valid until", "Signature:", "valid, of a key of " + srv.URL + "/servers/jwks.json"}},
+		{[]string{"--ca-url", srv.URL + "/servers", "--local", "--json", token}, []string{`"ca": "servers"`, `"subject": null`, `"status": "valid"`}},
+		{[]string{"--ca-url", srv.URL + "/servers", "--local", issuedFile}, []string{"Subject:", "build-01", "valid, of a key of"}},
+	} {
+		out, err := tokCapture(t, append([]string{"token", "describe"}, c.args...)...)
+		for _, w := range c.want {
+			if err != nil || !strings.Contains(out, w) {
+				t.Errorf("token describe %q: %v\n%s\nwant %q", c.args, err, out, w)
+			}
+		}
+		if strings.Contains(out, "Domains:") {
+			t.Errorf("token describe %q shows the limits, which only the tokens of the CA hold:\n%s", c.args, out)
+		}
+	}
+	plain := tokServer(t, newHierarchy(t))
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"--ca-url", srv.URL, "--local", token}, "the token is not one signed by a key of"},
+		{[]string{"--ca-url", plain.URL + "/servers", "--local", token}, "serve publishes the JWKS of a CA with federation.issuer"},
+		{[]string{"--local", token}, "--local checks the token with the JWKS of the CA of --ca-url"},
+	} {
+		if _, err := tokCapture(t, append([]string{"token", "describe"}, c.args...)...); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("token describe %q: %v, want %s", c.args, err, c.want)
+		}
+	}
+}
+
 func TestTokenDescribePage(t *testing.T) {
 	root := newHierarchy(t)
 	servers := filepath.Join(root, "servers")
 	srv := tokServer(t, root)
 	page := srv.URL + "/token-describe"
-	form := "application/x-www-form-urlencoded"
+	endpoint := srv.URL + "/api/token-describe"
 	jwt := tokCreate(t, "--ca-dir", servers, "--domain", "example.com", "web-deploy")
 
-	if status, body := tokDo(t, "GET", page, "", "", ""); status != http.StatusOK || !strings.Contains(body, `<form method="post" action="/token-describe"`) {
+	if status, body := tokDo(t, "GET", page, "", "", ""); status != http.StatusOK || !strings.Contains(body, `<form id="describe"`) ||
+		!strings.Contains(body, "/assets/webui/token-describe.js") {
 		t.Errorf("GET /token-describe: %d\n%s", status, body)
+	}
+	if status, _ := tokDo(t, "POST", page, "", "application/x-www-form-urlencoded", "token="+jwt); status != http.StatusMethodNotAllowed {
+		t.Errorf("POST /token-describe: %d, want 405", status)
 	}
 	describe := func(token string) (int, string) {
 		t.Helper()
-		return tokDo(t, "POST", page, "", form, url.Values{"token": {token}}.Encode())
+		body, err := json.Marshal(map[string]string{"token": token})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return tokDo(t, "POST", endpoint, "", "application/json", string(body))
 	}
-	if status, body := describe(jwt); status != http.StatusOK || !strings.Contains(body, "issuing CA servers") ||
-		!strings.Contains(body, "web-deploy") || !strings.Contains(body, "example.com") {
-		t.Errorf("POST /token-describe of a token of servers: %d\n%s", status, body)
+	if status, body := describe(jwt); status != http.StatusOK || !strings.Contains(body, `"ca":"servers"`) ||
+		!strings.Contains(body, `"subject":"CN=Servers CA`) || !strings.Contains(body, `"status":"valid"`) ||
+		!strings.Contains(body, `"name":"web-deploy"`) || !strings.Contains(body, `"domains":["example.com"]`) {
+		t.Errorf("POST /api/token-describe of a token of servers: %d\n%s", status, body)
+	}
+	jwtFile := filepath.Join(t.TempDir(), "web-deploy.token")
+	if err := os.WriteFile(jwtFile, []byte(jwt+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := tokCapture(t, "token", "describe", "--ca-url", srv.URL, jwtFile); err != nil ||
+		!strings.Contains(out, "web-deploy") || !strings.Contains(out, "Domains:") ||
+		!strings.Contains(out, "valid, of the CA CN=Servers CA") {
+		t.Errorf("token describe --ca-url: %v\n%s", err, out)
+	}
+	if out, err := tokCapture(t, "token", "describe", "--ca-url", srv.URL, "--json", jwtFile); err != nil ||
+		!strings.Contains(out, `"ca": "servers"`) || !strings.Contains(out, `"status": "valid"`) {
+		t.Errorf("token describe --ca-url --json: %v\n%s", err, out)
 	}
 	rootToken := tokCreate(t, "--ca-dir", root, "--domain", "example.com", "root-deploy")
-	if status, body := describe(rootToken); status != http.StatusOK || !strings.Contains(body, "root CA") ||
+	if status, body := describe(rootToken); status != http.StatusOK || !strings.Contains(body, `"ca":""`) ||
 		!strings.Contains(body, "root-deploy") {
 		t.Errorf("POST /token-describe of a token of the root CA: %d\n%s", status, body)
 	}
 	if out, err := tokCapture(t, "token", "renew", "--ca-dir", servers, "web-deploy"); err != nil {
 		t.Fatalf("token renew: %q, %v", out, err)
 	}
-	if status, body := describe(jwt); status != http.StatusOK || !strings.Contains(body, "refused: the token was renewed, revoked or removed") {
-		t.Errorf("POST /token-describe of a renewed token: %d\n%s", status, body)
+	if status, body := describe(jwt); status != http.StatusOK || !strings.Contains(body, `"status":"refused"`) {
+		t.Errorf("POST /api/token-describe of a renewed token: %d\n%s", status, body)
+	}
+	if out, err := tokCapture(t, "token", "describe", "--ca-url", srv.URL, jwtFile); err != nil ||
+		!strings.Contains(out, "refused: the token was renewed, revoked or removed") {
+		t.Errorf("token describe --ca-url of a renewed token: %v\n%s", err, out)
 	}
 	if out, err := tokCapture(t, "token", "revoke", "--ca-dir", root, "root-deploy"); err != nil {
 		t.Fatalf("token revoke: %q, %v", out, err)
 	}
-	if status, body := describe(rootToken); status != http.StatusOK || !strings.Contains(body, "refused: the token was renewed, revoked or removed") {
+	if status, body := describe(rootToken); status != http.StatusOK || !strings.Contains(body, `"status":"refused"`) {
 		t.Errorf("POST /token-describe of a revoked token: %d\n%s", status, body)
 	}
 	short, err := tokens.MakeToken(root, "short", time.Second, nil, []string{"server"}, []string{"example.com"}, nil, nil)
@@ -226,22 +304,32 @@ func TestTokenDescribePage(t *testing.T) {
 		t.Fatal(err)
 	}
 	time.Sleep(1100 * time.Millisecond)
-	if status, body := describe(short); status != http.StatusOK || !strings.Contains(body, "expired at") {
+	if status, body := describe(short); status != http.StatusOK || !strings.Contains(body, `"status":"expired"`) {
 		t.Errorf("POST /token-describe of an expired token: %d\n%s", status, body)
 	}
 	for _, c := range []struct {
-		what, body string
-		status     int
-		want       string
+		what, contentType, body string
+		status                  int
+		want                    string
 	}{
-		{"no token", "token=", http.StatusUnauthorized, "a token is required"},
-		{"a token of no CA", "token=garbage", http.StatusUnauthorized, "the token is not one of a CA of this server"},
-		{"a malformed form", "token=%zz", http.StatusBadRequest, "the form is malformed"},
-		{"a form too large", "token=" + strings.Repeat("a", formMaxBody), http.StatusRequestEntityTooLarge, tooLargeText(formMaxBody)},
+		{"no token", "application/json", `{"token":""}`, http.StatusUnauthorized, "a token is required"},
+		{"a token of no CA", "application/json", `{"token":"garbage"}`, http.StatusUnauthorized, "the token is not one of a CA of this server"},
+		{"a body not of the token", "application/json", `{"code":"x"}`, http.StatusBadRequest, "the body is not a JSON object with the token"},
+		{"a form", "application/x-www-form-urlencoded", "token=x", http.StatusUnsupportedMediaType, "the body must be application/json"},
+		{"a body too large", "application/json", `{"token":"` + strings.Repeat("a", formMaxBody) + `"}`,
+			http.StatusRequestEntityTooLarge, tooLargeText(formMaxBody)},
 	} {
-		if status, body := tokDo(t, "POST", page, "", form, c.body); status != c.status || !strings.Contains(body, c.want) {
-			t.Errorf("POST /token-describe with %s: %d\n%s\nwant %d %s", c.what, status, body, c.status, c.want)
+		if status, body := tokDo(t, "POST", endpoint, "", c.contentType, c.body); status != c.status || !strings.Contains(body, c.want) {
+			t.Errorf("POST /api/token-describe with %s: %d\n%s\nwant %d %s", c.what, status, body, c.status, c.want)
 		}
+	}
+	garbage := filepath.Join(t.TempDir(), "garbage.token")
+	if err := os.WriteFile(garbage, []byte("garbage"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tokCapture(t, "token", "describe", "--ca-url", srv.URL, garbage); err == nil ||
+		!strings.Contains(err.Error(), "the token is not one of a CA of this server") {
+		t.Errorf("token describe --ca-url of a token the server refuses: %v", err)
 	}
 
 	fresh := tokCreate(t, "--ca-dir", servers, "--domain", "example.com", "fresh")

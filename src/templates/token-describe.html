@@ -13,19 +13,12 @@
           <h1 class="text-xl font-semibold">Describe a token</h1>
           <p class="mt-1 text-sm text-head-muted">{{.Title}}, served by simple-ca</p>
         </div>
-        <form method="post" action="{{.Action}}" class="space-y-5 px-6 py-5">
-          {{- if .Error}}
-          <p class="rounded-lg border border-bad-line bg-bad px-4 py-3 text-sm text-bad-ink">{{.Error}}</p>
-          {{- end}}
-          {{- if .Attributes}}
-          <p class="text-sm">A token of the {{.CA}}:</p>
-          <dl class="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-sm">
-            {{- range .Attributes}}
-            <dt class="text-muted">{{index . 0}}</dt>
-            <dd class="break-all">{{index . 1}}</dd>
-            {{- end}}
-          </dl>
-          {{- end}}
+        <form id="describe" class="space-y-5 px-6 py-5">
+          <p id="error" class="hidden rounded-lg border border-bad-line bg-bad px-4 py-3 text-sm text-bad-ink"></p>
+          <div id="described" class="hidden space-y-5">
+            <p id="ca" class="text-sm"></p>
+            <dl id="attributes" class="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-sm"></dl>
+          </div>
           <div class="space-y-1">
             <label for="token" class="block text-sm font-medium">Token</label>
             <textarea id="token" name="token" rows="6" required autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"
@@ -40,5 +33,6 @@
       {{template "version"}}
     </div>
     <script src="/assets/webui/picker.js"></script>
+    <script src="/assets/webui/token-describe.js"></script>
   </body>
 </html>

@@ -158,7 +158,6 @@ func TestDescribe(t *testing.T) {
 	fs := NewFlagSet("test", "", "test")
 	fs.String("ca-dir", "", "")
 	fs.Int("days", 1, "")
-	fs.String("ca-publish-base-url", "", "")
 	var described *flag.FlagSet
 	describe = func(set *flag.FlagSet) { described = set }
 	_, _, err := ParseArgs(fs, []string{"--bogus"}, 5, 5)

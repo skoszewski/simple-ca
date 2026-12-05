@@ -33,8 +33,8 @@ simple-ca token create [--ca-dir DIR] [--valid DURATION] [--scope SCOPE ...]
                        [--host ADDRESS ...] [--network PREFIXES ...]
                        [--otc [--otc-valid DURATION] [--otc-network PREFIXES ...]] NAME
 simple-ca token list   [--ca-dir DIR]
-simple-ca token describe [--ca-dir DIR] NAME
-simple-ca token describe [--ca-dir DIR | --ca-bundle FILE] --token-file FILE | --stdin
+simple-ca token describe [--ca-dir DIR] [--json] NAME
+simple-ca token describe [--ca-dir DIR | --ca-bundle FILE | --ca-url URL [--local]] [--json] FILE | --stdin
 simple-ca token renew  [--ca-dir DIR] [--valid DURATION]
                        [--otc [--otc-valid DURATION] [--otc-network PREFIXES ...]] NAME
 simple-ca token revoke [--ca-dir DIR] NAME
@@ -126,7 +126,6 @@ then on: `URL/ca_cert.crt` and `URL/crl.crl` for the root CA, `URL/NAME/ca_cert.
 `URL/NAME/crl.crl` for the issuing CA `NAME`, which [serve](serve.md) answers in DER, and which
 another web server can publish as
 [Publishing without serve](directory-layout.md#publishing-without-serve) describes.
-`--ca-publish-base-url` is an alias of it.
 
 `--write-conf` also writes `openssl.cnf`, a configuration of `openssl ca`, to the directory of the
 CA, the root CA or the issuing CA `--issuing-ca`; for a CA that exists with its key and

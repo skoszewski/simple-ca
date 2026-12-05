@@ -38,6 +38,7 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"strings"
 
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca"
 )
@@ -173,6 +174,22 @@ func ParseJWK(raw json.RawMessage) (crypto.PublicKey, string, error) {
 	}
 	sum := sha256.Sum256([]byte(members))
 	return pub, base64.RawURLEncoding.EncodeToString(sum[:]), nil
+}
+
+// SplitJWT returns the decoded header, claims and signature of the compact JWT token, and its
+// signed part, the encoded header and claims; an error when it has not three base64url parts.
+func SplitJWT(token string) (header, claims, sig, signed []byte, err error) {
+	parts := strings.Split(token, ".")
+	if len(parts) != 3 {
+		return nil, nil, nil, nil, errors.New("not a JWT")
+	}
+	header, err1 := base64.RawURLEncoding.DecodeString(parts[0])
+	claims, err2 := base64.RawURLEncoding.DecodeString(parts[1])
+	sig, err3 := base64.RawURLEncoding.DecodeString(parts[2])
+	if err1 != nil || err2 != nil || err3 != nil {
+		return nil, nil, nil, nil, errors.New("not a JWT")
+	}
+	return header, claims, sig, []byte(parts[0] + "." + parts[1]), nil
 }
 
 // VerifyJWS checks the signature sig of signed by pub with the JWS algorithm alg.

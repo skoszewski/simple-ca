@@ -873,7 +873,7 @@ func TestSetupCode(t *testing.T) {
 		t.Fatalf("addToken --otc: %v", err)
 	}
 	db, _ = tokens.LoadTokens(caDir)
-	described := fmt.Sprint(describeToken("pending", db.Tokens["pending"], true))
+	described := fmt.Sprint(describeToken(newWebuiToken("pending", db.Tokens["pending"], time.Now()), true))
 	for _, s := range []string{"[Status waits for its setup code", "[Domains example.com]", "[Code usable from 10.0.0.0/8]",
 		"[Valid after the exchange 8h]"} {
 		if !strings.Contains(described, s) {
@@ -888,7 +888,7 @@ func TestSetupCode(t *testing.T) {
 	if err != nil || c.Subject != "held" || c.Scope != "certs" {
 		t.Fatalf("verifyJWT without a CA: %+v, %v, want the claims of held", c, err)
 	}
-	if described := fmt.Sprint(describeToken(c.Subject, &tokens.APIToken{Scopes: strings.Fields(c.Scope)}, false)); strings.Contains(described, "Used from") {
+	if described := fmt.Sprint(describeToken(newWebuiToken(c.Subject, c.Token(), time.Now()), false)); strings.Contains(described, "Used from") {
 		t.Errorf("describeToken without limits: %s, want no limits", described)
 	}
 }

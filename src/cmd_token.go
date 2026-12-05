@@ -23,11 +23,15 @@
 package main
 
 import (
+	"bytes"
 	"crypto/x509"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"maps"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -35,10 +39,13 @@ import (
 	"text/tabwriter"
 	"time"
 
+	"github.com/skoszewski/simple-ca/src/pkg/client"
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca"
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca/cert"
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca/cli"
+	"github.com/skoszewski/simple-ca/src/pkg/simpleca/jose"
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca/tokens"
+	"github.com/skoszewski/simple-ca/src/pkg/weburl"
 )
 
 // ---- token commands ---------------------------------------------------------
@@ -65,13 +72,11 @@ func runTokenCreate(args []string) error {
 		scopes = append(scopes, s)
 		return nil
 	})
-	certType := func(s string) error {
+	fs.Func("cert-type", "certificate `type` the token allows, or * for any; may be specified multiple times\n"+
+		"(default: server)", func(s string) error {
 		certTypes = append(certTypes, s)
 		return nil
-	}
-	fs.Func("cert-type", "certificate `type` the token allows, or * for any; may be specified multiple times\n"+
-		"(default: server)", certType)
-	fs.Func("type", "former name of --cert-type", certType)
+	})
 	fs.Func("domain", "`domain` the token allows, with its subdomains, or * for any name; may be specified\n"+
 		"multiple times", func(s string) error {
 		domains = append(domains, s)
@@ -120,7 +125,7 @@ func runTokenCreate(args []string) error {
 		scopes = []string{"sign"}
 	}
 	if tokens.Allows(scopes, "sign") {
-		if !given["type"] && !given["cert-type"] {
+		if !given["cert-type"] {
 			certTypes = slices.Clone(defaults.Types)
 		}
 		if !given["domain"] {
@@ -284,118 +289,303 @@ func runTokenList(args []string) error {
 
 // runTokenDescribe runs token describe.
 func runTokenDescribe(args []string) error {
-	fs := cli.NewFlagSet("token describe", "[NAME]",
-		"Prints the attributes of the token NAME of the CA in --ca-dir, or of the token in the file of\n"+
-			"--token-file, or on the standard input with --stdin, whose signature is checked with the\n"+
-			"CA of --ca-dir or with the CAs of --ca-bundle.")
+	fs := cli.NewFlagSet("token describe", "[NAME | FILE]",
+		"Prints the attributes of the token NAME of the CA in --ca-dir, or of the JWT in FILE, a name\n"+
+			"with a . or a /, or on the standard input with --stdin, whose signature is checked with the\n"+
+			"CA of --ca-dir or with the CAs of --ca-bundle, or which the serve of --ca-url describes, or,\n"+
+			"with --local, whose signature is checked with the JWKS of the CA of --ca-url.")
 	caDir := fs.String("ca-dir", "", "CA `directory`, root or issuing CA")
-	caBundle := fs.String("ca-bundle", "", "`file` of CA certificates, such as ca_bundle.pem, checking the signature of the token of --token-file or --stdin")
-	tokenFile := fs.String("token-file", "", "`file` holding the token")
+	caBundle := fs.String("ca-bundle", "", "`file` of CA certificates, such as ca_bundle.pem, checking the signature of the token of FILE or --stdin")
+	caURL := fs.String("ca-url", "", "`URL` of serve, such as https://pki.example.com, describing the token of FILE or --stdin")
+	local := fs.Bool("local", false, "check the signature with the JWKS of the CA of --ca-url, without serve describing the token")
 	stdin := fs.Bool("stdin", false, "read the token from the standard input")
+	asJSON := fs.Bool("json", false, "print the description as JSON")
 	rest, given, err := cli.ParseArgs(fs, args, 0, 1)
 	if err != nil {
 		return err
 	}
+	// An argument with a . or a / is the file of a JWT, any other the name of a token.
+	var tokenFile string
+	if len(rest) == 1 && strings.ContainsAny(rest[0], "./") {
+		tokenFile, rest = rest[0], nil
+	}
 	switch {
-	case *caBundle != "" && given["ca-dir"]:
-		return errors.New("give --ca-dir or --ca-bundle, not both")
+	case (*caBundle != "" && given["ca-dir"]) || (*caURL != "" && (given["ca-dir"] || *caBundle != "")):
+		return errors.New("give one of --ca-dir, --ca-bundle and --ca-url")
 	case *caBundle != "" && len(rest) == 1:
-		return errors.New("--ca-bundle checks the token of --token-file or --stdin; NAME is read with --ca-dir")
-	case *tokenFile != "" && *stdin:
-		return errors.New("give --token-file or --stdin, not both")
-	case len(rest) == 1 && (*tokenFile != "" || *stdin):
-		return errors.New("give NAME, or --token-file or --stdin, not both")
-	case len(rest) == 0 && *tokenFile == "" && !*stdin:
-		return errors.New("give NAME, --token-file or --stdin")
+		return errors.New("--ca-bundle checks the token of FILE or --stdin; NAME is read with --ca-dir")
+	case *caURL != "" && len(rest) == 1:
+		return errors.New("--ca-url describes the token of FILE or --stdin; NAME is read with --ca-dir")
+	case *local && *caURL == "":
+		return errors.New("--local checks the token with the JWKS of the CA of --ca-url")
+	case tokenFile != "" && *stdin:
+		return errors.New("give FILE or --stdin, not both")
+	case len(rest) == 1 && *stdin:
+		return errors.New("give NAME or --stdin, not both")
+	case len(rest) == 0 && tokenFile == "" && !*stdin:
+		return errors.New("give NAME, FILE or --stdin")
 	}
 
-	var name string
-	var tok *tokens.APIToken
-	limits := true
-	var notes [][2]string
-	var refused string
-	if len(rest) == 1 {
+	var jwt string
+	if len(rest) == 0 {
+		var b []byte
+		if *stdin {
+			b, err = io.ReadAll(cli.Input)
+		} else {
+			b, err = os.ReadFile(tokenFile)
+		}
+		if err != nil {
+			return err
+		}
+		jwt = strings.TrimSpace(string(b))
+	}
+	// The token is described as a tokenDescription, with its limits when they are read from the
+	// tokens of its CA, and any other JWT as a jwtDescription; jwksURL is the JWKS of --local.
+	var described *tokenDescription
+	var other *jwtDescription
+	var limits bool
+	var jwksURL string
+	now := time.Now()
+	switch {
+	case len(rest) == 1:
 		dir := cli.ResolveCADir(*caDir)
-		if !simpleca.FileExists(filepath.Join(dir, "ca_cert.pem")) {
+		caCert, err := simpleca.LoadCert(filepath.Join(dir, "ca_cert.pem"))
+		if err != nil {
 			return fmt.Errorf("CA certificate not found in %q. Please point --ca-dir to a CA directory", dir)
+		}
+		_, id, err := simpleca.LocateCA(dir)
+		if err != nil {
+			return err
 		}
 		db, err := tokens.LoadTokens(dir)
 		if err != nil {
 			return err
 		}
-		if name, tok = rest[0], db.Tokens[rest[0]]; tok == nil {
-			return fmt.Errorf("token %q not found in %s", name, tokens.Store(dir))
+		tok := db.Tokens[rest[0]]
+		if tok == nil {
+			return fmt.Errorf("token %q not found in %s", rest[0], tokens.Store(dir))
 		}
-	} else {
-		var b []byte
-		if *stdin {
-			b, err = io.ReadAll(cli.Input)
-		} else {
-			b, err = os.ReadFile(*tokenFile)
-		}
+		d := newTokenDescription(&id, caCert, newWebuiToken(rest[0], tok, now))
+		described, limits = &d, true
+	case *caURL != "" && !*local:
+		srv, _, err := weburl.CA(*caURL)
 		if err != nil {
 			return err
 		}
-		// The signature is checked with the CA of --ca-dir, whose entry is read, or with the CAs of
-		// --ca-bundle, which hold no entries.
-		jwt := strings.TrimSpace(string(b))
-		var caCert *x509.Certificate
-		var c *tokens.JWTClaims
+		body, err := json.Marshal(map[string]string{"token": jwt})
+		if err != nil {
+			return err
+		}
+		described = &tokenDescription{}
+		if err := client.Post(srv+"/api/token-describe", "application/json", "", body, described); err != nil {
+			return err
+		}
+		limits = described.Status != "refused"
+	default:
 		dir := cli.ResolveCADir(*caDir)
 		if given["ca-dir"] {
 			if err := simpleca.CheckOperable(dir); err != nil {
 				return err
 			}
 		}
+		header, payload, sig, signed, err := jose.SplitJWT(jwt)
+		var h struct{ Alg string }
+		var j jwtDescription
+		if err != nil || json.Unmarshal(header, &h) != nil || json.Unmarshal(header, &j.Header) != nil ||
+			json.Unmarshal(payload, &j.Claims) != nil {
+			return errors.New("the input is not a JWT")
+		}
+		// The signature is checked with the CA of --ca-dir, whose entry of a token is read, with the
+		// CAs of --ca-bundle, or with the keys of the JWKS of the CA of --ca-url, which hold no entries.
+		var caCert *x509.Certificate
+		var caID *string
 		switch {
+		case *local:
+			srv, id, err := weburl.CA(*caURL)
+			if err != nil {
+				return err
+			}
+			jwksURL = srv + "/jwks.json"
+			if id != "" {
+				jwksURL = srv + "/" + id + "/jwks.json"
+			}
+			var set struct {
+				Keys []json.RawMessage `json:"keys"`
+			}
+			if err := client.Get(jwksURL, &set); err != nil {
+				if e, ok := errors.AsType[*client.StatusError](err); ok && e.Code == http.StatusNotFound {
+					return fmt.Errorf("%q is not found: serve publishes the JWKS of a CA with federation.issuer of simple-ca.json", jwksURL)
+				}
+				return err
+			}
+			verified := false
+			for _, raw := range set.Keys {
+				if pub, _, err := jose.ParseJWK(raw); err == nil && jose.VerifyJWS(h.Alg, pub, signed, sig) == nil {
+					verified = true
+					break
+				}
+			}
+			if !verified {
+				return fmt.Errorf("the token is not one signed by a key of %q", jwksURL)
+			}
+			caID = &id
 		case *caBundle != "":
 			cas, err := cert.ReadCerts(*caBundle)
 			if err != nil {
 				return err
 			}
 			for _, ca := range cas {
-				if claims, err := verifyJWT(ca, jwt); err == nil {
-					c, caCert = claims, ca
+				if jose.VerifyJWS(h.Alg, ca.PublicKey, signed, sig) == nil {
+					caCert = ca
 					break
 				}
 			}
-			if c == nil {
+			if caCert == nil {
 				return fmt.Errorf("the token is not one signed by a CA of %q", *caBundle)
 			}
 		case given["ca-dir"]:
 			if caCert, err = simpleca.LoadCert(filepath.Join(dir, "ca_cert.pem")); err != nil {
 				return err
 			}
-			if c, err = verifyJWT(caCert, jwt); err != nil {
+			if jose.VerifyJWS(h.Alg, caCert.PublicKey, signed, sig) != nil {
 				return fmt.Errorf("the token is not one signed by the CA in %q", dir)
 			}
-		default:
-			if c, err = verifyJWT(nil, jwt); err != nil {
-				return errors.New("the token is not a JWT of simple-ca token create")
-			}
 		}
-		name, tok, limits = c.Subject, c.Token(), false
-		if caCert == nil {
-			notes = append(notes, [2]string{"Signature", "not checked; --ca-dir of its CA or --ca-bundle checks it"})
-		} else if *caBundle != "" {
-			notes = append(notes, [2]string{"Signature", "valid, of the CA " + caCert.Subject.String()})
-		} else if db, err := tokens.LoadTokens(dir); err != nil {
-			return err
-		} else if entry := db.Tokens[name]; entry != nil && entry.ID != "" && entry.ID == c.ID {
-			tok, limits = entry, true
-		} else {
-			refused = "refused: the token was renewed, revoked or removed in " + tokens.Store(dir)
+		// A JWT of token create is described as a token, with its entry with --ca-dir, and any other
+		// JWT by its header and claims.
+		c, err := verifyJWT(caCert, jwt)
+		switch {
+		case err != nil:
+			if caCert != nil {
+				subject := caCert.Subject.String()
+				j.Subject = &subject
+			}
+			other = &j
+		case given["ca-dir"]:
+			_, id, err := simpleca.LocateCA(dir)
+			if err != nil {
+				return err
+			}
+			db, err := tokens.LoadTokens(dir)
+			if err != nil {
+				return err
+			}
+			if entry := db.Tokens[c.Subject]; entry != nil && entry.ID != "" && entry.ID == c.ID {
+				d := newTokenDescription(&id, caCert, newWebuiToken(c.Subject, entry, now))
+				described, limits = &d, true
+			} else {
+				d := newTokenDescription(&id, caCert, newWebuiToken(c.Subject, c.Token(), now))
+				d.Status = "refused"
+				described = &d
+			}
+		default:
+			d := newTokenDescription(caID, caCert, newWebuiToken(c.Subject, c.Token(), now))
+			described = &d
 		}
 	}
-	attributes := describeToken(name, tok, limits)
-	if refused != "" {
-		attributes[1][1] = refused
+
+	if *asJSON {
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		if other != nil {
+			return enc.Encode(other)
+		}
+		return enc.Encode(described)
+	}
+	var attributes [][2]string
+	var subject *string
+	if other != nil {
+		attributes, subject = other.attributes(now), other.Subject
+	} else {
+		attributes = describeToken(described.Token, limits)
+		if described.Status == "refused" {
+			attributes[1][1] = "refused: the token was renewed, revoked or removed"
+		}
+		subject = described.Subject
+	}
+	if len(rest) == 0 {
+		signature := "not checked; --ca-dir or --ca-url of its CA, or --ca-bundle, checks it"
+		switch {
+		case subject != nil:
+			signature = "valid, of the CA " + *subject
+		case jwksURL != "":
+			signature = "valid, of a key of " + jwksURL
+		}
+		attributes = append(attributes, [2]string{"Signature", signature})
 	}
 	tw := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
-	for _, a := range append(attributes, notes...) {
+	for _, a := range attributes {
 		fmt.Fprintf(tw, "%s:\t%s\n", simpleca.Printable(a[0]), simpleca.Printable(a[1]))
 	}
 	return tw.Flush()
+}
+
+// jwtDescription is the description of a JWT that is not a token of token create: the subject of
+// the certificate of the CA whose key signed it, null when its signature is not checked, and its
+// header and its claims as they are.
+type jwtDescription struct {
+	Subject *string                    `json:"subject"`
+	Header  map[string]json.RawMessage `json:"header"`
+	Claims  map[string]json.RawMessage `json:"claims"`
+}
+
+// attributes returns the attributes of the JWT j, each a label and a value, as token describe
+// shows them at the time now: its issuer, subject, audience and ID, its status from exp, its issue
+// and not-before times, its other claims, and the algorithm and the key ID of its header.
+func (j *jwtDescription) attributes(now time.Time) [][2]string {
+	text := func(raw json.RawMessage) string {
+		var s string
+		var list []string
+		var compact bytes.Buffer
+		switch {
+		case json.Unmarshal(raw, &s) == nil:
+			return s
+		case json.Unmarshal(raw, &list) == nil:
+			return strings.Join(list, ", ")
+		case json.Compact(&compact, raw) == nil:
+			return compact.String()
+		}
+		return string(raw)
+	}
+	at := func(raw json.RawMessage) string {
+		var seconds float64
+		if json.Unmarshal(raw, &seconds) != nil {
+			return text(raw)
+		}
+		return time.Unix(int64(seconds), 0).UTC().Format(cert.DisplayTimeFormat)
+	}
+	var attributes [][2]string
+	for _, a := range [][2]string{{"iss", "Issuer"}, {"sub", "Subject"}, {"aud", "Audience"}, {"jti", "ID"}} {
+		if raw, ok := j.Claims[a[0]]; ok {
+			attributes = append(attributes, [2]string{a[1], text(raw)})
+		}
+	}
+	status := "no expiry"
+	if exp, ok := j.Claims["exp"]; ok {
+		var seconds float64
+		if json.Unmarshal(exp, &seconds) == nil && now.Unix() >= int64(seconds) {
+			status = "expired at " + at(exp)
+		} else {
+			status = "valid until " + at(exp)
+		}
+	}
+	attributes = append(attributes, [2]string{"Status", status})
+	for _, a := range [][2]string{{"iat", "Issued"}, {"nbf", "Not before"}} {
+		if raw, ok := j.Claims[a[0]]; ok {
+			attributes = append(attributes, [2]string{a[1], at(raw)})
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(j.Claims)) {
+		if !slices.Contains([]string{"iss", "sub", "aud", "jti", "exp", "iat", "nbf"}, name) {
+			attributes = append(attributes, [2]string{"Claim " + name, text(j.Claims[name])})
+		}
+	}
+	for _, a := range [][2]string{{"alg", "Algorithm"}, {"kid", "Key ID"}} {
+		if raw, ok := j.Header[a[0]]; ok {
+			attributes = append(attributes, [2]string{a[1], text(raw)})
+		}
+	}
+	return attributes
 }
 
 // runTokenRevoke runs token revoke.

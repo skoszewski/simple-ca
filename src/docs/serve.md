@@ -105,6 +105,7 @@ simple-ca serve --ca-dir /etc/simple-ca --trusted-proxy 127.0.0.1
 | `/api/get-secret` | the value of a one-time secret for its code, `POST` | `application/json` |
 | `/api/links` | the links of the index page: the public pages, and with a valid bearer token also the pages of `--webui`, with the name and the attributes of the token | `application/json` |
 | `/token-describe` | the attributes of a token pasted into it, see [Describe a token](signing-api.md#describe-a-token) | `text/html` |
+| `/api/token-describe` | the attributes of a token and the CA that signed it, `POST` | `application/json` |
 | `/api/federation-token` | a JWT of the token type of a token of the root CA with the scope `federate`, `POST`, see [Federation tokens](signing-api.md#federation-tokens) | `application/json` |
 | `/NAME/api/federation-token` | the same for a token of the issuing CA `NAME` | `application/json` |
 | `/.well-known/openid-configuration` | the OpenID Connect discovery document of the tokens of the root CA, `404 Not Found` without an issuer, see [Workload identity federation](workload-identity.md) | `application/json` |

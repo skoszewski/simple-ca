@@ -58,7 +58,8 @@ const (
 // loads in its head; picker.js, oidc.js, login.js and webui.js, which the token, certificate,
 // audit and secret pages load, then tokens.js, certs.js, audit.js or secrets.js; the signing form
 // of serve loads picker.js, oidc.js and sign.js, its setup code page picker.js, oidc.js and
-// setup.js, its secret page "Get a secret" picker.js and get-secret.js, its OIDC callback page oidc.js, its index page picker.js, with webui oidc.js and login.js, index.js and
+// setup.js, its secret page "Get a secret" picker.js and get-secret.js, its page "Describe a token" picker.js
+// and token-describe.js, its OIDC callback page oidc.js, its index page picker.js, with webui oidc.js and login.js, index.js and
 // copy.js, and its downloads and apt pages copy.js.
 //
 //go:embed assets/webui/*.js
@@ -146,6 +147,8 @@ type webuiToken struct {
 	Certs    []string              `json:"certs"`
 	OIDC     *tokens.TokenOIDC     `json:"oidc"`
 	Federate *tokens.TokenFederate `json:"federate"`
+	// SetupClients are the clients the setup code of a pending token is usable from.
+	SetupClients []string `json:"setup_clients"`
 }
 
 // newWebuiToken returns the token name of tokens-db.json, t, as the API answers with it, expired
@@ -154,8 +157,10 @@ func newWebuiToken(name string, t *tokens.APIToken, now time.Time) webuiToken {
 	// The validity token renew keeps: that of the token, or of a pending token once its code is
 	// exchanged; none for a revoked token, which takes the default of token create.
 	valid := ""
+	var setupClients []string
 	switch {
 	case t.Pending():
+		valid, setupClients = t.Setup.Valid, t.Setup.Clients
 		if d, err := t.Setup.Validity(); err == nil {
 			valid = simpleca.DurationText(d)
 		}
@@ -164,7 +169,8 @@ func newWebuiToken(name string, t *tokens.APIToken, now time.Time) webuiToken {
 	}
 	return webuiToken{Name: name, Issued: t.Issued, Expires: t.Expires, Valid: valid, Revoked: t.Revoked(),
 		Expired: !now.Before(t.Expires), Pending: t.Pending(), Scopes: t.EffectiveScopes(), Types: t.Types, Domains: t.Domains,
-		IPs: t.IPs, Clients: t.Clients, Certs: append([]string{}, t.Certs...), OIDC: t.OIDC, Federate: t.Federate}
+		IPs: t.IPs, Clients: t.Clients, Certs: append([]string{}, t.Certs...), OIDC: t.OIDC, Federate: t.Federate,
+		SetupClients: setupClients}
 }
 
 // webuiRequest is the body of a request changing the tokens of the CA CA: the token Name, and,

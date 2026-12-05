@@ -32,17 +32,17 @@ import (
 )
 
 func TestCAURLOption(t *testing.T) {
-	for _, option := range []string{"--ca-url", "--ca-publish-base-url"} {
-		caDir := t.TempDir()
-		if err := run([]string{"ca", "create", "--ca-dir", caDir, option, "http://pki.example.com", "Test CA"}); err != nil {
-			t.Fatalf("ca create %s: %v", option, err)
-		}
-		cfg, err := simpleca.LoadConfig(caDir)
-		if err != nil || cfg.CAPublishBaseURL != "http://pki.example.com" {
-			t.Fatalf("ca_publish_base_url after ca create %s: %q, %v", option, cfg.CAPublishBaseURL, err)
-		}
-	}
 	caDir := t.TempDir()
+	if err := run([]string{"ca", "create", "--ca-dir", caDir, "--ca-url", "http://pki.example.com", "Test CA"}); err != nil {
+		t.Fatalf("ca create --ca-url: %v", err)
+	}
+	if cfg, err := simpleca.LoadConfig(caDir); err != nil || cfg.CAPublishBaseURL != "http://pki.example.com" {
+		t.Fatalf("ca_publish_base_url after ca create --ca-url: %q, %v", cfg.CAPublishBaseURL, err)
+	}
+	if err := run([]string{"ca", "create", "--ca-dir", t.TempDir(), "--ca-publish-base-url", "http://pki.example.com", "Test CA"}); err == nil {
+		t.Error("ca create --ca-publish-base-url succeeded, want an unknown option")
+	}
+	caDir = t.TempDir()
 	if err := run([]string{"ca", "create", "--ca-dir", caDir, "--ca-url", "http://pki.example.com:8080/", "Test CA"}); err != nil {
 		t.Fatal(err)
 	}
@@ -60,16 +60,14 @@ func TestCAURLOption(t *testing.T) {
 		}
 	}
 
-	// The usage lists --ca-url and leaves out its former name.
+	// The usage lists the options with their defaults.
 	fs := NewFlagSet("ca create", "CA_NAME", "Create a root or issuing CA.")
-	url := fs.String("ca-url", "", "base `URL`")
-	fs.StringVar(url, "ca-publish-base-url", "", "former name of --ca-url")
+	fs.String("ca-url", "", "base `URL`")
 	fs.Int("days", 3650, "validity period in `days`")
 	var out bytes.Buffer
 	fs.SetOutput(&out)
 	fs.Usage()
-	if !strings.Contains(out.String(), "-ca-url URL") || strings.Contains(out.String(), "publish") ||
-		!strings.Contains(out.String(), "(default 3650)") {
-		t.Fatalf("usage:\n%s\nwant --ca-url and the defaults, without --ca-publish-base-url", out.String())
+	if !strings.Contains(out.String(), "-ca-url URL") || !strings.Contains(out.String(), "(default 3650)") {
+		t.Fatalf("usage:\n%s\nwant --ca-url and the defaults", out.String())
 	}
 }

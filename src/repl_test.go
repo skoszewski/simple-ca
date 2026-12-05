@@ -310,11 +310,11 @@ func TestOptionNames(t *testing.T) {
 			all[g.Name+" "+c.Name] = names
 		}
 	}
-	if names := all["token create"]; slices.Contains(names, "type") || !slices.Contains(names, "cert-type") {
-		t.Errorf("options of token create: %q, want cert-type and not its former name type", names)
+	if names := all["token create"]; !slices.Contains(names, "cert-type") {
+		t.Errorf("options of token create: %q, want cert-type", names)
 	}
-	if names := all["ca create"]; slices.Contains(names, "ca-publish-base-url") || !slices.Contains(names, "ca-url") {
-		t.Errorf("options of ca create: %q, want ca-url and not its former name", names)
+	if names := all["ca create"]; !slices.Contains(names, "ca-url") {
+		t.Errorf("options of ca create: %q, want ca-url", names)
 	}
 	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
 		t.Errorf("describing the commands left %v, %v in the working directory, want nothing", entries, err)

@@ -508,12 +508,14 @@ func newServeMux(rootDir string, docs, webui bool) *http.ServeMux {
 		})
 	}
 
-	// The page describing a token of any of the CAs, as token describe does.
-	for _, method := range []string{"GET", "POST"} {
-		mux.HandleFunc(method+" /token-describe", func(w http.ResponseWriter, r *http.Request) {
-			tokenDescribePage(w, r, rootDir)
-		})
-	}
+	// The description of a token of any of the CAs at /api/token-describe, as token describe does,
+	// and the page /token-describe calling it.
+	mux.HandleFunc("POST /api/token-describe", func(w http.ResponseWriter, r *http.Request) {
+		apiTokenDescribe(w, r, rootDir)
+	})
+	mux.HandleFunc("GET /token-describe", func(w http.ResponseWriter, r *http.Request) {
+		tokenDescribePage(w, r, rootDir)
+	})
 
 	// The OIDC sign-in.
 	oidcClient := oidc.NewClient(rootDir)

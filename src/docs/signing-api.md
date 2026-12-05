@@ -34,8 +34,7 @@ With the scope `sign`, these options set what the token may sign; each may be sp
 times:
 
 - `--cert-type` - the certificate types, or `*`, given alone, for every type of
-  `simple-ca.json`, also one added later; `server` by default; `--type` is its former name, still
-  accepted;
+  `simple-ca.json`, also one added later; `server` by default;
 - `--domain` - the domains, with their subdomains; `--domain '*'` allows any name, for a lab;
 - `--ip` - the IP addresses: an address such as `192.0.2.10`, a prefix such as `10.0.0.0/8` or
   `2001:db8::/32`, or `*` for any address;
@@ -116,20 +115,42 @@ clients it is used from, for a setup
 code the clients the code is usable from and the validity of the token after the exchange, and
 with `sign` the serial numbers of the certificates issued with it.
 
-`token describe --token-file FILE`, or `--stdin` for a token on the standard input, describes a
-token itself, as its holder has it. Its JWT holds only its name, its scopes and its times, which
-are shown, with a note that the signature is not checked. With `--ca-dir` as well, the signature
+`token describe FILE`, or `--stdin` for a token on the standard input, describes a token itself,
+as its holder has it. An argument with a `.` or a `/` is a `FILE`, any other the `NAME` of a
+token, so `./deploy` names a file `deploy` of the current directory, and no CA is needed. Its JWT
+holds only its name, its scopes and its times, which are shown, with a note that the signature is
+not checked. With `--ca-dir` as well, the signature
 is checked against that CA, and the rest is read from its `tokens-db.json`; a token renewed,
 revoked or removed there is shown as refused. With `--ca-bundle FILE` instead, such as the
 `ca_bundle.pem` of `serve`, the signature is checked against each CA of the file, and the CA that
-signed it is named; the rest needs `--ca-dir` of that CA. `--ca-bundle` goes with `--token-file`
-and `--stdin` alone.
+signed it is named; the rest needs `--ca-dir` of that CA. With `--ca-url URL` instead, `serve`
+at `URL` describes the token at [`/api/token-describe`](#describe-a-token), with its entry, and
+names the CA of the server that signed it. With `--local` as well, the token is not sent: the
+signature is checked against the keys of `URL/jwks.json`, or `URL/NAME/jwks.json` for the issuing
+CA `NAME`, which `serve` publishes for a CA with `federation.issuer` of `simple-ca.json`, and the
+token is described from its JWT alone, as with `--ca-bundle`. `--ca-bundle` and `--ca-url` go
+with `FILE` and `--stdin` alone.
+
+`--json` prints the description as JSON instead: for a token, the description of
+[`/api/token-describe`](#describe-a-token), with `ca` and `subject` null when the signature is not
+checked, `ca` null with `--ca-bundle`, and `subject` null with `--local`; for any other JWT,
+`subject`, the subject of the CA that signed it or null, and its `header` and `claims` as they are.
+
+A JWT that is not a token of `token create`, such as a JWT of `token issue` or an ID token of
+another issuer, is described by its claims and its header: the issuer, subject, audience and ID,
+its status from `exp`, its issue and not-before times, every other claim as `Claim NAME`, the
+algorithm and the key ID. Its signature is checked the same way: not without `--ca-dir` or
+`--ca-bundle`, and with them, a JWT not signed by that CA, or by a CA of the file, is refused;
+`serve` of `--ca-url` describes only the tokens of its CAs.
 
 ```sh
 simple-ca token describe --ca-dir /etc/simple-ca/servers deploy
+simple-ca token describe deploy.token
 simple-ca token describe --stdin < deploy.token
-simple-ca token describe --ca-dir /etc/simple-ca/servers --token-file deploy.token
-simple-ca token describe --ca-bundle ca_bundle.pem --token-file deploy.token
+simple-ca token describe --ca-dir /etc/simple-ca/servers deploy.token
+simple-ca token describe --ca-bundle ca_bundle.pem deploy.token
+simple-ca token describe --ca-url https://pki.example.com deploy.token
+simple-ca token describe --ca-url https://pki.example.com/servers --local deploy.token
 ```
 
 ```text
@@ -353,12 +374,32 @@ page, as on the [signing form](#signing-form); so does Escape.
 
 ## Describe a token
 
-The page `/token-describe`, "Describe a token" beside "Set up a token", shows the attributes of a
-token pasted into it, as `token describe --ca-dir` prints them with the CA that signed it: it
-checks the token against the root CA and each issuing CA of the server, and names its CA. A token
-renewed, revoked or removed is shown as refused. A value that is no token of a CA of the server is
-refused, and counted as a refused token is. Cancel, or Escape, returns to the page of `serve` it
-was opened from, or to the index page.
+`POST /api/token-describe` with a JSON body `{"token": "..."}` checks the token against the root
+CA and each issuing CA of the server, and answers with the description of the token:
+
+- `ca`: the ID of the CA that signed it, `""` for the root CA;
+- `subject`: the subject of the certificate of that CA;
+- `status`: `valid`, `expired`, `revoked`, `pending`, or `refused` for a token renewed, revoked or
+  removed since its JWT was made;
+- `token`: the token, as the token pages and `/api/links` answer with it, from the tokens of the
+  CA, or, refused, from its JWT alone: its name, times, validity, flags, scopes, cert types,
+  domains, IP prefixes, clients, certificates, OIDC user, federation, and the clients the setup
+  code of a pending token is usable from.
+
+A value that is no token of a CA of the server is refused with `401 Unauthorized`, and counted as
+a refused token is.
+
+```json
+{"ca": "servers", "subject": "CN=Servers CA", "status": "valid",
+ "token": {"name": "deploy", "issued": "2026-11-03T08:07:28Z", "expires": "2026-11-03T09:07:28Z",
+  "valid": "1h", "revoked": false, "expired": false, "pending": false, "scopes": ["sign"],
+  "types": ["server"], "domains": ["example.com"], "ips": null, "clients": null, "certs": [],
+  "oidc": null, "federate": null, "setup_clients": null}}
+```
+
+The page `/token-describe`, "Describe a token" beside "Set up a token", shows the description of a
+token pasted into it, as `token describe` lays it out. Cancel, or Escape, returns to the page of
+`serve` it was opened from, or to the index page.
 
 ## Requests and responses
 
@@ -552,7 +593,7 @@ curl -sS -X POST -H "Authorization: Bearer $TOKEN" "$CA_URL/api/federation-token
 `serve` counts the tokens, setup codes and OIDC ID tokens it refuses with
 `401 Unauthorized` for each client, an IPv6 client by its /64 prefix, and the requests that
 should carry one and carry none. This applies to the signing API, the signing forms,
-`/api/token-setup`, `/token-setup`, `/api/get-secret`, `/get-secret`, `/token-describe`,
+`/api/token-setup`, `/token-setup`, `/api/get-secret`, `/get-secret`, `/api/token-describe`,
 `/api/oidc-token`, `/api/self-cert` and the API of the token, certificate, audit and secret pages.
 The first 5 refusals in a row are free; from the 6th:
 
@@ -566,7 +607,7 @@ The first 5 refusals in a row are free; from the 6th:
 A request that succeeds forgets the refusals of its client, and so do 60 minutes without a
 refusal. A request whose credential is valid but refused with another status, such as
 `403 Forbidden` for a scope, a client or a name the token does not allow, neither counts nor
-forgets; neither does a token that `/token-describe` describes as expired, revoked, renewed or
+forgets; neither does a token that `/api/token-describe` describes as expired, revoked, renewed or
 removed. The count is kept in memory and starts again with `serve`. Behind a reverse proxy, name
 it with `--trusted-proxy`, or every client counts as the proxy.
 

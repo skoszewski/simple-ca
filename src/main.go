@@ -125,10 +125,8 @@ func main() {
 	}
 }
 
-// init sets the version of simple-ca, the usage line of its REPL and the former option names of
-// token create for the commands of cli.
+// init sets the version of simple-ca and the usage line of its REPL for the commands of cli.
 func init() {
 	cli.Version = version()
 	cli.UsageLines = []string{"simple-ca                 the commands of a session on a terminal, else of stdin"}
-	cli.HiddenFlags["token create"] = []string{"type"}
 }

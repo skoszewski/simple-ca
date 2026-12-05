@@ -28,7 +28,6 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/asn1"
-	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
 	"errors"
@@ -241,26 +240,56 @@ func listTokens(w io.Writer, caDir string) error {
 	return tw.Flush()
 }
 
-// describeToken returns the attributes of the token name, each a label and a value, as
-// token describe and the setup code page show them; with limits, also what it allows and where it
-// is used from, which only tokens-db.json holds, and not its JWT.
-func describeToken(name string, t *tokens.APIToken, limits bool) [][2]string {
-	now := time.Now()
+// tokenDescription is the description of a token: the ID of the CA that signed it, empty for the
+// root CA and null when its signature is not checked against a CA of a CA directory or a server, the
+// subject of the certificate of that CA, null when its signature is not checked, its status, and
+// the token, as the API answers with it. The status is valid, expired, revoked, pending, or
+// refused for a token renewed, revoked or removed since its JWT was made.
+type tokenDescription struct {
+	CA      *string    `json:"ca"`
+	Subject *string    `json:"subject"`
+	Status  string     `json:"status"`
+	Token   webuiToken `json:"token"`
+}
+
+// newTokenDescription returns the description of the token t, as newWebuiToken returns it, signed
+// by the CA ca with the certificate caCert, each nil when not known.
+func newTokenDescription(ca *string, caCert *x509.Certificate, t webuiToken) tokenDescription {
+	d := tokenDescription{CA: ca, Token: t, Status: "valid"}
+	if caCert != nil {
+		subject := caCert.Subject.String()
+		d.Subject = &subject
+	}
+	switch {
+	case t.Revoked:
+		d.Status = "revoked"
+	case t.Pending:
+		d.Status = "pending"
+	case t.Expired:
+		d.Status = "expired"
+	}
+	return d
+}
+
+// describeToken returns the attributes of the token t, each a label and a value, as token describe
+// and the setup code page show them; with limits, also what it allows and where it is used from,
+// which only the tokens of the CA hold, and not its JWT.
+func describeToken(t webuiToken, limits bool) [][2]string {
 	at := func(when time.Time) string { return when.UTC().Format(cert.DisplayTimeFormat) }
 	list := func(values []string, none string) string { return cmp.Or(strings.Join(values, ", "), none) }
 	status := "valid until " + at(t.Expires)
 	switch {
-	case t.Revoked():
+	case t.Revoked:
 		status = "revoked at " + at(t.Expires)
-	case t.Pending() && !now.Before(t.Expires):
+	case t.Pending && t.Expired:
 		status = "setup code expired at " + at(t.Expires)
-	case t.Pending():
+	case t.Pending:
 		status = "waits for its setup code, until " + at(t.Expires)
-	case !now.Before(t.Expires):
+	case t.Expired:
 		status = "expired at " + at(t.Expires)
 	}
-	attributes := [][2]string{{"Name", name}, {"Status", status}, {"Issued", at(t.Issued)},
-		{"Scopes", list(t.EffectiveScopes(), "-")}}
+	attributes := [][2]string{{"Name", t.Name}, {"Status", status}, {"Issued", at(t.Issued)},
+		{"Scopes", list(t.Scopes, "-")}}
 	if t.OIDC != nil {
 		attributes = append(attributes, [2]string{"OIDC user", t.OIDC.User}, [2]string{"OIDC issuer", t.OIDC.Issuer})
 		// A token with the scope self-cert names the profile and the subject of its certificates.
@@ -273,7 +302,8 @@ func describeToken(name string, t *tokens.APIToken, limits bool) [][2]string {
 	if !limits {
 		return attributes
 	}
-	if t.HasScope("sign") {
+	signs := tokens.Allows(t.Scopes, "sign")
+	if signs {
 		attributes = append(attributes, [2]string{"Cert types", list(t.Types, "-")},
 			[2]string{"Domains", list(t.Domains, "-")}, [2]string{"IP addresses", list(showPrefixes(t.IPs), "-")})
 	}
@@ -285,16 +315,12 @@ func describeToken(name string, t *tokens.APIToken, limits bool) [][2]string {
 		}
 	}
 	attributes = append(attributes, [2]string{"Used from", list(showPrefixes(t.Clients), "any client")})
-	if t.Pending() {
-		valid := t.Setup.Valid
-		if d, err := t.Setup.Validity(); err == nil {
-			valid = simpleca.DurationText(d)
-		}
-		attributes = append(attributes, [2]string{"Code usable from", list(showPrefixes(t.Setup.Clients), "any client")},
-			[2]string{"Valid after the exchange", valid})
+	if t.Pending {
+		attributes = append(attributes, [2]string{"Code usable from", list(showPrefixes(t.SetupClients), "any client")},
+			[2]string{"Valid after the exchange", t.Valid})
 	}
 	// Only a token with the scope sign or sign-ca issues certificates.
-	if t.HasScope("sign") || t.HasScope(tokens.SignCA) {
+	if signs || slices.Contains(t.Scopes, tokens.SignCA) {
 		certs := fmt.Sprint(len(t.Certs))
 		if len(t.Certs) > 0 {
 			certs += ": " + strings.Join(t.Certs, ", ")
@@ -436,10 +462,78 @@ func apiTokenSetup(w http.ResponseWriter, r *http.Request, rootDir string) {
 	webuiReply(w, http.StatusOK, map[string]any{"ca": id, "name": name, "token": jwt, "scopes": scopes})
 }
 
-// tokenDescribePage serves /token-describe for the root CA in rootDir and its issuing CAs: GET
-// shows the form asking for a token, and POST shows the attributes of the token, as token
-// describe --ca-dir shows them with the CA that signed it, or the form again with the error. A
-// token refused is counted as on the other pages.
+// apiTokenDescribe answers POST /api/token-describe, a JSON body {"token": "..."} of at most
+// formMaxBody bytes, with the tokenDescription of the token, checked against each CA of the
+// server, and read from the tokens of the CA that signed it. A token refused is counted as at
+// /api/token-setup.
+func apiTokenDescribe(w http.ResponseWriter, r *http.Request, rootDir string) {
+	var req struct {
+		Token string `json:"token"`
+	}
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, formMaxBody))
+	dec.DisallowUnknownFields()
+	if mt, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); mt != "application/json" {
+		webuiFail(w, http.StatusUnsupportedMediaType, "the body must be application/json")
+		return
+	}
+	err := dec.Decode(&req)
+	if bodyTooLarge(err) {
+		webuiFail(w, http.StatusRequestEntityTooLarge, tooLargeText(formMaxBody))
+		return
+	}
+	if err != nil {
+		webuiFail(w, http.StatusBadRequest, "the body is not a JSON object with the token")
+		return
+	}
+	token := strings.TrimSpace(req.Token)
+	var described tokenDescription
+	err = guard.attempt(w, r, rootDir, func() error {
+		if token == "" {
+			return apiErr(http.StatusUnauthorized, "a token is required")
+		}
+		for _, id := range simpleca.CAIDs(rootDir) {
+			dir := filepath.Join(rootDir, id)
+			crt, err := simpleca.LoadCert(filepath.Join(dir, "ca_cert.pem"))
+			if err != nil {
+				continue
+			}
+			c, err := verifyJWT(crt, token)
+			if err != nil {
+				continue
+			}
+			db, err := tokens.LoadTokens(dir)
+			if err != nil {
+				return err
+			}
+			now := time.Now()
+			entry := db.Tokens[c.Subject]
+			if entry == nil || entry.ID == "" || entry.ID != c.ID {
+				described = newTokenDescription(&id, crt, newWebuiToken(c.Subject, c.Token(), now))
+				described.Status = "refused"
+				return errUncounted
+			}
+			described = newTokenDescription(&id, crt, newWebuiToken(c.Subject, entry, now))
+			if !entry.Active(now) {
+				return errUncounted
+			}
+			return nil
+		}
+		return apiErr(http.StatusUnauthorized, "the token is not one of a CA of this server")
+	})
+	var refused *apiError
+	switch {
+	case errors.As(err, &refused):
+		webuiFail(w, refused.status, refused.msg)
+	case err != nil:
+		slog.Error("serve.error", "path", r.URL.Path, "error", err.Error())
+		webuiFail(w, http.StatusInternalServerError, "could not read the tokens")
+	default:
+		webuiReply(w, http.StatusOK, described)
+	}
+}
+
+// tokenDescribePage serves the page /token-describe for the root CA in rootDir: the form asking
+// for a token, whose script describes it at /api/token-describe.
 func tokenDescribePage(w http.ResponseWriter, r *http.Request, rootDir string) {
 	caCert, err := simpleca.LoadCert(filepath.Join(rootDir, "ca_cert.pem"))
 	if err != nil {
@@ -448,71 +542,11 @@ func tokenDescribePage(w http.ResponseWriter, r *http.Request, rootDir string) {
 		return
 	}
 	page := struct {
-		Title, Action, Error, CA string
-		Theme                    template.CSS
-		Attributes               [][2]string
-	}{Title: caCert.Subject.CommonName, Action: r.URL.Path, Theme: pageTheme(rootDir)}
-	status := http.StatusOK
-	if r.Method == http.MethodPost {
-		r.Body = http.MaxBytesReader(w, r.Body, formMaxBody)
-		if err := r.ParseForm(); bodyTooLarge(err) {
-			http.Error(w, tooLargeText(formMaxBody), http.StatusRequestEntityTooLarge)
-			return
-		} else if err != nil {
-			http.Error(w, "the form is malformed", http.StatusBadRequest)
-			return
-		}
-		token := strings.TrimSpace(r.PostForm.Get("token"))
-		// The token is checked against each CA of the server, as token describe --ca-dir checks it
-		// against one, and its entry read from the tokens-db.json of the CA that signed it.
-		err = guard.attempt(w, r, rootDir, func() error {
-			if token == "" {
-				return apiErr(http.StatusUnauthorized, "a token is required")
-			}
-			for _, id := range simpleca.CAIDs(rootDir) {
-				dir := filepath.Join(rootDir, id)
-				crt, err := simpleca.LoadCert(filepath.Join(dir, "ca_cert.pem"))
-				if err != nil {
-					continue
-				}
-				c, err := verifyJWT(crt, token)
-				if err != nil {
-					continue
-				}
-				db, err := tokens.LoadTokens(dir)
-				if err != nil {
-					return err
-				}
-				page.CA = "root CA"
-				if id != "" {
-					page.CA = "issuing CA " + id
-				}
-				entry := db.Tokens[c.Subject]
-				if entry == nil || entry.ID == "" || entry.ID != c.ID {
-					page.Attributes = describeToken(c.Subject, c.Token(), false)
-					page.Attributes[1][1] = "refused: the token was renewed, revoked or removed"
-					return errUncounted
-				}
-				page.Attributes = describeToken(c.Subject, entry, true)
-				if !entry.Active(time.Now()) {
-					return errUncounted
-				}
-				return nil
-			}
-			return apiErr(http.StatusUnauthorized, "the token is not one of a CA of this server")
-		})
-		var e *apiError
-		switch {
-		case errors.As(err, &e):
-			status, page.Error = e.status, e.msg
-		case err != nil:
-			slog.Error("serve.error", "path", r.URL.Path, "error", err.Error())
-			status, page.Error = http.StatusInternalServerError, "could not read the tokens"
-		}
-	}
+		Title string
+		Theme template.CSS
+	}{Title: caCert.Subject.CommonName, Theme: pageTheme(rootDir)}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
-	w.WriteHeader(status)
 	if err := pageTemplates.ExecuteTemplate(w, "token-describe.html", page); err != nil {
 		slog.Error("serve.error", "path", r.URL.Path, "error", err.Error())
 	}
@@ -564,7 +598,7 @@ func tokenSetupPage(w http.ResponseWriter, r *http.Request, rootDir string) {
 			simpleca.Audit(filepath.Join(rootDir, page.CA), "token.setup", "name", page.Name, "via", "setup", "actor", page.Name,
 				"client", client.String())
 			if db, err := tokens.LoadTokens(filepath.Join(rootDir, page.CA)); err == nil && db.Tokens[page.Name] != nil {
-				page.Attributes = describeToken(page.Name, db.Tokens[page.Name], true)
+				page.Attributes = describeToken(newWebuiToken(page.Name, db.Tokens[page.Name], time.Now()), true)
 			}
 		}
 	}
@@ -634,14 +668,8 @@ func otherCAToken(caDir, token string, err error) error {
 // has an issuer; with no caCert, the signature is not checked.
 func verifyJWT(caCert *x509.Certificate, token string) (*tokens.JWTClaims, error) {
 	invalid := apiErr(http.StatusUnauthorized, "invalid token")
-	parts := strings.Split(token, ".")
-	if len(parts) != 3 {
-		return nil, invalid
-	}
-	header, err1 := base64.RawURLEncoding.DecodeString(parts[0])
-	payload, err2 := base64.RawURLEncoding.DecodeString(parts[1])
-	sig, err3 := base64.RawURLEncoding.DecodeString(parts[2])
-	if err1 != nil || err2 != nil || err3 != nil {
+	header, payload, sig, signed, err := jose.SplitJWT(token)
+	if err != nil {
 		return nil, invalid
 	}
 	// The algorithm is that of the CA key, RS256 or ES256 when the CA is not known.
@@ -652,7 +680,7 @@ func verifyJWT(caCert *x509.Certificate, token string) (*tokens.JWTClaims, error
 	case caCert == nil && h.Alg != "RS256" && h.Alg != "ES256":
 		return nil, invalid
 	case caCert != nil && (h.Alg != jose.JWTAlg(caCert.PublicKey) ||
-		jose.VerifyJWS(h.Alg, caCert.PublicKey, []byte(parts[0]+"."+parts[1]), sig) != nil):
+		jose.VerifyJWS(h.Alg, caCert.PublicKey, signed, sig) != nil):
 		return nil, invalid
 	}
 	var c tokens.JWTClaims

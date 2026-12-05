@@ -56,7 +56,6 @@ func runCACreate(args []string) error {
 	fs.StringVar(&o.issuingCA, "issuing-ca", "", "directory `name` of the issuing CA")
 	fs.StringVar(&o.baseURL, "ca-url", "", "`URL` of serve for the AIA and CRL distribution point extensions, scheme and host\n"+
 		"only, such as http://pki.example.com")
-	fs.StringVar(&o.baseURL, "ca-publish-base-url", "", "former name of --ca-url")
 	caDir := fs.String("ca-dir", "", "`directory` of the root CA; with --csr of the signing CA, with --recreate of the CA")
 	fs.StringVar(&o.keyType, "key-type", "rsa", "`type` of the CA key: rsa (RSA 4096, RS256 tokens) or ec (ECDSA P-256, ES256 tokens)")
 	fs.IntVar(&o.pathLen, "path-length", 0, "path `length` of the CA certificate: 1 or 2 for the root CA, 1 by default; 0 or 1 for\n"+

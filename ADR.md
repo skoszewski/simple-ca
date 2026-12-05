@@ -88,8 +88,8 @@ so it is computed, never stored, and changes only with the key. Tokens issued be
 verify still, as simple-ca reads only `alg` of the header.
 
 `token create --cert-type` names the certificate types a token allows, so it reads apart from
-`--federate-type`; `--type`, its former name, stays accepted and is hidden from the usage of
-`token create` alone, as `cert create --type` keeps it.
+`--federate-type` and from `cert create --type`, the type of one certificate. A renamed option
+keeps no alias of its former name.
 
 ## request-token has one subcommand for each token it gets
 
@@ -159,8 +159,8 @@ and no table lists them a second time, so the two cannot drift apart. Every such
 its flags and calls `ParseArgs` before doing anything else, so `cli.OptionNames` runs the command
 with a hook that makes `ParseArgs` hand over the flag set and return before parsing. A test runs
 every command so in an empty directory and checks that each reaches `ParseArgs` and leaves
-nothing behind. The names offered are those of the usage of a session, without `ca-dir` and the
-former names of `HiddenFlags`, from one function both use. `help GROUP COMMAND` is the `-h` of the
+nothing behind. The names offered are those of the usage of a session, without `ca-dir`, from one
+function both use. `help GROUP COMMAND` is the `-h` of the
 command, so it prints the same usage as `GROUP COMMAND help`. `context set` and `context add`
 offer the options of every command, as a context value applies to any command of its CA that
 takes it. Values are not completed, since most are free text checked by the command. `use` is
@@ -235,6 +235,13 @@ The JSON APIs of `serve` answer with structured data: names, lists, numbers, boo
 in RFC 3339, never text laid out for reading, such as the lines of `cert show` or the labels of
 `token describe`. The pages and the commands lay the data out each for itself, so a client reads
 a field without parsing, and a change of the wording or the layout of one changes no API.
+
+A page of `serve` gets what it shows from its API, as the token, certificate, audit and secret
+pages do, so a command can ask the same API: the page "Describe a token" and
+`token describe --ca-url` both call `/api/token-describe`, which answers with the status and the
+token as the token pages get it. `describeToken` lays the token out for the commands and the setup
+code page, and `tokenAttributes` of `picker.js` the same way for the pages; `--json` prints the
+data itself.
 
 ## Refused credentials hold their client back
 

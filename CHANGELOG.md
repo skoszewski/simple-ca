@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.28.0
+
+feature: token describe reads the file of a JWT as its argument, describes JWTs of any origin, asks
+serve with --ca-url or checks with its JWKS with --local, and prints JSON with --json; the former
+option names are removed.
+
+- token describe FILE describes the JWT in FILE without a CA; an argument with a . or a / is a file,
+  any other the name of a token. --token-file is removed.
+- token describe of a file or --stdin describes any JWT, such as one of token issue or an ID token
+  of another issuer, by its issuer, subject, audience, ID, status, times, other claims, algorithm
+  and key ID; --ca-dir and --ca-bundle check its signature.
+- token describe --ca-url URL has serve at URL describe the token, with its entry and the CA of the
+  server that signed it.
+- token describe --ca-url URL --local checks the signature with the JWKS of the CA of URL and
+  describes the token from its JWT, without sending it.
+- token describe --json prints the description as JSON.
+- POST /api/token-describe answers with the CA, the status and the token; the page Describe a token
+  shows what it answers.
+- token describe of input that is not a JWT says the input is not a JWT.
+- ca create --ca-publish-base-url and token create --type, the former names of --ca-url
+  and --cert-type, are removed.
+
 ## 1.27.0
 
 feature: a session prints the help of a group or a command, completes option names, and takes use
