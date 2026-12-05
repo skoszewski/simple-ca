@@ -382,6 +382,66 @@ func TestLoadTokens(t *testing.T) {
 	}
 }
 
+// TestSaveKeepsFile checks that Save keeps the mode of tokens-db.json, and its content when it fails.
+func TestSaveKeepsFile(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, TokensFile)
+	db := &TokensDB{Tokens: map[string]*APIToken{"first": {ID: "id"}}}
+	if err := db.Save(dir); err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS != "windows" {
+		if err := os.Chmod(path, 0o640); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Save(dir); err != nil {
+			t.Fatal(err)
+		}
+		if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o640 {
+			t.Errorf("%s after Save: %v, %v, want mode 640 kept", TokensFile, info, err)
+		}
+	}
+	// A directory that is not empty at PATH.tmp cannot be replaced, on every system and as root.
+	if err := os.MkdirAll(filepath.Join(path+".tmp", "kept"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	db.Tokens["second"] = &APIToken{ID: "other"}
+	if err := db.Save(dir); err == nil {
+		t.Fatal("Save with a directory at PATH.tmp succeeded, want an error")
+	}
+	if read, err := LoadTokens(dir); err != nil || len(read.Tokens) != 1 || read.Tokens["first"] == nil {
+		t.Errorf("the tokens after a failed Save: %+v, %v, want the old ones", read, err)
+	}
+}
+
+// TestMigratedFile checks that the tokens of a migrated file, with no table named, are an error and
+// not an empty database, and so is a CA certificate that cannot be read.
+func TestMigratedFile(t *testing.T) {
+	root := newRoot(t, "ec")
+	path := filepath.Join(root.dir, TokensFile)
+	if err := os.WriteFile(path+".migrated", []byte(`{"tokens": {}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadTokens(root.dir); err == nil || !strings.Contains(err.Error(), "was migrated") {
+		t.Errorf("LoadTokens of a migrated file: %v, want an error", err)
+	}
+	if !Exists(root.dir) {
+		t.Error("Exists of a migrated file is false, want true, so that reading reports it")
+	}
+	if err := os.Rename(path+".migrated", path); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadTokens(root.dir); err != nil {
+		t.Errorf("LoadTokens of the file renamed back: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(root.dir, "ca_cert.pem"), []byte("garbage"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadTokens(root.dir); err == nil {
+		t.Error("LoadTokens with a CA certificate that cannot be read succeeded, want an error")
+	}
+}
+
 func TestLockTokens(t *testing.T) {
 	root := newRoot(t, "ec")
 	wait := simpleca.TokensLockWait

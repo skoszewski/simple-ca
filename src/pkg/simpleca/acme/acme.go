@@ -136,48 +136,49 @@ type acmeState struct {
 }
 
 // Server is the ACME server of the CAs of serve, for the CAs whose root CA's simple-ca.json
-// lists acme.domains; cert.IssueMu guards the states, which are loaded on first use, and nonceMu
-// the nonces.
+// lists acme.domains; nonceMu guards the nonces.
 type Server struct {
-	states  map[string]*acmeState
 	nonceMu sync.Mutex
 	nonces  map[string]time.Time
 	issued  []string
 }
 
-// NewServer returns an ACME server with no state loaded and no nonces.
+// NewServer returns an ACME server with no nonces.
 func NewServer() *Server {
-	return &Server{nonces: map[string]time.Time{}, states: map[string]*acmeState{}}
+	return &Server{nonces: map[string]time.Time{}}
 }
 
-// state returns the state of the CA in caDir, dropping the orders and authorizations that
-// expired; cert.IssueMu must be held.
-func (s *Server) state(caDir string) (*acmeState, error) {
-	st, ok := s.states[caDir]
-	if !ok {
-		st = &acmeState{}
-		b, err := os.ReadFile(filepath.Join(caDir, stateFile))
-		if err != nil && !errors.Is(err, os.ErrNotExist) {
-			return nil, err
+// state locks acme.json of the CA in caDir and reads it, dropping the orders and authorizations
+// that expired, and returns the state with the function releasing the lock; cert.IssueMu must be
+// held, since the lock is not taken twice by one process.
+func (s *Server) state(caDir string) (*acmeState, func(), error) {
+	path := filepath.Join(caDir, stateFile)
+	unlock, err := simpleca.LockFile(path)
+	if err != nil {
+		return nil, nil, err
+	}
+	st := &acmeState{}
+	b, err := os.ReadFile(path)
+	if err == nil {
+		if err = json.Unmarshal(b, st); err != nil {
+			err = fmt.Errorf("could not read %q: %w", path, err)
 		}
-		if err == nil {
-			if err := json.Unmarshal(b, st); err != nil {
-				return nil, fmt.Errorf("could not read %q: %w", filepath.Join(caDir, stateFile), err)
-			}
-		}
-		if st.Accounts == nil {
-			st.Accounts = map[string]*acmeAccount{}
-		}
-		if st.Orders == nil {
-			st.Orders = map[string]*acmeOrder{}
-		}
-		if st.Authzs == nil {
-			st.Authzs = map[string]*acmeAuthz{}
-		}
-		if st.Certs == nil {
-			st.Certs = map[string]string{}
-		}
-		s.states[caDir] = st
+	}
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		unlock()
+		return nil, nil, err
+	}
+	if st.Accounts == nil {
+		st.Accounts = map[string]*acmeAccount{}
+	}
+	if st.Orders == nil {
+		st.Orders = map[string]*acmeOrder{}
+	}
+	if st.Authzs == nil {
+		st.Authzs = map[string]*acmeAuthz{}
+	}
+	if st.Certs == nil {
+		st.Certs = map[string]string{}
 	}
 	now := time.Now()
 	for id, o := range st.Orders {
@@ -190,21 +191,16 @@ func (s *Server) state(caDir string) (*acmeState, error) {
 			delete(st.Authzs, id)
 		}
 	}
-	return st, nil
+	return st, unlock, nil
 }
 
-// save writes the state of the CA in caDir to its acme.json; cert.IssueMu must be held.
-func (s *Server) save(caDir string) error {
-	b, err := json.MarshalIndent(s.states[caDir], "", "  ")
+// save writes st to acme.json of the CA in caDir; the lock of state must be held.
+func (s *Server) save(caDir string, st *acmeState) error {
+	b, err := json.MarshalIndent(st, "", "  ")
 	if err != nil {
 		return err
 	}
-	tmp := filepath.Join(caDir, stateFile+".tmp")
-	os.Remove(tmp)
-	if err := simpleca.WritePrivateFile(tmp, append(b, '\n')); err != nil {
-		return err
-	}
-	return os.Rename(tmp, filepath.Join(caDir, stateFile))
+	return simpleca.ReplaceFile(filepath.Join(caDir, stateFile), append(b, '\n'), simpleca.PrivateMode(), "")
 }
 
 // newNonce returns a new nonce, dropping the oldest nonces that expired, were used, or are beyond
@@ -360,10 +356,13 @@ func (ca *acmeCA) verify(r *http.Request, jwkAllowed bool) (*acmeRequest, error)
 	case header.Kid != "" && header.JWK == nil:
 		id, ok := strings.CutPrefix(header.Kid, ca.base+"/acct/")
 		cert.IssueMu.Lock()
-		st, err := ca.state(ca.dir)
+		st, unlock, err := ca.state(ca.dir)
 		var acct acmeAccount
-		if err == nil && st.Accounts[id] != nil {
-			acct = *st.Accounts[id]
+		if err == nil {
+			if st.Accounts[id] != nil {
+				acct = *st.Accounts[id]
+			}
+			unlock()
 		}
 		cert.IssueMu.Unlock()
 		if err != nil {
@@ -471,10 +470,11 @@ func (ca *acmeCA) newAccount(w http.ResponseWriter, req *acmeRequest) error {
 	}
 	cert.IssueMu.Lock()
 	defer cert.IssueMu.Unlock()
-	st, err := ca.state(ca.dir)
+	st, unlock, err := ca.state(ca.dir)
 	if err != nil {
 		return err
 	}
+	defer unlock()
 	for id, a := range st.Accounts {
 		if a.Thumbprint == req.thumbprint {
 			w.Header().Set("Location", ca.base+"/acct/"+id)
@@ -492,7 +492,7 @@ func (ca *acmeCA) newAccount(w http.ResponseWriter, req *acmeRequest) error {
 	id := simpleca.RandomID()
 	a := &acmeAccount{Key: key, Thumbprint: req.thumbprint, Contact: p.Contact, Status: "valid"}
 	st.Accounts[id] = a
-	if err := ca.save(ca.dir); err != nil {
+	if err := ca.save(ca.dir, st); err != nil {
 		return err
 	}
 	w.Header().Set("Location", ca.base+"/acct/"+id)
@@ -521,10 +521,11 @@ func (ca *acmeCA) account(w http.ResponseWriter, req *acmeRequest, id string) er
 	}
 	cert.IssueMu.Lock()
 	defer cert.IssueMu.Unlock()
-	st, err := ca.state(ca.dir)
+	st, unlock, err := ca.state(ca.dir)
 	if err != nil {
 		return err
 	}
+	defer unlock()
 	a := st.Accounts[id]
 	if p.Status != "" && p.Status != "deactivated" {
 		return problem(http.StatusBadRequest, "malformed", "an account can only be deactivated")
@@ -536,7 +537,7 @@ func (ca *acmeCA) account(w http.ResponseWriter, req *acmeRequest, id string) er
 		if p.Status != "" {
 			a.Status = p.Status
 		}
-		if err := ca.save(ca.dir); err != nil {
+		if err := ca.save(ca.dir, st); err != nil {
 			return err
 		}
 	}
@@ -551,10 +552,11 @@ func (ca *acmeCA) accountOrders(w http.ResponseWriter, req *acmeRequest, id stri
 	}
 	cert.IssueMu.Lock()
 	defer cert.IssueMu.Unlock()
-	st, err := ca.state(ca.dir)
+	st, unlock, err := ca.state(ca.dir)
 	if err != nil {
 		return err
 	}
+	defer unlock()
 	urls := []string{}
 	for oid, o := range st.Orders {
 		if o.Account == id {
@@ -602,13 +604,17 @@ func (ca *acmeCA) newOrder(w http.ResponseWriter, req *acmeRequest) error {
 
 	cert.IssueMu.Lock()
 	defer cert.IssueMu.Unlock()
-	st, err := ca.state(ca.dir)
+	st, unlock, err := ca.state(ca.dir)
 	if err != nil {
 		return err
 	}
+	defer unlock()
 	open := 0
-	for _, o := range st.Orders {
-		if o.Account == req.account && o.Status != "valid" && o.Status != "invalid" {
+	for oid, o := range st.Orders {
+		// The status follows the authorizations, computed on a copy so that it is not saved.
+		current := *o
+		ca.orderObject(st, oid, &current)
+		if o.Account == req.account && current.Status != "valid" && current.Status != "invalid" {
 			open++
 		}
 	}
@@ -631,7 +637,7 @@ func (ca *acmeCA) newOrder(w http.ResponseWriter, req *acmeRequest) error {
 	}
 	oid := simpleca.RandomID()
 	st.Orders[oid] = o
-	if err := ca.save(ca.dir); err != nil {
+	if err := ca.save(ca.dir, st); err != nil {
 		return err
 	}
 	w.Header().Set("Location", ca.base+"/order/"+oid)
@@ -698,10 +704,11 @@ func (ca *acmeCA) ownOrder(st *acmeState, req *acmeRequest, oid string) (*acmeOr
 func (ca *acmeCA) order(w http.ResponseWriter, req *acmeRequest, oid string) error {
 	cert.IssueMu.Lock()
 	defer cert.IssueMu.Unlock()
-	st, err := ca.state(ca.dir)
+	st, unlock, err := ca.state(ca.dir)
 	if err != nil {
 		return err
 	}
+	defer unlock()
 	o, err := ca.ownOrder(st, req, oid)
 	if err != nil {
 		return err
@@ -762,10 +769,11 @@ func (ca *acmeCA) authz(w http.ResponseWriter, req *acmeRequest, aid string) err
 	}
 	cert.IssueMu.Lock()
 	defer cert.IssueMu.Unlock()
-	st, err := ca.state(ca.dir)
+	st, unlock, err := ca.state(ca.dir)
 	if err != nil {
 		return err
 	}
+	defer unlock()
 	a, err := ca.ownAuthz(st, req, aid)
 	if err != nil {
 		return err
@@ -774,7 +782,7 @@ func (ca *acmeCA) authz(w http.ResponseWriter, req *acmeRequest, aid string) err
 	case "":
 	case "deactivated":
 		a.Status = "deactivated"
-		if err := ca.save(ca.dir); err != nil {
+		if err := ca.save(ca.dir, st); err != nil {
 			return err
 		}
 	default:
@@ -789,10 +797,11 @@ func (ca *acmeCA) authz(w http.ResponseWriter, req *acmeRequest, aid string) err
 func (ca *acmeCA) challenge(w http.ResponseWriter, req *acmeRequest, aid, typ string) error {
 	cert.IssueMu.Lock()
 	defer cert.IssueMu.Unlock()
-	st, err := ca.state(ca.dir)
+	st, unlock, err := ca.state(ca.dir)
 	if err != nil {
 		return err
 	}
+	defer unlock()
 	a, err := ca.ownAuthz(st, req, aid)
 	if err != nil {
 		return err
@@ -804,7 +813,7 @@ func (ca *acmeCA) challenge(w http.ResponseWriter, req *acmeRequest, aid, typ st
 	c := &a.Challenges[i]
 	if c.Status == "pending" && a.Status == "pending" && len(req.payload) > 0 {
 		c.Status = "processing"
-		if err := ca.save(ca.dir); err != nil {
+		if err := ca.save(ca.dir, st); err != nil {
 			return err
 		}
 		go ca.validate(aid, typ, a.Name, c.Token+"."+req.thumbprint)
@@ -861,11 +870,12 @@ func (ca *acmeCA) validate(aid, typ, name, keyAuth string) {
 
 	cert.IssueMu.Lock()
 	defer cert.IssueMu.Unlock()
-	st, err := ca.state(ca.dir)
+	st, unlock, err := ca.state(ca.dir)
 	if err != nil {
 		slog.Error("serve.error", "dir", ca.dir, "error", err.Error())
 		return
 	}
+	defer unlock()
 	a := st.Authzs[aid]
 	if a == nil {
 		return
@@ -884,7 +894,7 @@ func (ca *acmeCA) validate(aid, typ, name, keyAuth string) {
 			slog.Info("acme.challenge", "dir", ca.dir, "type", typ, "name", name, "status", "valid")
 		}
 	}
-	if err := ca.save(ca.dir); err != nil {
+	if err := ca.save(ca.dir, st); err != nil {
 		slog.Error("serve.error", "dir", ca.dir, "error", err.Error())
 	}
 }
@@ -911,10 +921,11 @@ func (ca *acmeCA) finalize(w http.ResponseWriter, req *acmeRequest, oid string) 
 
 	cert.IssueMu.Lock()
 	defer cert.IssueMu.Unlock()
-	st, err := ca.state(ca.dir)
+	st, unlock, err := ca.state(ca.dir)
 	if err != nil {
 		return err
 	}
+	defer unlock()
 	o, err := ca.ownOrder(st, req, oid)
 	if err != nil {
 		return err
@@ -977,7 +988,7 @@ func (ca *acmeCA) finalize(w http.ResponseWriter, req *acmeRequest, oid string) 
 	}
 	o.Status, o.Chain = "valid", string(chain)
 	st.Certs[cert.SerialHex(crt.SerialNumber)] = req.account
-	if err := ca.save(ca.dir); err != nil {
+	if err := ca.save(ca.dir, st); err != nil {
 		return err
 	}
 	cert.AuditIssued(ca.dir, crt, "server", "via", "acme", "actor", req.account, "client", ca.client.String())
@@ -990,10 +1001,11 @@ func (ca *acmeCA) finalize(w http.ResponseWriter, req *acmeRequest, oid string) 
 func (ca *acmeCA) certificate(w http.ResponseWriter, req *acmeRequest, oid string) error {
 	cert.IssueMu.Lock()
 	defer cert.IssueMu.Unlock()
-	st, err := ca.state(ca.dir)
+	st, unlock, err := ca.state(ca.dir)
 	if err != nil {
 		return err
 	}
+	defer unlock()
 	o, err := ca.ownOrder(st, req, oid)
 	if err != nil {
 		return err
@@ -1042,10 +1054,11 @@ func (ca *acmeCA) revoke(w http.ResponseWriter, req *acmeRequest) error {
 
 	cert.IssueMu.Lock()
 	defer cert.IssueMu.Unlock()
-	st, err := ca.state(ca.dir)
+	st, unlock, err := ca.state(ca.dir)
 	if err != nil {
 		return err
 	}
+	defer unlock()
 	serial := cert.SerialHex(crt.SerialNumber)
 	authorized := req.account != "" && st.Certs[serial] == req.account
 	if req.jwk != nil {

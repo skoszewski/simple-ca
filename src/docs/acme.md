@@ -32,6 +32,10 @@ so `serve` needs to write to the CA directories and read the CA keys. An order a
 authorizations expire 7 days after they are made. Nonces are kept in memory; after a restart, a
 client retries a request with a new nonce.
 
+`acme.json` is read again for every request, under the lock of `acme.json.lock`, so several `serve`
+on one CA directory keep the accounts and orders of each other. A nonce is accepted by the `serve`
+that gave it alone, so the requests of a client go to one of them.
+
 ## Limits
 
 The `acme` section of [simple-ca.json](configuration.md) limits what the clients can make the

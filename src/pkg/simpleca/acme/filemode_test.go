@@ -42,10 +42,12 @@ func TestSaveMode(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := NewServer()
-	if _, err := s.state(dir); err != nil {
+	st, unlock, err := s.state(dir)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.save(dir); err != nil {
+	defer unlock()
+	if err := s.save(dir, st); err != nil {
 		t.Fatalf("save with a stale %s: %v", stale, err)
 	}
 	if info, err := os.Stat(filepath.Join(dir, stateFile)); err != nil || info.Mode().Perm() != 0o660 {

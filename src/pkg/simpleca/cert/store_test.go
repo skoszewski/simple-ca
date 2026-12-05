@@ -34,6 +34,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca"
 )
@@ -138,6 +139,19 @@ func TestConcurrentCRLs(t *testing.T) {
 	}
 	if b, err := os.ReadFile(derCert); err != nil || !bytes.Equal(b, caCert.Raw) {
 		t.Errorf("ca_cert.crt is not the DER of the CA certificate: %v", err)
+	}
+
+	// index.txt is read under its lock: a CRL is not made while a writer of the database holds it.
+	wait := simpleca.TokensLockWait
+	simpleca.TokensLockWait = 100 * time.Millisecond
+	defer func() { simpleca.TokensLockWait = wait }()
+	unlock, err := simpleca.LockFile(filepath.Join(caDir, indexFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unlock()
+	if err := MakeCRL(caDir, 30); err == nil || !strings.Contains(err.Error(), "is locked by process") {
+		t.Errorf("MakeCRL while index.txt is locked: %v, want a lock error", err)
 	}
 }
 

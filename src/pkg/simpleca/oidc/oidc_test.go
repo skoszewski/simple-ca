@@ -44,6 +44,17 @@ import (
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca/cert"
 )
 
+// TestMigratedUsers checks that a migrated oidc-users.json with no table named is an error.
+func TestMigratedUsers(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, UsersFile+".migrated"), []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readOIDCUsers(dir, &simpleca.Config{}); err == nil || !strings.Contains(err.Error(), "was migrated") {
+		t.Errorf("readOIDCUsers of a migrated file: %v, want an error", err)
+	}
+}
+
 func TestOIDCKeys(t *testing.T) {
 	rootDir := t.TempDir()
 

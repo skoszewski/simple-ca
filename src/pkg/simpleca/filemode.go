@@ -28,6 +28,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"syscall"
 	"time"
 )
 
@@ -81,11 +82,12 @@ func WritePrivateFile(path string, data []byte) error {
 }
 
 // ReplaceFile writes data to the file at path through PATH.tmp, which then replaces it, so a reader
-// and an interrupted write find the old or the new content. A new file gets mode, less the umask,
-// or, when model names a file, the mode of that file and, when the account may give them, its owner
-// and group. An existing file, or the target of a symbolic link, keeps its mode, owner and group,
-// and is written in place when the owner or group cannot be given to PATH.tmp. The caller holds a
-// lock that keeps other writers of path away.
+// and an interrupted write find the old or the new content. The data is on the disk when it
+// returns, and so is the directory entry except on Windows. A new file gets mode whatever the
+// umask, or, when model names a file, the mode of that file and, when the account may give them,
+// its owner and group. An existing file, or the target of a symbolic link, keeps its mode, owner
+// and group, and is written in place when the owner or group cannot be given to PATH.tmp. The
+// caller holds a lock that keeps other writers of path away.
 func ReplaceFile(path string, data []byte, mode os.FileMode, model string) error {
 	if target, err := filepath.EvalSymlinks(path); err == nil {
 		path = target
@@ -106,17 +108,23 @@ func ReplaceFile(path string, data []byte, mode os.FileMode, model string) error
 	}
 	defer os.Remove(tmp)
 	defer f.Close()
-	if statErr == nil {
+	switch {
+	case statErr == nil:
 		switch err := KeepOwner(tmp, info); {
 		case errors.Is(err, os.ErrPermission):
-			return os.WriteFile(path, data, mode)
+			direct, err := os.OpenFile(path, os.O_WRONLY|os.O_TRUNC, 0)
+			if err != nil {
+				return err
+			}
+			_, err = direct.Write(data)
+			return cmp.Or(err, direct.Sync(), direct.Close())
 		case err != nil:
 			return err
 		}
 		if err := f.Chmod(info.Mode().Perm()); err != nil {
 			return err
 		}
-	} else if model != "" {
+	case model != "":
 		like, err := os.Stat(model)
 		if err != nil {
 			return err
@@ -125,6 +133,10 @@ func ReplaceFile(path string, data []byte, mode os.FileMode, model string) error
 			return err
 		}
 		if err := f.Chmod(like.Mode().Perm()); err != nil {
+			return err
+		}
+	default:
+		if err := f.Chmod(mode); err != nil {
 			return err
 		}
 	}
@@ -136,11 +148,31 @@ func ReplaceFile(path string, data []byte, mode os.FileMode, model string) error
 	deadline := time.Now().Add(TokensLockWait)
 	for {
 		err := os.Rename(tmp, path)
-		if err == nil || runtime.GOOS != "windows" || time.Now().After(deadline) {
+		if err == nil {
+			break
+		}
+		if runtime.GOOS != "windows" || time.Now().After(deadline) {
 			return err
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
+	// Windows does not flush a directory.
+	if runtime.GOOS == "windows" {
+		return nil
+	}
+	dir, err := os.Open(filepath.Dir(path))
+	if errors.Is(err, os.ErrPermission) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	// A file system that cannot sync a directory says so with EINVAL or ENOTSUP.
+	if err := dir.Sync(); err != nil && !errors.Is(err, errors.ErrUnsupported) && !errors.Is(err, syscall.EINVAL) {
+		return err
+	}
+	return nil
 }
 
 // MkdirAll makes the directory at path and its missing parents, the directory of DirMode

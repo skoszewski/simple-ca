@@ -876,17 +876,15 @@ func signingToken(db *tokens.TokensDB, caDir string, caCert *x509.Certificate, t
 	return name, tok, nil
 }
 
-// storeSigned writes crt, which the CA in caDir signed of the type certType for the token name of
-// db, to fileName in caDir, SERIAL_cert.pem without it, records it in index.txt and in the
-// certificates of the token, ends the token of a setup code, and audits it for client; it returns
-// the file name.
+// storeSigned records crt, which the CA in caDir signed of the type certType for the token name of
+// db, in the certificates of the token and ends the token of a setup code, then writes it to
+// fileName in caDir, SERIAL_cert.pem without it, records it in index.txt and audits it for client;
+// it returns the file name. The tokens are saved first, so that a setup code signs no second
+// certificate: a certificate that cannot be stored after that leaves the code used.
 func storeSigned(db *tokens.TokensDB, caDir, name string, tok *tokens.APIToken, crt *x509.Certificate, certType,
 	fileName string, setupCodes bool, client netip.Addr) (string, error) {
 	serial := cert.SerialHex(crt.SerialNumber)
 	fileName = cmp.Or(fileName, serial+"_cert.pem")
-	if err := cert.StoreCert(caDir, filepath.Join(caDir, fileName), crt); err != nil {
-		return "", err
-	}
 	tok.Certs = append(tok.Certs, serial)
 	byCode := tok.Pending()
 	if byCode {
@@ -894,6 +892,9 @@ func storeSigned(db *tokens.TokensDB, caDir, name string, tok *tokens.APIToken, 
 		tok.Setup, tok.Expires = nil, time.Now().UTC().Truncate(time.Second)
 	}
 	if err := db.Save(caDir); err != nil {
+		return "", err
+	}
+	if err := cert.StoreCert(caDir, filepath.Join(caDir, fileName), crt); err != nil {
 		return "", err
 	}
 	via := "api"

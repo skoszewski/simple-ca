@@ -811,6 +811,40 @@ func TestSetupCode(t *testing.T) {
 		t.Error("signWithToken of a used setup code succeeded, want an error")
 	}
 
+	// A certificate is stored only once the token is saved: a failed save leaves the code and
+	// index.txt as they were, and a certificate that cannot be stored leaves the code used.
+	index := filepath.Join(issuingDir, "index.txt")
+	for _, failing := range []struct {
+		name, tmp string
+		usable    bool
+	}{{"nosave", filepath.Join(issuingDir, tokens.TokensFile+".tmp"), true}, {"nostore", index + ".tmp", false}} {
+		code, err := tokens.AddToken(issuingDir, failing.name, nil, time.Hour, nil, []string{"server"}, []string{"example.com"}, nil, nil, time.Hour, nil)
+		if err != nil {
+			t.Fatalf("addToken --otc: %v", err)
+		}
+		before, err := os.ReadFile(index)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// A directory that is not empty at PATH.tmp cannot be replaced.
+		if err := os.MkdirAll(filepath.Join(failing.tmp, "kept"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, _, err := signWithToken(issuingDir, code, client, csrFor("web.example.com"), "", "", 0, nil, nil, true); err == nil {
+			t.Errorf("%s: signWithToken succeeded, want an error", failing.name)
+		}
+		if after, err := os.ReadFile(index); err != nil || !bytes.Equal(before, after) {
+			t.Errorf("%s: index.txt changed: %v", failing.name, err)
+		}
+		if err := os.RemoveAll(failing.tmp); err != nil {
+			t.Fatal(err)
+		}
+		_, _, _, err = signWithToken(issuingDir, code, client, csrFor("web.example.com"), "", "", 0, nil, nil, true)
+		if (err == nil) != failing.usable {
+			t.Errorf("%s: the code after the failure: %v, want it usable %v", failing.name, err, failing.usable)
+		}
+	}
+
 	// The setup code page exchanges a code once.
 	page, err := tokens.AddToken(caDir, "page", nil, time.Hour, []string{"tokens"}, nil, nil, nil, nil, time.Hour, nil)
 	if err != nil {

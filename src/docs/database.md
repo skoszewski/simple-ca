@@ -105,6 +105,11 @@ Once a table is named, a file left beside it is not read as an empty table: a co
 on the tokens or the secrets of that CA fails, naming the file as not migrated, and the OIDC
 sign-in reports it as an `oidc.users` error in the log and gives no profile.
 
+A file renamed to `.migrated` is not read as an empty database either. When no table is named and
+there is a `.migrated` file without the file it was, the same commands, requests and sign-ins fail.
+Name the table again, or, to go back to the file, rename the `.migrated` file to its former name;
+it holds what the file held when it was migrated.
+
 ## Changing the OIDC profiles
 
 The document of the table is changed with `psql`, from a file of the form of `oidc-users.json`:

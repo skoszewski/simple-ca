@@ -162,6 +162,47 @@ func TestSecrets(t *testing.T) {
 	}
 }
 
+// TestSaveAndMigrated checks that Save keeps the mode of secrets-db.json, and its content when it
+// fails, and that a migrated file with no table named is an error and not an empty database.
+func TestSaveAndMigrated(t *testing.T) {
+	dir := t.TempDir()
+	newCA(t, dir, nil, nil)
+	path := filepath.Join(dir, SecretsFile)
+	db := &SecretsDB{Secrets: map[string]*Secret{"first": {Expires: time.Now().Add(time.Hour)}}}
+	if err := db.Save(dir); err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS != "windows" {
+		if err := os.Chmod(path, 0o640); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Save(dir); err != nil {
+			t.Fatal(err)
+		}
+		if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o640 {
+			t.Errorf("%s after Save: %v, %v, want mode 640 kept", SecretsFile, info, err)
+		}
+	}
+	// A directory that is not empty at PATH.tmp cannot be replaced, on every system and as root.
+	if err := os.MkdirAll(filepath.Join(path+".tmp", "kept"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	db.Secrets["second"] = &Secret{Expires: time.Now().Add(time.Hour)}
+	if err := db.Save(dir); err == nil {
+		t.Fatal("Save with a directory at PATH.tmp succeeded, want an error")
+	}
+	if read, err := Load(dir); err != nil || len(read.Secrets) != 1 || read.Secrets["first"] == nil {
+		t.Errorf("the secrets after a failed Save: %+v, %v, want the old ones", read, err)
+	}
+
+	if err := os.Rename(path, path+".migrated"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(dir); err == nil || !strings.Contains(err.Error(), "was migrated") {
+		t.Errorf("Load of a migrated file: %v, want an error", err)
+	}
+}
+
 func TestSecretTampered(t *testing.T) {
 	root := t.TempDir()
 	newCA(t, root, nil, nil)

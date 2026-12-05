@@ -110,7 +110,13 @@ func MakeCRL(caDir string, days int) error {
 		return err
 	}
 	defer unlock()
+	// index.txt is read under its own lock, which its writers hold.
+	unlockIndex, err := simpleca.LockFile(filepath.Join(signingDir, indexFile))
+	if err != nil {
+		return err
+	}
 	entries, err := ReadIndex(signingDir)
+	unlockIndex()
 	if err != nil {
 		return err
 	}

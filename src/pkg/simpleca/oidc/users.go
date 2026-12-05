@@ -244,7 +244,8 @@ func loadOIDCUsers(rootDir string, cfg *simpleca.Config) *oidcUsers {
 }
 
 // readOIDCUsers reads and validates oidc-users.json of rootDir, and each of its profiles with the
-// settings of cfg; empty when the file does not exist.
+// settings of cfg; empty when the file does not exist, and an error when it was migrated and no
+// table is named.
 func readOIDCUsers(rootDir string, cfg *simpleca.Config) (*oidcUsers, error) {
 	users := &oidcUsers{path: filepath.Join(rootDir, UsersFile)}
 	var b []byte
@@ -271,6 +272,10 @@ func readOIDCUsers(rootDir string, cfg *simpleca.Config) (*oidcUsers, error) {
 	} else {
 		b, err = os.ReadFile(users.path)
 		if errors.Is(err, os.ErrNotExist) {
+			if simpleca.FileExists(users.path + ".migrated") {
+				return nil, fmt.Errorf("%q was migrated to the database; name its table in database.oidc_users, "+
+					"or rename %q back to it", users.path, users.path+".migrated")
+			}
 			return users, nil
 		}
 		if err != nil {

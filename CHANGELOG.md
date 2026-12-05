@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.25.1
+
+fix: the files that change are synced to the disk and keep their owner, and locking, setup code and
+migration gaps are closed.
+
+- tokens-db.json, secrets-db.json, acme.json, index.txt and simple-ca.json are synced to the disk
+  and keep their mode, owner and group when written; a new crl.pem gets mode 0644 whatever the
+  umask.
+- Several serve on one CA directory keep the ACME accounts and orders of each other.
+- A CRL is made from index.txt read under its lock.
+- A setup code is used up before the certificate it signs is stored, so a failed save no longer
+  leaves it usable after the certificate is recorded.
+- A .migrated file with no database table named is an error, in place of an empty database.
+- The documentation says not to run openssl ca while simple-ca changes the same CA, and lists the
+  lock files.
+- The tests run the certificate commands with simple-ca and simple-ca-lite and compare their output,
+  files and audit records.
+
 ## 1.25.0
 
 feature: ca create re-creates a CA certificate with the same key and signs the CA of an external

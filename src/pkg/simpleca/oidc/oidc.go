@@ -954,7 +954,7 @@ func (c *Client) APISelfCert(w http.ResponseWriter, r *http.Request) {
 		}
 		return db.Save(tokDir)
 	}(); err != nil {
-		slog.Error("serve.error", "error", err.Error())
+		slog.Error("serve.error", "error", err.Error(), "token", tokName, "serial", cert.SerialHex(crt.SerialNumber))
 	}
 	via := "webui"
 	if strings.HasSuffix(tokName, "-cli") {

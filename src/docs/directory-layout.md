@@ -99,7 +99,9 @@ Linux, macOS and Windows without hash symlinks.
 ## Certificate database
 
 Every directory of a CA with its key holds the database of `openssl ca`, so the directory can also be used with
-`openssl ca` and `openssl ocsp -index`:
+`openssl ca` and `openssl ocsp -index`. `openssl ca` takes none of the [locks](#locks-and-crl-files)
+of simple-ca, so it must not run while `serve` or a simple-ca command changes the same CA. The
+database holds:
 
 - `index.txt` - one line per certificate the CA issued, the issuing CAs included in that of the
   root CA, with six tab-separated fields: status (`V` valid, `R` revoked, `E` expired, which
@@ -123,23 +125,36 @@ R	271030213502Z	261030213502Z	1A4793AE63C220A5B05D59EBCB19B0B0C2AA8E65	unknown	/
 
 ## Locks and CRL files
 
-While simple-ca changes `index.txt`, `tokens-db.json` or `secrets-db.json`, or makes a CRL, it
-holds a lock of the operating system, `flock(2)`, on Windows `LockFileEx`, on `index.txt.lock`,
-`tokens-db.json.lock`, `secrets-db.json.lock` or `crlnumber.lock`, which holds the PID of the
-process. The operating system releases the lock when the process ends, so a lock file a process
-left behind blocks nothing. A command or `serve` waits 10 seconds for a lock another one holds.
-The programs that work on one CA directory at the same time need to be of versions that lock this
-way, and the file system needs to support these locks.
+While simple-ca changes a file, it holds a lock of the operating system, `flock(2)`, on Windows
+`LockFileEx`, on a file beside it, which holds the PID of the process:
 
-`crlnumber`, `crl.pem`, `crl.crl` and `ca_cert.crt` are each written to a file of the same name
-with `.tmp`, which then replaces it, so `serve` and every other reader get a whole file. The
-number is raised before the CRL is written. The files keep their mode, owner and group; a symbolic
-link stays, and its target is replaced, but a `crl.crl` or `ca_cert.crt` that is a link to a PEM
-file takes the place of the link, so the PEM file stays as it is. When the account cannot give the new file that owner and
-group, as when it is not the owner and not root, the file is written in place. A `crl.crl` or
-`ca_cert.crt` that does not exist yet gets the mode of its PEM file and, when the account may give
-them, its owner and group. On Windows, a new file gets the owner and access list of the account
-that writes it.
+| Lock file | Held while |
+|---|---|
+| `index.txt.lock` | `index.txt` is changed, and read for a CRL |
+| `crlnumber.lock` | a CRL is made |
+| `ca_cert.pem.lock` | a CA certificate is re-created |
+| `tokens-db.json.lock` | the tokens are changed |
+| `secrets-db.json.lock` | the secrets are changed |
+| `acme.json.lock` | `serve` answers an ACME request |
+| `simple-ca.json.lock` | `simple-ca.json` is written |
+
+The operating system releases the lock when the process ends, so a lock file a process left behind
+blocks nothing. A command or `serve` waits 10 seconds for a lock another one holds. The programs
+that work on one CA directory at the same time need to be of versions that lock this way, and the
+file system needs to support these locks.
+
+`index.txt`, `crlnumber`, `crl.pem`, `crl.crl`, `ca_cert.crt`, `tokens-db.json`,
+`secrets-db.json`, `acme.json` and `simple-ca.json` are each written to a file of the same name
+with `.tmp`, which then replaces it, so `serve` and every other reader get a whole file. The new
+content is synced to the disk, and so is the directory except on Windows. The files keep their
+mode, owner and group; a symbolic link stays, and its target is replaced, but a `crl.crl` or
+`ca_cert.crt` that is a link to a PEM file takes the place of the link, so the PEM file stays as it
+is. When the account cannot give the new file that owner and group, as when it is not the owner and
+not root, the file is written in place. A `crl.crl` or `ca_cert.crt` that does not exist yet gets
+the mode of its PEM file and, when the account may give them, its owner and group. On Windows, a
+new file gets the owner and access list of the account that writes it.
+
+The number of `crlnumber` is raised before the CRL is written.
 
 ## Publishing without serve
 

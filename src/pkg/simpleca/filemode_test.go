@@ -159,6 +159,14 @@ func TestReplaceFile(t *testing.T) {
 	if info, err := os.Stat(copied); err != nil || info.Mode().Perm() != 0o664 {
 		t.Errorf("new file with a model: %v, %v, want mode 664", info, err)
 	}
+	// A new file takes the mode given, whatever the umask.
+	shared := filepath.Join(dir, "shared.json")
+	if err := ReplaceFile(shared, []byte("{}"), 0o666, ""); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := os.Stat(shared); err != nil || info.Mode().Perm() != 0o666 {
+		t.Errorf("new file: %v, %v, want mode 666", info, err)
+	}
 }
 
 func TestMkdirAll(t *testing.T) {

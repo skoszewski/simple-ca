@@ -208,6 +208,12 @@ groups of base32. The code works once and expires, by default after 15 minutes, 
 `--otc-network` keeps it to the network of its user. `/api/token-setup` needs no token, as its
 caller has none yet, and looks through every CA for the code, as its user may not know its CA.
 
+A code that signs a certificate is used up before the certificate is stored: the tokens are saved
+first, as a secret is removed before its value is shown. A failed save stores nothing and leaves
+the code. A certificate that cannot be stored afterwards leaves the code used and a serial in the
+token that `index.txt` lacks, which costs a new code, where the other order lets one code sign
+again while the first certificate stays recorded.
+
 ## The APIs answer with data, not text
 
 The JSON APIs of `serve` answer with structured data: names, lists, numbers, booleans and times
@@ -296,18 +302,29 @@ counts only when the file locked is still the one at `FILE.lock`. On Windows the
 after it is closed, which fails while another process has it open. The Windows lock is of a byte
 past the content, since a locked byte cannot be read by others and the content names the holder.
 
-## crl.pem and crlnumber are replaced, keeping their mode and owner
+## The files that change are replaced, synced and keep their mode and owner
 
-`serve` reads `crl.pem` on every request, so it is written to a new file that replaces it, and
-synced before the rename. `crlnumber` is replaced the same way, and one CRL of a CA is made at a
-time, under `crlnumber.lock`. The number is raised before the CRL is written: an interrupted run
-then skips a number, which RFC 5280 allows, rather than giving two CRLs the same one.
+`serve` reads `crl.pem` on every request, so it is written to a new file that replaces it. The
+stores that change with use, `index.txt`, `crlnumber`, the CRL, `tokens-db.json`,
+`secrets-db.json`, `acme.json` and `simple-ca.json`, are all written this way, by one function,
+`simpleca.ReplaceFile`. The new file is synced before the rename and the directory after it, since
+a rename that is not on the disk is lost with the power, and with it a revocation or a used code.
+A file system that cannot sync a directory says so, and that answer is ignored, as the rename has
+happened. Windows syncs no directory.
 
-An existing file keeps its mode and owner, so the new file is given both before the rename. Only
-root can give a file to another account, and a group only to a member of it, so another account
-writes the existing file in place: a command run by an administrator on the CA of `serve` then
-changes no owner and gives up the atomic replacement. Windows has no owner or mode to copy by
-these calls, so there the new file has those of its writer.
+One CRL of a CA is made at a time, under `crlnumber.lock`, and `index.txt` is read for it under
+its own lock. The number is raised before the CRL is written: an interrupted run then skips a
+number, which RFC 5280 allows, rather than giving two CRLs the same one.
+
+An existing file keeps its mode and owner, so the new file is given both before the rename: a
+command run by root leaves the files of `serve` readable to it. Only root can give a file to
+another account, and a group only to a member of it, so another account writes the existing file in
+place: a command run by an administrator on the CA of `serve` then changes no owner and gives up
+the atomic replacement. Windows has no owner or mode to copy by these calls, so there the new file
+has those of its writer.
+
+`openssl ca` takes none of these locks. Taking part in its locking would tie simple-ca to files
+`openssl` does not specify, so the documentation says not to run the two at the same time.
 
 ## The certificates name the DER files of the CA
 
@@ -363,6 +380,11 @@ and contacts of an account, the names of an order and the unused nonces have lim
 `acme` with defaults. An account stores only the members of its key that are read. The http-01
 check follows a redirect only to the same name on the ports of HTTP and HTTPS, and tells the
 client that a fetch failed, not why, so it cannot be used to probe the network of the server.
+
+`acme.json` is not cached: each request locks it, reads it and writes it back, so that two `serve`
+on one CA directory do not overwrite each other. A lock held for the life of the process would
+refuse the second one, and the file is small, as the limits bound it. The status of an order
+follows its authorizations when it is read, so it is not kept in memory between requests.
 
 ## A duration is a whole number with at most one unit
 
@@ -584,6 +606,13 @@ functions `simple-ca` runs, so the two have the same options, help, files and au
 either works on the same CA. `simple-ca-mini.py` stays the program for a system with `openssl`
 and Python alone.
 
+`simple-ca-lite` may leave features out, but what it does it does as `simple-ca` does, writing
+`audit.log` and every other file, since both work on the same CA directory. A side effect of a
+certificate command therefore belongs to the shared packages and never to package `main` of
+`simple-ca` alone. `TestLiteParity` (`src/lite_test.go`) runs the commands of `cli.CertGroups()`
+with both programs and compares their status, output and CA directory after each one, with the
+values that differ between two runs, such as serial numbers and dates, masked.
+
 The issuing CA names that the pages of `serve` take are refused by `cert`, so a CA made by
 `simple-ca-lite` can be served by `simple-ca` later.
 
@@ -652,7 +681,9 @@ The lock of the tokens of a CA is a session advisory lock on a key of the table 
 on a connection of its own, in place of `tokens-db.json.lock`; it waits as long as the file lock,
 and a process that ends releases it with its connection. A file left beside a named table fails
 the commands on those tokens, rather than being read as an empty table, so tokens are not lost
-before `database migrate` moves them.
+before `database migrate` moves them. The reverse fails too: a `.migrated` file with no table named
+and no file beside it means the settings were removed after a migration, and an empty database
+there would hide every token, secret or profile.
 
 The connection is read from `SIMPLE_CA_DB_*` alone, each named as the `psql` variable without
 `PG`. They are given to pgx as a connection string, which overrides the environment and the

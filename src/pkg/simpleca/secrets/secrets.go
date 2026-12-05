@@ -82,8 +82,8 @@ type SecretsDB struct {
 }
 
 // secretsTable returns the quoted table of the secrets of caDir and the ID of its CA, or an empty
-// table when database.secrets_db of its root CA names none; an error when caDir holds no CA, or
-// the table is named and secrets-db.json is still there.
+// table when database.secrets_db of its root CA names none; an error when caDir holds no CA, the
+// table is named and secrets-db.json is still there, or none is named and the file was migrated.
 func secretsTable(caDir string) (table, ca string, err error) {
 	rootDir, ca, err := simpleca.LocateCA(caDir)
 	if err != nil {
@@ -97,6 +97,11 @@ func secretsTable(caDir string) (table, ca string, err error) {
 		return "", "", err
 	}
 	if cfg.Database.SecretsDB == "" {
+		path := filepath.Join(caDir, SecretsFile)
+		if !simpleca.FileExists(path) && simpleca.FileExists(path+".migrated") {
+			return "", "", fmt.Errorf("%q was migrated to the database; name its table in database.secrets_db, "+
+				"or rename %q back to it", path, path+".migrated")
+		}
 		return "", ca, nil
 	}
 	if simpleca.FileExists(filepath.Join(caDir, SecretsFile)) {
@@ -170,9 +175,9 @@ func loadFile(caDir string) (*SecretsDB, error) {
 	return db, nil
 }
 
-// Save drops the expired secrets and writes the others of caDir to secrets-db.json, a new file of
-// the private mode, or replaces those of its CA in the table of database.secrets_db in one
-// transaction.
+// Save drops the expired secrets and writes the others of caDir to secrets-db.json, as
+// simpleca.ReplaceFile does, with the private mode for a new file, or replaces those of its CA in
+// the table of database.secrets_db in one transaction.
 func (db *SecretsDB) Save(caDir string) error {
 	now := time.Now()
 	for name, s := range db.Secrets {
@@ -213,12 +218,7 @@ func (db *SecretsDB) Save(caDir string) error {
 	if err != nil {
 		return err
 	}
-	tmp := filepath.Join(caDir, SecretsFile+".tmp")
-	os.Remove(tmp)
-	if err := simpleca.WritePrivateFile(tmp, append(b, '\n')); err != nil {
-		return err
-	}
-	return os.Rename(tmp, filepath.Join(caDir, SecretsFile))
+	return simpleca.ReplaceFile(filepath.Join(caDir, SecretsFile), append(b, '\n'), simpleca.PrivateMode(), "")
 }
 
 // Lock locks the secrets of caDir: secrets-db.json, as simpleca.LockFile does, or its CA in the

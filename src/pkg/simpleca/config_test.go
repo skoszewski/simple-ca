@@ -26,6 +26,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -115,6 +116,29 @@ func TestConfigSave(t *testing.T) {
 	}
 	if saved.Types["user"].ExtKeyUsage != nil {
 		t.Fatal("the ext_key_usage left out of user was written by a save")
+	}
+
+	// A config saved through a symbolic link keeps the link and the mode of the file.
+	if runtime.GOOS == "windows" {
+		return
+	}
+	target, link := saved.Path, filepath.Join(t.TempDir(), ConfigFile)
+	if err := os.Chmod(target, 0o640); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	saved.Path, saved.CAPublishBaseURL = link, "http://other.example.com"
+	if err := saved.Save(); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.Readlink(link); err != nil || got != target {
+		t.Errorf("the symbolic link: %q, %v, want it kept", got, err)
+	}
+	info, err := os.Stat(target)
+	if b, _ := os.ReadFile(target); err != nil || info.Mode().Perm() != 0o640 || !strings.Contains(string(b), "other.example.com") {
+		t.Errorf("the target: %v, %v, %s, want the new setting and mode 640", info, err, b)
 	}
 }
 

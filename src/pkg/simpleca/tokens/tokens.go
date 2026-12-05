@@ -243,11 +243,14 @@ func (c *JWTClaims) Token() *APIToken {
 
 // tokensTable returns the quoted table of the tokens of caDir and the ID of its CA, or an empty
 // table when database.tokens_db of its root CA names none, or caDir holds no CA; an error when the
-// table is named and tokens-db.json is still there.
+// table is named and tokens-db.json is still there, or none is named and the file was migrated.
 func tokensTable(caDir string) (table, ca string, err error) {
 	rootDir, ca, err := simpleca.LocateCA(caDir)
 	if err != nil {
-		return "", "", nil
+		if !simpleca.FileExists(filepath.Join(caDir, "ca_cert.pem")) {
+			return "", "", nil
+		}
+		return "", "", err
 	}
 	if err := simpleca.CheckOperable(caDir); err != nil {
 		return "", "", err
@@ -257,6 +260,11 @@ func tokensTable(caDir string) (table, ca string, err error) {
 		return "", "", err
 	}
 	if cfg.Database.TokensDB == "" {
+		path := filepath.Join(caDir, TokensFile)
+		if !simpleca.FileExists(path) && simpleca.FileExists(path+".migrated") {
+			return "", "", fmt.Errorf("%q was migrated to the database; name its table in database.tokens_db, "+
+				"or rename %q back to it", path, path+".migrated")
+		}
 		return "", "", nil
 	}
 	if simpleca.FileExists(filepath.Join(caDir, TokensFile)) {
@@ -279,7 +287,9 @@ func Store(caDir string) string {
 func Exists(caDir string) bool {
 	table, ca, err := tokensTable(caDir)
 	if err != nil || table == "" {
-		return simpleca.FileExists(filepath.Join(caDir, TokensFile))
+		path := filepath.Join(caDir, TokensFile)
+		// A migrated file without its table counts, so that reading the tokens reports it.
+		return simpleca.FileExists(path) || err != nil && simpleca.FileExists(path+".migrated")
 	}
 	ctx := context.Background()
 	p, err := database.Pool(ctx)
@@ -421,8 +431,9 @@ func Migrate(rootDir string, cfg *simpleca.Config) ([]Migrated, error) {
 	return counts, nil
 }
 
-// Save writes the tokens of caDir to tokens-db.json, a new file of the private mode, or replaces
-// those of its CA in the table of database.tokens_db in one transaction.
+// Save writes the tokens of caDir to tokens-db.json, as simpleca.ReplaceFile does, with the
+// private mode for a new file, or replaces those of its CA in the table of database.tokens_db in
+// one transaction.
 func (db *TokensDB) Save(caDir string) error {
 	table, ca, err := tokensTable(caDir)
 	if err != nil {
@@ -457,12 +468,7 @@ func (db *TokensDB) Save(caDir string) error {
 	if err != nil {
 		return err
 	}
-	tmp := filepath.Join(caDir, TokensFile+".tmp")
-	os.Remove(tmp)
-	if err := simpleca.WritePrivateFile(tmp, append(b, '\n')); err != nil {
-		return err
-	}
-	return os.Rename(tmp, filepath.Join(caDir, TokensFile))
+	return simpleca.ReplaceFile(filepath.Join(caDir, TokensFile), append(b, '\n'), simpleca.PrivateMode(), "")
 }
 
 // LockTokens locks the tokens of caDir: tokens-db.json, as simpleca.LockFile does, or its CA in

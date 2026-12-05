@@ -188,9 +188,5 @@ func writeIndex(dir string, entries []IndexEntry) error {
 		}
 		b.WriteString(strings.Join(fields, "\t") + "\n")
 	}
-	path := filepath.Join(dir, indexFile)
-	if err := os.WriteFile(path+".tmp", []byte(b.String()), 0o644); err != nil {
-		return err
-	}
-	return os.Rename(path+".tmp", path)
+	return simpleca.ReplaceFile(filepath.Join(dir, indexFile), []byte(b.String()), 0o644, "")
 }

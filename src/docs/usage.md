@@ -144,6 +144,10 @@ can be used side by side:
 
 `openssl ca` does not check the name rules of the type; the names are those of the request.
 
+`openssl ca` takes none of the [locks](directory-layout.md#locks-and-crl-files) of simple-ca. Do
+not run it while `serve` or a simple-ca command changes the same CA, or one of the two can lose
+the entries of the other in `index.txt`: stop `serve`, or run them one after another.
+
 ```sh
 simple-ca ca create --ca-dir /tmp/ca --issuing-ca servers --write-conf "My Servers CA"
 openssl ca -config /tmp/ca/servers/openssl.cnf -extensions ext_user \
@@ -494,10 +498,9 @@ directories and the `newcerts` directories with the directory mode:
 - when `SIMPLE_CA_PRIVATE_GROUP_WRITE` is set to any value, they are `0660` and `0770`.
 
 The mode is set when a file or a directory is created, whatever the umask; an existing file keeps
-its mode and owner. The keys, `tokens-db.json` and `acme.json` are replaced by a new file each time
-they change, so they get the mode of the program that changed them last. `crl.pem`, `crlnumber`,
-`crl.crl` and `ca_cert.crt` are replaced too and keep their mode and owner, as
-[Locks and CRL files](directory-layout.md#locks-and-crl-files) describes.
+its mode and owner. A key that is converted is replaced by a new file of the private mode.
+`tokens-db.json`, `acme.json` and the other files that are replaced when they change keep their
+mode and owner, as [Locks and CRL files](directory-layout.md#locks-and-crl-files) describes.
 
 The variable lets accounts of one group work on the same CA directory, such as `serve` running as
 `simple-ca` and an administrator running `simple-ca` or `simple-ca-wif` on `SIMPLE_CA_DIR`. Each

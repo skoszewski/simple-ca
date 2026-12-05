@@ -270,13 +270,19 @@ func LoadConfig(caDir string) (*Config, error) {
 	return cfg, nil
 }
 
-// Save writes the config back to the file it was loaded from, indented by two spaces.
+// Save writes the config back to the file it was loaded from, indented by two spaces, under the
+// lock of that file, as ReplaceFile does.
 func (c *Config) Save() error {
 	b, err := json.MarshalIndent(c, "", "  ")
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(c.Path, append(b, '\n'), 0o644)
+	unlock, err := LockFile(c.Path)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	return ReplaceFile(c.Path, append(b, '\n'), 0o644, "")
 }
 
 // LoadRootConfig loads simple-ca.json of the root CA of the CA in caDir.
