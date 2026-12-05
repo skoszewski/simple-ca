@@ -14,7 +14,8 @@ from .deb import DEB_PACKAGES, build_deb
 from .go import PROGRAMS
 from .trust import build_trust
 
-GOOS = ("linux", "darwin", "windows")
+#: The platforms of the release workflow, and the architectures of the Debian packages.
+PLATFORMS = (("linux", "amd64"), ("linux", "arm64"), ("darwin", "arm64"), ("windows", "amd64"), ("windows", "arm64"))
 GOARCH = ("amd64", "arm64")
 
 #: The archives and their programs: simple-ca-lite is in an archive of its own.
@@ -63,14 +64,14 @@ def dist(args):
 
     # With --download, every archive and Debian package of the GitHub release, and nothing is built.
     if args.download:
-        names = [_archive_file(name, goos, goarch) for goos in GOOS for goarch in GOARCH for name, _ in ARCHIVES]
+        names = [_archive_file(name, goos, goarch) for goos, goarch in PLATFORMS for name, _ in ARCHIVES]
         names += [f"{source}_{CHANGELOG_VERSION}-1_{arch}.deb" for arch in GOARCH for _, source in DEB_PACKAGES]
         _download(version, names, dist_dir)
         return
 
     # The platform of the host, or with --all every platform of the release workflow.
-    targets = [(goos, goarch) for goos in GOOS for goarch in GOARCH] if args.all_platforms else [(HOST, HOST_ARCH)]
-    if not args.all_platforms and (HOST not in GOOS or HOST_ARCH not in GOARCH):
+    targets = list(PLATFORMS) if args.all_platforms else [(HOST, HOST_ARCH)]
+    if not args.all_platforms and (HOST, HOST_ARCH) not in PLATFORMS:
         fail(f"dist: the release workflow builds no archive for {HOST}/{HOST_ARCH}")
 
     # A simple-ca-trust the host cannot build is skipped on a partial build; that of the host, and on

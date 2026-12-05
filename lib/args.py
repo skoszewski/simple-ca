@@ -156,5 +156,7 @@ def parse_arguments(argv=None):
         parts = args.platform.split("/")
         if len(parts) != 2 or not all(parts):
             parser.error("platform must be given as <goos>/<goarch>, e.g. linux/amd64")
+        if args.platform == "darwin/amd64":
+            parser.error("darwin/amd64 is not built; macOS is built for darwin/arm64")
         ENV["GOOS"], ENV["GOARCH"] = parts
     return args

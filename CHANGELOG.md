@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.28.3
+
+fix: the releases have no darwin-amd64 archives, and build.py builds macOS for darwin/arm64 only.
+
+- The release workflow, build.py dist --all and dist --download leave out darwin/amd64: the archives
+  are those of linux and windows for amd64 and arm64, and of darwin for arm64.
+- build.py build, trust, test, check, clean and assets refuse the platform darwin/amd64; the macOS
+  simple-ca-trust is built for darwin/arm64 only.
+
 ## 1.28.2
 
 fix: release.py tags a local release with a lightweight tag and a public one with an annotated tag,

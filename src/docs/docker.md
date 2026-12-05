@@ -183,7 +183,7 @@ docker run -d --rm --name simple-ca -p 8080:8080 -v simple-ca:/data "$IMAGE"
 `IMAGE` is the name `build.py` gives the image, below `SIMPLE_CA_REGISTRY` when it is set; with
 `--registry REGISTRY`, it is `REGISTRY/simple-ca-full`.
 
-Built on another host, the `darwin` archives lack `simple-ca-trust`; built anywhere, the packages
+Built on another host, the `darwin` archive lacks `simple-ca-trust`; built anywhere, the packages
 are those of the architecture of the Docker engine; without `--all`, `./build.py dist` writes the
 archives of the host only. The image offers what `dist/` holds.
 

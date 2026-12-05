@@ -39,9 +39,8 @@ def build_trust(goos, goarch, out, version="", self_contained=False):
             flags = ["-ldflags", f"-X main.buildVersion={CANDIDATE}"] if CANDIDATE else []
         run("go", "build", *flags, "-o", out, "./cmd/simple-ca-trust", env={**ENV, "GOOS": goos, "GOARCH": goarch})
         return True
-    if goos == "darwin" and HOST == "darwin":
+    if goos == "darwin" and goarch == "arm64" and HOST == "darwin":
         macos = ROOT / "trust" / "macos"
-        arch = ["--arch", {"amd64": "x86_64", "arm64": "arm64"}.get(goarch, goarch)]
         # Version.swift holds the version during the build.
         swift_version = macos / "Sources" / "simple-ca-trust" / "Version.swift"
         original = swift_version.read_bytes()
@@ -49,7 +48,7 @@ def build_trust(goos, goarch, out, version="", self_contained=False):
             swift_version.write_text("/// The version simple-ca-trust prints; a release build replaces this file.\n"
                                      f'let version = "{version}"\n', encoding="utf-8")
         try:
-            command = ["swift", "build", "-c", "release", "--package-path", macos, *arch]
+            command = ["swift", "build", "-c", "release", "--package-path", macos, "--arch", "arm64"]
             run(*command)
             built = run(*command, "--show-bin-path", capture=True).strip()
             shutil.copy(pathlib.Path(built) / "simple-ca-trust", out)
@@ -80,6 +79,6 @@ def trust(args):
         name += ".exe"
     step(f"Building bin/{name}...")
     if not build_trust(goos, goarch, BIN_DIR / name, self_contained=args.self_contained):
-        note = ("note: simple-ca-trust for darwin is built on darwin only; skipped" if goos == "darwin"
+        note = ("note: simple-ca-trust for darwin is built for arm64 on darwin only; skipped" if goos == "darwin"
                 else f"note: simple-ca-trust has no version for {goos}; skipped")
         print(note, file=sys.stderr)

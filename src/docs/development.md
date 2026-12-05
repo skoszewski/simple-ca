@@ -153,6 +153,8 @@ export SIMPLE_CA_GPG_PASSPHRASE_FILE=$HOME/.config/simple-ca/apt-signing-key.pas
                                # trust/macos and trust/windows
 ```
 
+The actions that take a platform refuse `darwin/amd64`; macOS is built for `darwin/arm64`.
+
 Every action of `./build.py` prints each step it takes on stderr, such as
 `Building dist/simple-ca-1.7.0-linux-amd64.tar.gz...`, and the files it writes on stdout. A
 refused command line prints its reason before the usage and exits with 2, and a failed command
@@ -190,7 +192,7 @@ only `.gitkeep`.
 
 ```sh
 ./build.py trust              # build simple-ca-trust for the host with its own toolchain
-./build.py trust darwin/amd64 # build simple-ca-trust-darwin-amd64, on macOS only
+./build.py trust darwin/arm64 # build simple-ca-trust-darwin-arm64, on macOS only
 ./build.py trust --self-contained windows/arm64
                                # build simple-ca-trust-windows-arm64.exe carrying the .NET runtime
 ```
@@ -198,7 +200,7 @@ only `.gitkeep`.
 `simple-ca-trust` is the Go program of `src/cmd/simple-ca-trust/` on Linux, which `build` builds
 with the rest, and on macOS and Windows a program of the platform's own toolset, which only
 `./build.py trust` builds, for the host or for the platform named: the Go program for `linux/*`
-on any host; Swift 6.4 or later from the package in `trust/macos/` for `darwin/*` on macOS
+on any host; Swift 6.4 or later from the package in `trust/macos/` for `darwin/arm64` on macOS
 only; and the .NET 10 SDK from `trust/windows/` for `windows/*` on any host, published as a
 single `simple-ca-trust.exe` that runs on the .NET 10 runtime installed on the machine, or
 carries it with `--self-contained`. `build.py` writes the project file of the Windows version,
@@ -384,9 +386,9 @@ programs of each archive are packed from `.build/pack-<archive>/`, removed after
 and the newest `simple-ca-lite` one of `dist/` into `bin/`, overwriting the files there, and fails
 when `dist/` holds no archive for the host.
 
-`--all` writes the archives of every platform of the workflow, `linux`, `darwin` and `windows`,
-each for `amd64` and `arm64`, and `--dpkg` the Debian packages `X.Y.Z-1`, whether the entry is
-tagged or not. How they are built depends on the host:
+`--all` writes the archives of every platform of the workflow, `linux` and `windows` for `amd64`
+and `arm64`, and `darwin` for `arm64`, and `--dpkg` the Debian packages `X.Y.Z-1`, whether the
+entry is tagged or not. How they are built depends on the host:
 
 - **On macOS:** a full build. The Go programs are cross-compiled, and each `simple-ca-trust` is
   built by its own toolchain, so `--all` needs Swift and the .NET SDK, and is refused, before
@@ -410,9 +412,9 @@ The workflow:
 - checks the formatting and runs `go vet`, but does not run the tests; they are run with
   `./build.py test` or `./build.py check`;
 - builds `simple-ca-trust` with `build.py trust`: the Go version for `linux/amd64` and
-  `linux/arm64`, the macOS version for `darwin/amd64` and `darwin/arm64` on GitHub's Xcode 27
-  image, and the Windows version for `windows/amd64` and `windows/arm64`, running on the
-  installed .NET runtime;
+  `linux/arm64`, the macOS version for `darwin/arm64` on GitHub's Xcode 27 image, and the
+  Windows version for `windows/amd64` and `windows/arm64`, running on the installed .NET
+  runtime;
 - packs each into the archive of its platform, `simple-ca-X.Y.Z-<goos>-<goarch>.tar.gz`, a `.zip`
   for Windows, with `simple-ca`, `request-cert`, `token-setup`, `request-token` and
   `simple-ca-wif`, and beside it the archive of `simple-ca-lite` alone,
