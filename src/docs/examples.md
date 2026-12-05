@@ -122,9 +122,9 @@ request-cert --setup-code "$CODE" "$CA_URL" web.example.com
 request-cert "$CA_URL" www.example.com
 ```
 
-The commands run from the repository root. `./build.mjs` builds the Go program as
+The commands run from the repository root. `./build.py` builds the Go program as
 `bin/request-cert` beside `bin/simple-ca`, `request-cert.exe` on Windows, and
-`./build.mjs build <goos>/<goarch>` as `bin/request-cert-<goos>-<goarch>` (see
+`./build.py build <goos>/<goarch>` as `bin/request-cert-<goos>-<goarch>` (see
 [Development](development.md)). The release archives of
 `simple-ca` hold it too. With Go installed, it is also installed on its own:
 
@@ -155,7 +155,7 @@ Both leave out a path of the URL, so the URL of a CA such as
 printing it. It overwrites an existing file only with `--force`, and checks the file before the
 code is used. `--version` prints its version.
 
-`./build.mjs` builds it as `bin/token-setup` beside `bin/simple-ca`, and the release archives
+`./build.py` builds it as `bin/token-setup` beside `bin/simple-ca`, and the release archives
 and the container image hold it too. With Go installed, it is also installed on its own:
 
 ```sh
@@ -256,7 +256,7 @@ when it is set. The paths it holds are absolute, with `/` on Windows too, such a
 [Application Default Credentials and gcloud](workload-identity/google.md#application-default-credentials-and-gcloud)
 uses the file.
 
-`--version` prints its version. `./build.mjs` builds it as `bin/request-token` beside
+`--version` prints its version. `./build.py` builds it as `bin/request-token` beside
 `bin/simple-ca`, and the release archives and the container image hold it too. With Go installed,
 it is also installed on its own:
 

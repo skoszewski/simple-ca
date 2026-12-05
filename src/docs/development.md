@@ -8,16 +8,16 @@ The Go module, `github.com/skoszewski/simple-ca/src`, is `src/`, with everything
 embed, the systemd units and the Debian package sources; it is the build context of the images
 and the Debian packages, which need no ignore file.
 
-`./build.mjs` needs Node.js and Go; the tests need `openssl` on the `PATH`. It parses the command
-line and runs the action, a module of `lib/`. It writes the executables to `bin/`, and the
-intermediate files of a build, such as the directories the archives are packed from, to
+`./build.py` needs Python 3.9 or later and Go; the tests need `openssl` on the `PATH`. It parses
+the command line and runs the action, a module of `lib/`. It writes the executables to `bin/`, and
+the intermediate files of a build, such as the directories the archives are packed from, to
 `.build/`; `.gitignore` leaves both out. The builds in Docker, of the packages, of the image and
 of `src/Dockerfile.test`, keep their temporary files in a tmpfs on `/tmp`, and the release
 workflow packs the archives in the temporary directory of its runner, `$RUNNER_TEMP`; only local
-builds of `build.mjs` use `.build/`.
+builds of `build.py` use `.build/`.
 
 The actions that run Docker, `setup`, `deb`, `apt`, `docker`, `dist --dpkg` and `publish`, use the
-Docker context that `docker` selects, and `--context CONTEXT` forces another one: `build.mjs` sets
+Docker context that `docker` selects, and `--context CONTEXT` forces another one: `build.py` sets
 `DOCKER_CONTEXT` for its `docker` and `docker buildx` commands, which overrides `DOCKER_HOST` and
 the context of `docker context use`.
 
@@ -35,31 +35,31 @@ The actions have a section each:
 
 [Image workflows](#image-workflows) has the commands that build the images of an internal and of
 a public release, [Release workflow](#release-workflow) describes what the tags build, and
-[Releasing](#releasing) `./release.mjs`.
+[Releasing](#releasing) `./release.py`.
 
 ## Builder image
 
 ```sh
-./build.mjs setup              # build the image simple-ca-builder of ./build.mjs apt
+./build.py setup              # build the image simple-ca-builder of ./build.py apt
 ```
 
 `simple-ca-builder` is an Ubuntu 26.04 image with `apt-ftparchive`, gpg and
-`simple-ca-builder/build-repo.sh`, which [apt](#apt-repository) runs. `./build.mjs setup` builds
+`simple-ca-builder/build-repo.sh`, which [apt](#apt-repository) runs. `./build.py setup` builds
 the image from `simple-ca-builder/Dockerfile` with `docker`, anew each time it runs.
-`./build.mjs apt` fails while the image is missing.
+`./build.py apt` fails while the image is missing.
 
 ## Image workflows
 
 The commands that build the images of a release, in order. An internal release is committed by
-`./release.mjs --no-tag` and has no tag, so the workflow builds nothing and the archives and
-packages come from the local `./build.mjs dist`. A public release is made by
-`./release.mjs --push`: its tag `vX.Y.Z` makes the GitHub workflow build the archives and the
+`./release.py --no-tag` and has no tag, so the workflow builds nothing and the archives and
+packages come from the local `./build.py dist`. A public release is made by
+`./release.py --push`: its tag `vX.Y.Z` makes the GitHub workflow build the archives and the
 Debian packages and publish them as a release (see [Release workflow](#release-workflow) and
-[Releasing](#releasing)). `./build.mjs docker build` builds the images, and
-`./build.mjs docker push` puts them in a registry.
+[Releasing](#releasing)). `./build.py docker build` builds the images, and
+`./build.py docker push` puts them in a registry.
 
 `simple-ca-full` also needs the [builder image](#builder-image), built once with
-`./build.mjs setup`, and a [signing key](#signing-key) for its apt repository; a key without a
+`./build.py setup`, and a [signing key](#signing-key) for its apt repository; a key without a
 passphrase omits `--passphrase-file`.
 
 ### Internal release of simple-ca
@@ -67,9 +67,9 @@ passphrase omits `--passphrase-file`.
 ```sh
 REGISTRY=registry.example.com
 
-./release.mjs --no-tag
-./build.mjs docker build
-./build.mjs docker push --registry "$REGISTRY"
+./release.py --no-tag
+./build.py docker build
+./build.py docker push --registry "$REGISTRY"
 ```
 
 ### Internal release of simple-ca-full
@@ -84,15 +84,15 @@ REGISTRY=registry.example.com
 export SIMPLE_CA_GPG_KEY_FILE=$HOME/.config/simple-ca/apt-signing-key.asc
 export SIMPLE_CA_GPG_PASSPHRASE_FILE=$HOME/.config/simple-ca/apt-signing-key.pass
 
-./release.mjs --no-tag
-./build.mjs dist --all --dpkg
-./build.mjs apt --key "$SIMPLE_CA_GPG_KEY_FILE" --passphrase-file "$SIMPLE_CA_GPG_PASSPHRASE_FILE"
-./build.mjs sums
-./build.mjs docker build --full
-./build.mjs docker push --registry "$REGISTRY" --full
+./release.py --no-tag
+./build.py dist --all --dpkg
+./build.py apt --key "$SIMPLE_CA_GPG_KEY_FILE" --passphrase-file "$SIMPLE_CA_GPG_PASSPHRASE_FILE"
+./build.py sums
+./build.py docker build --full
+./build.py docker push --registry "$REGISTRY" --full
 ```
 
-`./build.mjs publish` runs `dist --dpkg`, `apt`, `sums` and `docker build` in turn, with their
+`./build.py publish` runs `dist --dpkg`, `apt`, `sums` and `docker build` in turn, with their
 options: `--all` of `dist`, `--key` and `--passphrase-file` of `apt`, which also come from
 `SIMPLE_CA_GPG_KEY_FILE` and `SIMPLE_CA_GPG_PASSPHRASE_FILE`, `--registry`, `--full` and the
 platforms of `docker build`, and `--glob`, the glob of `sums`. `apt` signs the packages of
@@ -100,8 +100,8 @@ platforms of `docker build`, and `--glob`, the glob of `sums`. `apt` signs the p
 of its `DL` directory, `dist/` by default. With `--push`, `publish` then runs `docker push`:
 
 ```sh
-./release.mjs --no-tag
-./build.mjs publish --all --registry "$REGISTRY" --push --full
+./release.py --no-tag
+./build.py publish --all --registry "$REGISTRY" --push --full
 ```
 
 ### Public release of simple-ca
@@ -109,9 +109,9 @@ of its `DL` directory, `dist/` by default. With `--push`, `publish` then runs `d
 ```sh
 REGISTRY=registry.example.com
 
-./release.mjs --push
-./build.mjs docker build
-./build.mjs docker push --registry "$REGISTRY"
+./release.py --push
+./build.py docker build
+./build.py docker push --registry "$REGISTRY"
 ```
 
 ### Public release of simple-ca-full
@@ -125,28 +125,28 @@ REGISTRY=registry.example.com
 export SIMPLE_CA_GPG_KEY_FILE=$HOME/.config/simple-ca/apt-signing-key.asc
 export SIMPLE_CA_GPG_PASSPHRASE_FILE=$HOME/.config/simple-ca/apt-signing-key.pass
 
-./release.mjs --push
+./release.py --push
 # wait until the release workflow has published the release on GitHub
-./build.mjs publish --all --registry "$REGISTRY" --push --full
+./build.py publish --all --registry "$REGISTRY" --push --full
 ```
 
 ## Programs
 
 ```sh
-./build.mjs                    # build simple-ca, request-cert, token-setup, request-token,
+./build.py                    # build simple-ca, request-cert, token-setup, request-token,
                                # simple-ca-wif and simple-ca-lite for the host, and
                                # simple-ca-trust on Linux
-./build.mjs build linux/arm64  # build simple-ca-linux-arm64, request-cert-linux-arm64,
+./build.py build linux/arm64  # build simple-ca-linux-arm64, request-cert-linux-arm64,
                                # token-setup-linux-arm64, request-token-linux-arm64,
                                # simple-ca-wif-linux-arm64, simple-ca-lite-linux-arm64 and
                                # simple-ca-trust-linux-arm64
-./build.mjs test               # run the tests
-./build.mjs check              # check formatting, vet and run the tests
-./build.mjs clean              # remove bin/, .build/, dist/, apt/ and the build files of
+./build.py test               # run the tests
+./build.py check              # check formatting, vet and run the tests
+./build.py clean              # remove bin/, .build/, dist/, apt/ and the build files of
                                # trust/macos and trust/windows
 ```
 
-Every action of `./build.mjs` prints each step it takes on stderr, such as
+Every action of `./build.py` prints each step it takes on stderr, such as
 `Building dist/simple-ca-1.7.0-linux-amd64.tar.gz...`, and the files it writes on stdout. A
 refused command line prints its reason before the usage and exits with 2, and a failed command
 names the command and its exit status.
@@ -162,13 +162,13 @@ workflow builds with the tag. The Windows version of `simple-ca-trust` reports `
 ## Page assets
 
 ```sh
-./build.mjs assets             # download the browser files of the /help/ and /docs/ pages
+./build.py assets             # download the browser files of the /help/ and /docs/ pages
 ```
 
 The `/help/` page, `src/help/index.md`, and the `/docs/` pages of `serve --docs`, the files of
 `src/docs/`, are drawn by the `render` package of
 [serve-markdown](https://github.com/skoszewski/serve-markdown), whose browser files are not in
-either repository. `./build.mjs assets` downloads `serve-markdown-assets-X.Y.Z.tar.gz` of the
+either repository. `./build.py assets` downloads `serve-markdown-assets-X.Y.Z.tar.gz` of the
 serve-markdown release `src/go.mod` names and unpacks it into `src/assets/markdown/`, which `serve`
 embeds; `src/assets/markdown/.version` names the release it came from. The archive must have the
 SHA-256 that `src/assets/markdown.sha256` holds for the release, its one line `vX.Y.Z SHA256`; a
@@ -182,19 +182,19 @@ only `.gitkeep`.
 ## simple-ca-trust
 
 ```sh
-./build.mjs trust              # build simple-ca-trust for the host with its own toolchain
-./build.mjs trust darwin/amd64 # build simple-ca-trust-darwin-amd64, on macOS only
-./build.mjs trust --self-contained windows/arm64
+./build.py trust              # build simple-ca-trust for the host with its own toolchain
+./build.py trust darwin/amd64 # build simple-ca-trust-darwin-amd64, on macOS only
+./build.py trust --self-contained windows/arm64
                                # build simple-ca-trust-windows-arm64.exe carrying the .NET runtime
 ```
 
 `simple-ca-trust` is the Go program of `src/cmd/simple-ca-trust/` on Linux, which `build` builds
 with the rest, and on macOS and Windows a program of the platform's own toolset, which only
-`./build.mjs trust` builds, for the host or for the platform named: the Go program for `linux/*`
+`./build.py trust` builds, for the host or for the platform named: the Go program for `linux/*`
 on any host; Swift 6.4 or later from the package in `trust/macos/` for `darwin/*` on macOS
 only; and the .NET 10 SDK from `trust/windows/` for `windows/*` on any host, published as a
 single `simple-ca-trust.exe` that runs on the .NET 10 runtime installed on the machine, or
-carries it with `--self-contained`. `build.mjs` writes the project file of the Windows version,
+carries it with `--self-contained`. `build.py` writes the project file of the Windows version,
 `trust/windows/simple-ca-trust.csproj`, which is not in the repository, for each build. A
 platform the host cannot build for is skipped with a note. [Trust stores](trust.md) has the
 commands for building it by hand.
@@ -205,26 +205,26 @@ commands for building it by hand.
 DOWNLOADS_DIR=dist
 GLOB='*.tar.gz'
 
-./build.mjs sums                           # a .sha256 file for each file of dist/
-./build.mjs sums "$DOWNLOADS_DIR"          # a .sha256 file for each file of the directory
-./build.mjs sums "$DOWNLOADS_DIR" "$GLOB"  # a .sha256 file for each file matching the glob
+./build.py sums                           # a .sha256 file for each file of dist/
+./build.py sums "$DOWNLOADS_DIR"          # a .sha256 file for each file of the directory
+./build.py sums "$DOWNLOADS_DIR" "$GLOB"  # a .sha256 file for each file matching the glob
 ```
 
-`./build.mjs sums` writes, for each file of the directory, `dist/` by default, whose name matches
+`./build.py sums` writes, for each file of the directory, `dist/` by default, whose name matches
 the glob, every file by default, the sum file that [serve --downloads](serve.md#downloads)
 checks: the name of the file with `.sha256` appended, beside it, with the line `sha256sum` writes
 for it. Subdirectories, files whose names start with `.` and `.sha256` files are skipped, and a
 sum file that already holds the line is left as it is; the sum files written are printed. The
-glob is quoted, so that the shell does not expand it, and is matched with Node's
-`path.matchesGlob`.
+glob is quoted, so that the shell does not expand it, and is a pattern of Python's `fnmatch`,
+with `*`, `?` and `[...]`.
 
 ## Debian packages
 
 ```sh
-./build.mjs deb                # build the Debian packages for the architecture of the Docker engine
+./build.py deb                # build the Debian packages for the architecture of the Docker engine
 ```
 
-`./build.mjs deb` builds two packages with `docker buildx`, for the architecture of the Docker
+`./build.py deb` builds two packages with `docker buildx`, for the architecture of the Docker
 engine, which may be a remote host of the docker context:
 
 - `simple-ca`, of `src/debian-package/`: the image of `src/debian-package/Dockerfile` compiles
@@ -253,18 +253,18 @@ export SIMPLE_CA_GPG_PASSPHRASE_FILE=$HOME/.config/simple-ca/apt-signing-key.pas
 SOURCE=dist
 DEST=apt
 
-./build.mjs apt "$SOURCE" "$DEST"
+./build.py apt "$SOURCE" "$DEST"
 ```
 
-`./build.mjs apt` builds the flat apt repository that `serve --packages` serves at `/apt/` (see
+`./build.py apt` builds the flat apt repository that `serve --packages` serves at `/apt/` (see
 [serve](serve.md#apt-repository)) from the Debian packages of the newest `CHANGELOG.md` entry in
-`SOURCE`, `dist/` by default, named as [`./build.mjs deb`](#debian-packages) names them,
+`SOURCE`, `dist/` by default, named as [`./build.py deb`](#debian-packages) names them,
 `X.Y.Z-N` or `X.Y.Z~rc-N`; packages of other versions in `SOURCE` are left out.
 
-A container of `simple-ca-builder`, built by [`./build.mjs setup`](#builder-image), builds it:
+A container of `simple-ca-builder`, built by [`./build.py setup`](#builder-image), builds it:
 `simple-ca-builder/build-repo.sh` runs `apt-ftparchive` for `Packages`, `Packages.gz` and
 `Release`, signs `Release` with gpg as `InRelease` and `Release.gpg`, and exports the public key
-as `key.asc`. `./build.mjs apt` fails while the image is missing. `--key` names the armored
+as `key.asc`. `./build.py apt` fails while the image is missing. `--key` names the armored
 secret key, as `gpg --export-secret-keys --armor` writes it, `SIMPLE_CA_GPG_KEY_FILE` by
 default, and `--passphrase-file` a file holding its passphrase, when it has one,
 `SIMPLE_CA_GPG_PASSPHRASE_FILE` by default. The variables are read from the environment, so the
@@ -298,8 +298,8 @@ gpg --batch --pinentry-mode loopback --passphrase '' \
 (umask 077 && gpg --armor --output "$SIMPLE_CA_GPG_KEY_FILE" \
   --export-secret-keys "$SIMPLE_CA_GPG_KEY_UID")
 
-./build.mjs deb
-./build.mjs apt --key "$SIMPLE_CA_GPG_KEY_FILE"
+./build.py deb
+./build.py apt --key "$SIMPLE_CA_GPG_KEY_FILE"
 ```
 
 A key with a passphrase, a random one in a file of its own, which gpg reads its first line of:
@@ -317,8 +317,8 @@ gpg --batch --pinentry-mode loopback --passphrase-file "$SIMPLE_CA_GPG_PASSPHRAS
   --passphrase-file "$SIMPLE_CA_GPG_PASSPHRASE_FILE" --armor --output "$SIMPLE_CA_GPG_KEY_FILE" \
   --export-secret-keys "$SIMPLE_CA_GPG_KEY_UID")
 
-./build.mjs deb
-./build.mjs apt --key "$SIMPLE_CA_GPG_KEY_FILE" --passphrase-file "$SIMPLE_CA_GPG_PASSPHRASE_FILE"
+./build.py deb
+./build.py apt --key "$SIMPLE_CA_GPG_KEY_FILE" --passphrase-file "$SIMPLE_CA_GPG_PASSPHRASE_FILE"
 ```
 
 The same key signs every later build, so the clients that trust its `key.asc` keep trusting the
@@ -332,13 +332,13 @@ PLATFORMS=linux/amd64,linux/arm64
 DOWNLOADS_DIR=dist
 APT_DIR=apt
 
-./build.mjs docker build --full "$DOWNLOADS_DIR" "$APT_DIR" "$PLATFORMS"
-./build.mjs docker push --registry "$REGISTRY" --full
+./build.py docker build --full "$DOWNLOADS_DIR" "$APT_DIR" "$PLATFORMS"
+./build.py docker push --registry "$REGISTRY" --full
 ```
 
-- `./build.mjs docker build` builds `simple-ca:X.Y.Z` and `simple-ca:latest` for the version of the
+- `./build.py docker build` builds `simple-ca:X.Y.Z` and `simple-ca:latest` for the version of the
   newest `CHANGELOG.md` entry into the local image store.
-- `./build.mjs docker push` pushes them to the registry of `--registry`, `SIMPLE_CA_REGISTRY` by
+- `./build.py docker push` pushes them to the registry of `--registry`, `SIMPLE_CA_REGISTRY` by
   default, without building (see [Docker](docker.md)).
 - `--registry` of `docker build` names the images below a registry.
 - `--prune` removes the local tags of the older versions of both images after the build, all
@@ -352,14 +352,14 @@ APT_DIR=apt
 ## Internal releases
 
 ```sh
-./build.mjs dist [--all] [--dpkg]
+./build.py dist [--all] [--dpkg]
                                # write the archives of an internal release for the host, or with
                                # --all for every platform, to dist/, and with --dpkg the Debian
                                # packages
 ```
 
-`./build.mjs dist` writes the archives the release workflow builds for the platform of the host
-to `dist/`, for an internal release of [release.mjs --no-tag](#releasing):
+`./build.py dist` writes the archives the release workflow builds for the platform of the host
+to `dist/`, for an internal release of [release.py --no-tag](#releasing):
 `simple-ca-X.Y.Z-<goos>-<goarch>.tar.gz` with the six programs, and
 `simple-ca-lite-X.Y.Z-<goos>-<goarch>.tar.gz` with `simple-ca-lite`, each a `.zip` on Windows,
 built as the workflow builds them and versioned `vX.Y.Z` of the newest `CHANGELOG.md` entry. It
@@ -368,10 +368,10 @@ the toolchain of its own `simple-ca-trust`: Swift on macOS and the .NET SDK on W
 programs of each archive are packed from `.build/pack-<archive>/`, removed afterwards.
 
 ```sh
-./build.mjs install            # unpack the newest archives of dist/ for the host over bin/
+./build.py install            # unpack the newest archives of dist/ for the host over bin/
 ```
 
-`./build.mjs install` unpacks, for the host, the newest `simple-ca-X.Y.Z-<goos>-<goarch>` archive
+`./build.py install` unpacks, for the host, the newest `simple-ca-X.Y.Z-<goos>-<goarch>` archive
 and the newest `simple-ca-lite` one of `dist/` into `bin/`, overwriting the files there, and fails
 when `dist/` holds no archive for the host.
 
@@ -397,8 +397,8 @@ A pushed tag `vX.Y.Z` builds the release with the workflow of `.github/workflows
 The workflow:
 
 - checks the formatting and runs `go vet`, but does not run the tests; they are run with
-  `./build.mjs test` or `./build.mjs check`;
-- builds `simple-ca-trust` with `build.mjs trust`: the Go version for `linux/amd64` and
+  `./build.py test` or `./build.py check`;
+- builds `simple-ca-trust` with `build.py trust`: the Go version for `linux/amd64` and
   `linux/arm64`, the macOS version for `darwin/amd64` and `darwin/arm64` on GitHub's Xcode 27
   image, and the Windows version for `windows/amd64` and `windows/arm64`, running on the
   installed .NET runtime;
@@ -406,7 +406,7 @@ The workflow:
   for Windows, with `simple-ca`, `request-cert`, `token-setup`, `request-token` and
   `simple-ca-wif`, and beside it the archive of `simple-ca-lite` alone,
   `simple-ca-lite-X.Y.Z-<goos>-<goarch>.tar.gz`, a `.zip` for Windows;
-- builds the Debian packages with `./build.mjs deb` for amd64 and arm64, each on a runner of its
+- builds the Debian packages with `./build.py deb` for amd64 and arm64, each on a runner of its
   architecture with a `docker-container` builder of buildx, and adds
   `simple-ca_X.Y.Z-1_<arch>.deb` and `simple-ca-lite_X.Y.Z-1_<arch>.deb` of both to the release;
 - refuses a tag that is not on `main` or is not the version of the newest `CHANGELOG.md` entry.
@@ -420,16 +420,16 @@ is the commit message of the release, its lines joined with single spaces, so it
 summary as the message; the newest entry not yet released collects the changes made since the
 last release.
 
-`./release.mjs` writes the entries:
+`./release.py` writes the entries:
 
 ```sh
 VERSION=1.4.1
 SUMMARY='fix: the export page saves the chosen date range.'
 ITEM='The date range of the export page is kept when the export starts.'
 
-./release.mjs --add-entry "$VERSION" --summary "$SUMMARY" --item "$ITEM"
-./release.mjs --modify-entry --summary "$SUMMARY" --item "$ITEM"
-./release.mjs --modify-entry --version "$VERSION" --summary "$SUMMARY" --item "$ITEM"
+./release.py --add-entry "$VERSION" --summary "$SUMMARY" --item "$ITEM"
+./release.py --modify-entry --summary "$SUMMARY" --item "$ITEM"
+./release.py --modify-entry --version "$VERSION" --summary "$SUMMARY" --item "$ITEM"
 ```
 
 `--add-entry` adds an entry above the newest one, which has to be released. `--modify-entry`
@@ -437,11 +437,11 @@ replaces the newest entry, which must not be released, so it takes the whole sum
 and `--version` gives it another version. `--item` is repeated for further changes, a value starting
 with `-` is given as `--item=VALUE`, and `-n` prints the entry instead of writing it.
 
-`./release.mjs`, run on `dev`, releases the newest entry, without pushing anything: it commits
+`./release.py`, run on `dev`, releases the newest entry, without pushing anything: it commits
 everything with the entry's summary as the message. Releases made this way stay on the machine; each
 next one needs a new entry, with a new version.
 
-`./release.mjs --push` publishes the newest entry on the git remote `origin`:
+`./release.py --push` publishes the newest entry on the git remote `origin`:
 
 1. commits everything with the entry's summary as the message, when the entry is not
    released yet;
@@ -452,15 +452,15 @@ next one needs a new entry, with a new version.
 4. pushes `dev`, `main` and the tag in one atomic push to `origin`; the tag builds and publishes
    the release there.
 
-`./release.mjs --no-tag` makes an internal release: it commits the entry as `./release.mjs`
+`./release.py --no-tag` makes an internal release: it commits the entry as `./release.py`
 does, and with `--push` it pushes `dev` alone, without a tag, so `main` stays at the last tagged
 release and nothing is built. The entry goes into the notes of the next tagged release.
 
 ```sh
-./release.mjs                  # release the newest CHANGELOG.md entry, but push nothing
-./release.mjs --push           # publish the newest CHANGELOG.md entry on origin
-./release.mjs --no-tag --push  # push it to origin as an internal release, on dev alone
-./release.mjs -n --push        # print the commands instead of running them
+./release.py                  # release the newest CHANGELOG.md entry, but push nothing
+./release.py --push           # publish the newest CHANGELOG.md entry on origin
+./release.py --no-tag --push  # push it to origin as an internal release, on dev alone
+./release.py -n --push        # print the commands instead of running them
 ```
 
 It runs on `dev` only. It refuses to commit changes for a released entry, and to publish an entry
@@ -469,7 +469,7 @@ whose tag is on `origin`; the next change needs a new entry. Only a tag is built
 
 An entry `x.y.z-rc.1`, or with another pre-release, is released as `x.y.z` is, and the workflow
 publishes it as a prerelease. An entry `x.y.z-N`, `N` from 2, is a later release of the same code
-with changes to the documentation or the packaging alone: `./release.mjs --push` fast-forwards
+with changes to the documentation or the packaging alone: `./release.py --push` fast-forwards
 `main` to `dev` and pushes both to `origin` without a tag, so nothing is built and no release is
 made, and the entry goes into the release notes of the next tagged release. The workflow also skips
 a tag `vx.y.z-N` made by hand.

@@ -5,7 +5,7 @@
 #   and simple-ca-trust, versioned with the tag, in one archive,
 #   simple-ca-X.Y.Z-<goos>-<goarch>.tar.gz, .zip for Windows, and simple-ca-lite in its own,
 #   simple-ca-lite-X.Y.Z-<goos>-<goarch>.tar.gz, .zip for Windows.
-# - deb: the Debian packages of ./build.mjs deb for amd64 and arm64, each on a runner of its
+# - deb: the Debian packages of ./build.py deb for amd64 and arm64, each on a runner of its
 #   architecture, simple-ca_X.Y.Z-1_<arch>.deb and simple-ca-lite_X.Y.Z-1_<arch>.deb.
 # - release: refuses a tag that is not semver, not on main, or not the newest CHANGELOG.md entry;
 #   creates the release with the archives and the packages, and the tag's message as notes, a
@@ -62,16 +62,16 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: src/go.mod
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-python@v7
         with:
-          node-version: lts/*
+          python-version: "3.x"
       - if: startsWith(matrix.platform, 'windows/')
         uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 10.0.x
       # Downloads the browser files of serve-markdown's page, which simple-ca embeds.
       - name: Page assets
-        run: node build.mjs assets
+        run: python3 build.py assets
       # Builds the six programs for the platform and packs them into its archive, and simple-ca-lite
       # into its own, from directories in the temporary directory of the runner.
       - name: Build
@@ -103,11 +103,11 @@ jobs:
             darwin)
               printf '/// The version simple-ca-trust prints; a release build replaces this file.\nlet version = "%s"\n' "$TAG" \
                 > "$GITHUB_WORKSPACE/trust/macos/Sources/simple-ca-trust/Version.swift"
-              node "$GITHUB_WORKSPACE/build.mjs" trust "darwin/$GOARCH"
+              python3 "$GITHUB_WORKSPACE/build.py" trust "darwin/$GOARCH"
               cp "$GITHUB_WORKSPACE/bin/simple-ca-trust-darwin-$GOARCH" "$RUNNER_TEMP/pack/simple-ca-trust"
               ;;
             windows)
-              node "$GITHUB_WORKSPACE/build.mjs" trust "windows/$GOARCH"
+              python3 "$GITHUB_WORKSPACE/build.py" trust "windows/$GOARCH"
               cp "$GITHUB_WORKSPACE/bin/simple-ca-trust-windows-$GOARCH.exe" "$RUNNER_TEMP/pack/simple-ca-trust.exe"
               ;;
           esac
@@ -145,13 +145,13 @@ jobs:
           - { arch: amd64, runner: ubuntu-latest }
           - { arch: arm64, runner: ubuntu-24.04-arm }
     steps:
-      # The whole history with its tags, so build.mjs finds the tag of the newest entry.
+      # The whole history with its tags, so build.py finds the tag of the newest entry.
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-python@v7
         with:
-          node-version: lts/*
+          python-version: "3.x"
       # A docker-container builder, which writes the package with --output type=local.
       - uses: docker/setup-buildx-action@v4
       # Builds the packages in Docker for the architecture of the runner.
@@ -160,7 +160,7 @@ jobs:
         env:
           ARCH: ${{ matrix.arch }}
         run: |
-          node build.mjs deb
+          python3 build.py deb
           package="$(cd dist && ls "simple-ca_"*"_$ARCH.deb")"
           lite_package="$(cd dist && ls "simple-ca-lite_"*"_$ARCH.deb")"
           echo "package=$package" >> "$GITHUB_OUTPUT"

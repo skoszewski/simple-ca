@@ -1,0 +1,107 @@
+"""The paths of the repository, the version of CHANGELOG.md, and the running of commands."""
+
+import os
+import pathlib
+import platform
+import re
+import shutil
+import subprocess
+import sys
+
+#: The root of the repository.
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+
+#: The Go module, the build context of the images and Debian packages.
+SRC = ROOT / "src"
+
+BIN_DIR = ROOT / "bin"
+BUILD_DIR = ROOT / ".build"
+
+#: The environment of the Go builds; the command line may set GOOS and GOARCH.
+ENV = {**os.environ, "CGO_ENABLED": "0"}
+
+#: The platform of the host, as Go names it.
+HOST = {"darwin": "darwin", "linux": "linux", "win32": "windows"}.get(sys.platform, sys.platform)
+HOST_ARCH = {"x86_64": "amd64", "AMD64": "amd64", "arm64": "arm64", "aarch64": "arm64",
+             "ARM64": "arm64"}.get(platform.machine(), platform.machine())
+
+
+def fail(message, status=1):
+    """Print the message on standard error and end the build with the exit status."""
+    print(message, file=sys.stderr)
+    sys.exit(status)
+
+
+def run(*command, env=None, capture=False, cwd=SRC):
+    """Run a command, in src/ by default, and return its stdout when captured; a failure ends the build."""
+    try:
+        result = subprocess.run(command, cwd=cwd, env=env, stdout=subprocess.PIPE if capture else None,
+                                encoding="utf-8")
+    except OSError as error:
+        fail(f"{command[0]}: {error.strerror}")
+    if result.returncode != 0:
+        status = result.returncode
+        reason = f"the exit status {status}" if status > 0 else f"the signal {-status}"
+        fail(f"build.py: {' '.join(map(str, command[:2]))} failed with {reason}", status if status > 0 else 1)
+    return result.stdout or ""
+
+
+def works(*command):
+    """Whether a command runs."""
+    try:
+        return subprocess.run(command, cwd=ROOT, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL).returncode == 0
+    except OSError:
+        return False
+
+
+def step(message):
+    """Print what the build does next, on stderr, so that stdout keeps the files it writes."""
+    print(message, file=sys.stderr, flush=True)
+
+
+def written(name):
+    """Print the name of a file the build wrote, in order with the output of the commands."""
+    print(name, flush=True)
+
+
+def tagged(version):
+    """Whether the version is tagged, as vVERSION."""
+    result = subprocess.run(["git", "tag", "--list", f"v{version}"], cwd=ROOT, capture_output=True, encoding="utf-8")
+    return result.returncode == 0 and result.stdout.strip() != ""
+
+
+def scratch_dir(name):
+    """Return an empty directory name in .build/."""
+    directory = BUILD_DIR / name
+    shutil.rmtree(directory, ignore_errors=True)
+    directory.mkdir(parents=True)
+    return directory
+
+
+def _newest_entry():
+    """The lines of the newest CHANGELOG.md entry, its version first."""
+    sections = re.split(r"^## ", (ROOT / "CHANGELOG.md").read_text(encoding="utf-8"), flags=re.M)
+    return sections[1].split("\n") if len(sections) > 1 else []
+
+
+#: The lines of the newest CHANGELOG.md entry, and its version.
+CHANGELOG_ENTRY = _newest_entry()
+CHANGELOG_VERSION = CHANGELOG_ENTRY[0].split()[0] if CHANGELOG_ENTRY else ""
+
+
+def _summary(lines):
+    """The summary of an entry, as release.py reads it: the paragraph after its heading and a blank line,
+    neither a "-" item nor holding a heading, its lines joined with single spaces; empty without one."""
+    end = next((index for index in range(2, len(lines)) if not lines[index].strip()), None)
+    paragraph = [] if end is None else lines[2:end]
+    if (not paragraph or lines[1].strip() or paragraph[0].startswith("-")
+            or any(line.startswith("#") for line in paragraph)):
+        return ""
+    return " ".join(line.strip() for line in paragraph)
+
+
+CHANGELOG_SUMMARY = _summary(CHANGELOG_ENTRY)
+
+#: The release candidate version of an untagged entry.
+CANDIDATE = f"v{CHANGELOG_VERSION}-rc" if CHANGELOG_VERSION and not tagged(CHANGELOG_VERSION) else ""

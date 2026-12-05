@@ -16,6 +16,9 @@ coverage.*
 *.coverprofile
 profile.cov
 
+# Compiled Python files
+__pycache__/
+
 # Go workspace file
 go.work
 go.work.sum

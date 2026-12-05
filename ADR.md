@@ -375,7 +375,7 @@ same form is read everywhere: the options, the pages and the configuration files
 ## The Debian package is built in Docker for the host's architecture
 
 The package is built by `dpkg-buildpackage` in the Go image, which compiles the programs, so the
-host needs Docker and Node.js only, and the package is for the architecture the Docker host runs.
+host needs Docker and Python only, and the package is for the architecture the Docker host runs.
 Its `debian/changelog` is written from the newest `CHANGELOG.md` entry, which stays the one
 history, and its units are those of `src/systemd/` with `/usr/bin` in place of `/usr/local/bin`, so
 the units are kept in one place. The units are neither enabled nor started on install, since
@@ -619,7 +619,7 @@ who published it rests on the server the client trusts.
 
 `serve --packages` serves a prepared directory as it is, so `serve` reads no `.deb` file: their
 control files are compressed with xz or zstd, which the Go standard library cannot read, and apt
-needs a `Release` signed with OpenPGP. `./build.mjs apt` builds and signs the repository in a
+needs a `Release` signed with OpenPGP. `./build.py apt` builds and signs the repository in a
 container of `simple-ca-builder`, an Ubuntu image, with `apt-ftparchive` and gpg instead. The repository is flat, one directory
 and one channel, with the sources line `deb URL/apt ./`. The packages and the signing key are
 copied into the container with `docker cp`, and the repository out of it, in place of bind mounts,

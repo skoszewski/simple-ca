@@ -31,7 +31,7 @@ go install github.com/skoszewski/simple-ca/src@latest
 
 An executable installed with `go install` has no `/help/` page of `serve`; the releases have it.
 
-`./build.mjs deb` builds a Debian package with the programs and the systemd units, installed with
+`./build.py deb` builds a Debian package with the programs and the systemd units, installed with
 `dpkg -i`, and the releases hold it for amd64 and arm64;
 [systemd](src/docs/systemd.md#debian-package) describes it.
 It also builds `simple-ca-lite`, the package of `simple-ca-lite` alone.

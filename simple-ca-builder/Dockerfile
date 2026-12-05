@@ -1,4 +1,4 @@
-# The image simple-ca-builder of ./build.mjs setup; ./build.mjs apt runs
+# The image simple-ca-builder of ./build.py setup; ./build.py apt runs
 # /usr/local/bin/build-repo.sh in it, which builds the signed flat apt repository.
 
 FROM ubuntu:26.04

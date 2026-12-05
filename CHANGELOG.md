@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.24.14
+
+update: the control scripts build.py and release.py are Python, in place of build.mjs and
+release.mjs.
+
+- ./build.py and ./release.py replace ./build.mjs and ./release.mjs; they need Python 3.9 or later,
+  and Node.js is no longer needed to build.
+- The help of build.py and its messages for a wrong command line are those of argparse, and the
+  options follow the action.
+- The glob of build.py sums is a pattern of fnmatch, with *, ? and [...].
+- The release workflow runs the build actions with Python.
+
 ## 1.24.13
 
 fix: a test of request-token is gofmt clean, so the build of the release passes.

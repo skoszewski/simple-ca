@@ -58,7 +58,7 @@ var docsMenu = []render.MenuEntry{{Path: "usage.md"}, {Path: "directory-layout.m
 		{Label: "Microsoft Entra ID", Path: "workload-identity/entra.md"}}}, {Path: "audit.md"}, {Path: "database.md"}, {Path: "examples.md"}, {Path: "trust.md"}, {Path: "systemd.md"}, {Path: "docker.md"}, {Path: "simple-ca-lite.md"}, {Path: "simple-ca-mini.md"},
 	{Path: "development.md"}}
 
-// markdownAssets holds the browser files of serve-markdown's page, which ./build.mjs assets
+// markdownAssets holds the browser files of serve-markdown's page, which ./build.py assets
 // unpacks from the serve-markdown release in go.mod; without them it holds .gitkeep alone.
 //
 //go:embed all:assets/markdown

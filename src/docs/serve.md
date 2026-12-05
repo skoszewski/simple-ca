@@ -216,14 +216,14 @@ cp "bin/$NAME" "$DOWNLOADS/"
 simple-ca serve --ca-dir /etc/simple-ca --downloads "$DOWNLOADS"
 ```
 
-In a checkout of simple-ca, `./build.mjs sums` writes the sum files of a directory, of all its
+In a checkout of simple-ca, `./build.py sums` writes the sum files of a directory, of all its
 files or of those matching a glob, see [Development](development.md#sum-files):
 
 ```sh
 DOWNLOADS=/srv/simple-ca/downloads
 GLOB='request-cert-*'
 
-./build.mjs sums "$DOWNLOADS" "$GLOB"
+./build.py sums "$DOWNLOADS" "$GLOB"
 ```
 
 A client checks a file it downloaded with its sum file:
@@ -240,14 +240,14 @@ sha256sum -c "$NAME.sha256"
 ## apt repository
 
 `/apt/` serves the files of the `--packages` directory as they are, and a listing of each of its
-subdirectories. `serve` builds no index; `./build.mjs apt` builds a signed flat repository of the
+subdirectories. `serve` builds no index; `./build.py apt` builds a signed flat repository of the
 Debian packages, see [Development](development.md#apt-repository), whose files are copied to the
 directory:
 
 ```sh
 PACKAGES=/srv/simple-ca/apt
 
-./build.mjs apt --key apt-signing-key.asc
+./build.py apt --key apt-signing-key.asc
 rsync -a --delete apt/ "pki.example.com:$PACKAGES/"
 simple-ca serve --ca-dir /etc/simple-ca --packages "$PACKAGES"
 ```
