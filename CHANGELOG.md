@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.29.1
+
+fix: the Refresh and Settings buttons of the token, certificate, audit and secret pages follow the
+signed-in user and Sign out.
+
+- The top of the pages shows the signed-in user, Sign out, Refresh and the Settings gear, in this
+  order.
+
 ## 1.29.0
 
 feature: the token, certificate, audit and secret pages have a Refresh button and settings that

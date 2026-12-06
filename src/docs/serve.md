@@ -42,8 +42,8 @@ page has a Login button where it shows who is signed in. It opens the login dial
 
 The token is kept for the browser tab, which the pages share, and Sign out forgets it.
 
-Beside the signed-in user, the token, certificate, audit and secret pages have a Refresh button and
-a Settings button. Refresh loads the CAs and the list of the page again, keeping the CA, the
+The token, certificate, audit and secret pages have a Refresh button and a Settings button after
+the signed-in user and Sign out. Refresh loads the CAs and the list of the page again, keeping the CA, the
 search, the filters and the columns chosen. Settings turns the automatic refresh on or off and
 chooses its interval: 30 seconds, 1 minute, 2, 5 or 10 minutes. It is on, every minute, until
 changed; the browser keeps the setting for all the pages, and the pages open in other tabs follow
