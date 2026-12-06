@@ -481,6 +481,20 @@ search answers each keystroke without a request, and matches the fields as the p
 such as the addresses of prefixes. The search and the filters are kept in the address of the
 page, as the CA is, so a reload or a link shows the same list.
 
+## The pages refresh by asking the API again on a timer the browser keeps
+
+The token, certificate, audit and secret pages refresh by loading the CAs and their list from the
+API again, as a sign-in does, on Refresh and on a timer in the browser; `serve` pushes nothing.
+The lists change seldom and one answer carries a whole list, so a request a minute costs little,
+and `serve` keeps no connection or state per page. Loading the CAs too shows CAs added or removed
+and their themes. The search, the filters and the columns live in the address, so a refresh keeps
+them. The setting is one for all the pages, kept in the browser as the theme is, and the
+intervals are a few fixed choices, the shortest 30 seconds, since the audit page answers with up
+to 1000 records. A refresh draws the list anew, so the timer skips while a dialog or a chooser is
+open, which keeps what is typed or chosen there; the login dialog open after a refused token stops
+it too, so a refused token is not sent again and again. A hidden tab waits, and the next timer
+starts when a refresh ends, so refreshes never overlap.
+
 ## The OIDC sign-in is a public client in the browser that gets a stored token
 
 The pages run the authorization code flow with PKCE themselves and redeem the code from the

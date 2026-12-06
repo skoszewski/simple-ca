@@ -1,7 +1,8 @@
 {{/* The parts the token, certificate, audit and secret pages share: the top of the page, titled with its
-     name, with the links to the index page and to the other pages, but not to itself, and the CA
-     chooser, and the dialogs: those of login-dialogs, the one showing the signed-in token, and the
-     one asking for a confirmation. */}}
+     name, with the links to the index page and to the other pages, but not to itself, the Refresh
+     and Settings buttons beside the signed-in user, and the CA chooser, and the dialogs: those of
+     login-dialogs, the one showing the signed-in token, the one asking for a confirmation, and the
+     settings of the automatic refresh. */}}
 
 {{define "webui-top" -}}
         <div class="flex items-start justify-between gap-4 rounded-t-2xl bg-head px-6 py-4 text-head-ink max-sm:flex-col">
@@ -29,6 +30,8 @@
             </div>
           </div>
           <div id="user-row" class="hidden items-center gap-3 text-sm">
+            <button id="refresh" type="button" title="Load the list again" class="rounded-lg border border-head-muted px-2.5 py-1 text-xs font-medium whitespace-nowrap disabled:opacity-50">Refresh</button>
+            <button id="settings-open" type="button" title="Settings" aria-label="Settings" class="rounded-lg border border-head-muted p-1"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
             <button id="user" type="button" title="Show the token" class="text-left text-head-muted underline decoration-dotted underline-offset-4 hover:text-head-ink"></button>
             <button id="sign-out" type="button" class="rounded-lg border border-head-muted px-2.5 py-1 text-xs font-medium whitespace-nowrap">Sign out</button>
           </div>
@@ -93,6 +96,27 @@
         <div class="flex justify-end gap-2">
           <button id="confirm-cancel" type="button" class="rounded-lg border border-field-line px-4 py-2 text-sm font-medium hover:bg-subtle">Cancel</button>
           <button id="confirm-action" value="confirm" class="rounded-lg bg-action px-4 py-2 text-sm font-semibold text-action-ink shadow-sm hover:bg-action-hover">Confirm</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="settings" class="m-auto w-[calc(100%-2rem)] max-w-md rounded-2xl border border-line bg-card p-0 text-ink shadow-lg backdrop:bg-black/50">
+      <form method="dialog" class="space-y-4 px-6 py-5">
+        <h2 class="text-lg font-semibold">Settings</h2>
+        <label class="flex items-center gap-1.5 text-sm"><input id="refresh-auto" type="checkbox" checked> Refresh automatically</label>
+        <label class="block space-y-1 text-sm">
+          <span class="block font-medium">Every</span>
+          <select id="refresh-seconds" class="w-full rounded-lg border border-field-line bg-field px-3 py-2 text-sm">
+            <option value="30">30 seconds</option>
+            <option value="60" selected>1 minute</option>
+            <option value="120">2 minutes</option>
+            <option value="300">5 minutes</option>
+            <option value="600">10 minutes</option>
+          </select>
+        </label>
+        <div class="flex justify-end gap-2">
+          <button id="settings-cancel" type="button" class="rounded-lg border border-field-line px-4 py-2 text-sm font-medium hover:bg-subtle">Cancel</button>
+          <button value="save" class="rounded-lg bg-action px-4 py-2 text-sm font-semibold text-action-ink shadow-sm hover:bg-action-hover">Save</button>
         </div>
       </form>
     </dialog>

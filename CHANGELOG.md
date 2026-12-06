@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.29.0
+
+feature: the token, certificate, audit and secret pages have a Refresh button and settings that
+refresh them automatically, every minute by default.
+
+- Refresh, beside the signed-in user, loads the CAs and the list of the page again, keeping the CA,
+  the search, the filters and the columns.
+- Settings turns the automatic refresh on or off and chooses its interval, 30 seconds, 1, 2, 5 or 10
+  minutes; it is on, every minute, until changed, and the browser keeps it for all the pages and
+  tabs.
+- The automatic refresh waits while a dialog or a chooser is open, while the login dialog asks for a
+  token, and while the tab is hidden.
+
 ## 1.28.3
 
 fix: the releases have no darwin-amd64 archives, and build.py builds macOS for darwin/arm64 only.

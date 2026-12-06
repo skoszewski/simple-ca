@@ -107,6 +107,10 @@ func TestServe(t *testing.T) {
 	if strings.Contains(string(page), "https://") {
 		t.Fatalf("the index page loads a resource from another site:\n%s", page)
 	}
+	// The index page is drawn by the server; a reload refreshes it.
+	if strings.Contains(string(page), `id="refresh"`) || strings.Contains(string(page), `id="settings"`) {
+		t.Fatalf("the index page has Refresh or its settings:\n%s", page)
+	}
 	if !strings.Contains(string(page), `<tr id="issuing-ca" `) {
 		t.Fatalf("the index page has no row with the ID issuing-ca:\n%s", page)
 	}

@@ -42,6 +42,15 @@ page has a Login button where it shows who is signed in. It opens the login dial
 
 The token is kept for the browser tab, which the pages share, and Sign out forgets it.
 
+Beside the signed-in user, the token, certificate, audit and secret pages have a Refresh button and
+a Settings button. Refresh loads the CAs and the list of the page again, keeping the CA, the
+search, the filters and the columns chosen. Settings turns the automatic refresh on or off and
+chooses its interval: 30 seconds, 1 minute, 2, 5 or 10 minutes. It is on, every minute, until
+changed; the browser keeps the setting for all the pages, and the pages open in other tabs follow
+it. The automatic refresh waits while a dialog or a chooser is open, while the login dialog asks
+for a token, and while the tab is hidden; a tab shown again refreshes once the interval since the
+last refresh is over. The index page is drawn by `serve`, and a reload of the page refreshes it.
+
 With `--downloads DIR`, it lists the files of `DIR` for the clients at `/downloads/`, see
 [Downloads](#downloads), and with `--packages DIR` it serves the apt repository in `DIR` at
 `/apt/`, see [apt repository](#apt-repository). Both are public, like the files of the CAs.

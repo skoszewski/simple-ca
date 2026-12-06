@@ -88,6 +88,9 @@ func TestSecretWebUI(t *testing.T) {
 	if !strings.Contains(string(page), `<script src="/assets/webui/secrets.js">`) {
 		t.Error("the page does not load secrets.js")
 	}
+	if !strings.Contains(string(page), `<button id="refresh"`) || !strings.Contains(string(page), `<dialog id="settings"`) {
+		t.Error("the page lacks Refresh or its settings")
+	}
 	if status, _ := call("", "GET", "/api/cas", nil); status != http.StatusUnauthorized {
 		t.Errorf("GET /api/cas without a token: %d, want 401", status)
 	}

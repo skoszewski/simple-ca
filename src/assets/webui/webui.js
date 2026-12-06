@@ -1,7 +1,7 @@
 // The parts the token, certificate, audit and secret pages share, after picker.js, oidc.js and login.js. The
 // page draws one CA from the API, sending the token, which the tab keeps, as its bearer token; the
 // CA on the page is in the address as ?ca=. The script of the page, loaded after this one, defines
-// showCA, which draws the CA.
+// showCA, which draws the CA. Refresh, and the automatic refresh of the settings, load it again.
 const params = new URLSearchParams(location.search);
 const base = location.pathname.replace(/\/$/, "");
 const pageScope = base.endsWith("/certificates") ? "certs" : base.endsWith("/audit") ? "audit"
@@ -64,6 +64,7 @@ signedIn = (setup) => {
 
 $("sign-out").addEventListener("click", () => {
   sessionStorage.removeItem(tokenName);
+  clearTimeout(refreshTimer);
   $("user-row").classList.replace("flex", "hidden");
   askToken("");
 });
@@ -99,12 +100,106 @@ function confirmed(question, action, ...extra) {
 // Cancel closes the question without its action.
 $("confirm-cancel").addEventListener("click", () => $("confirm").close("cancel"));
 
-// load reads the CAs and shows the one in the address, or the first CA the token opens.
+// The automatic refresh: whether it is on and its interval in seconds, kept by the browser for all
+// the pages, the countdown to the next refresh, the refresh running, and the time of the last one.
+const refreshKey = "simple-ca-refresh";
+const refreshChoices = [30, 60, 120, 300, 600];
+let refreshTimer = 0;
+let refreshing = null;
+let refreshed = 0;
+
+// refreshSettings returns the settings of the automatic refresh; missing or unknown ones are on,
+// every minute.
+function refreshSettings() {
+  try {
+    const { auto, seconds } = JSON.parse(localStorage.getItem(refreshKey));
+    if (typeof auto === "boolean" && refreshChoices.includes(seconds)) {
+      return { auto, seconds };
+    }
+  } catch {
+    // The defaults below.
+  }
+  return { auto: true, seconds: 60 };
+}
+
+// schedule starts the countdown to the next automatic refresh while it is on, the page is shown and
+// signed in: the rest of the interval since the last refresh, or a whole interval with full.
+function schedule(full = false) {
+  clearTimeout(refreshTimer);
+  const { auto, seconds } = refreshSettings();
+  if (auto && !document.hidden && info) {
+    refreshTimer = setTimeout(tick, Math.max(full ? seconds * 1000 : refreshed + seconds * 1000 - Date.now(), 0));
+  }
+}
+
+// tick refreshes, unless a dialog or a chooser is open, whose input a refresh would lose, or the
+// login dialog asks for a token; then it waits another interval.
+function tick() {
+  if (document.querySelector("dialog[open], details[data-picker][open]")) {
+    schedule(true);
+    return;
+  }
+  refresh();
+}
+
+// refresh loads the CAs and the list again, one refresh at a time, keeping the focus and the caret
+// of the search field.
+function refresh() {
+  if (!refreshing) {
+    const field = document.activeElement;
+    const caret = field?.type === "search" && field.closest("#ca-section") ? field.selectionStart : null;
+    $("refresh").disabled = true;
+    refreshing = load().finally(() => {
+      refreshing = null;
+      $("refresh").disabled = false;
+      const search = $("ca-section").querySelector('input[type="search"]');
+      if (caret !== null && search) {
+        search.focus();
+        search.setSelectionRange(caret, caret);
+      }
+    });
+  }
+  return refreshing;
+}
+
+$("refresh").addEventListener("click", refresh);
+// Settings shows the settings of the automatic refresh; Save keeps them for all the pages, and the
+// pages open in other tabs follow.
+$("settings-open").addEventListener("click", () => {
+  const { auto, seconds } = refreshSettings();
+  $("refresh-auto").checked = auto;
+  $("refresh-seconds").value = String(seconds);
+  $("refresh-seconds").disabled = !auto;
+  $("settings").returnValue = "";
+  $("settings").showModal();
+});
+$("refresh-auto").addEventListener("change", () => {
+  $("refresh-seconds").disabled = !$("refresh-auto").checked;
+});
+$("settings-cancel").addEventListener("click", () => $("settings").close("cancel"));
+$("settings").addEventListener("close", () => {
+  if ($("settings").returnValue === "save") {
+    localStorage.setItem(refreshKey, JSON.stringify({ auto: $("refresh-auto").checked,
+      seconds: Number($("refresh-seconds").value) }));
+    schedule();
+  }
+});
+window.addEventListener("storage", (event) => {
+  if (event.key === refreshKey) {
+    schedule();
+  }
+});
+// A hidden page waits; shown again, it refreshes once the interval since the last refresh is over.
+document.addEventListener("visibilitychange", () => schedule());
+
+// load reads the CAs and shows the one in the address, or the first CA the token opens, and starts
+// the countdown to the next automatic refresh; after a failure it waits a whole interval.
 async function load() {
   try {
     info = await api("GET", "/api/cas");
   } catch (error) {
     failed(error);
+    schedule(true);
     return;
   }
   $("title").textContent = info.title + ", managed by simple-ca";
@@ -118,6 +213,8 @@ async function load() {
     $("chooser-row").classList.replace("hidden", "flex");
   }
   await showCA();
+  refreshed = Date.now();
+  schedule();
 }
 
 // choose shows the CA id.

@@ -526,7 +526,8 @@ Environment=SIMPLE_CA_PRIVATE_GROUP_WRITE=1
 
 With `--webui`, `serve` serves a web page at `/certificates/` for managing the certificates of the
 root CA and all its issuing CAs; the index page links to it. It runs the commands above on a
-page, and offers no file to download. The page shows one CA at a time, chosen in the CA selector,
+page, and offers no file to download. Refresh loads its list again, and its settings refresh it
+automatically, see [serve](serve.md). The page shows one CA at a time, chosen in the CA selector,
 starting with the root CA:
 
 - its certificates, with their status, subject, expiry and revocation, and its current CRL, with

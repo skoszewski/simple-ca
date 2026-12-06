@@ -80,6 +80,13 @@ func TestTokenWebUI(t *testing.T) {
 		}
 		resp.Body.Close()
 	}
+	// The page has Refresh and the settings of the automatic refresh.
+	for _, s := range []string{`<button id="refresh"`, `<button id="settings-open"`, `<dialog id="settings"`,
+		`<input id="refresh-auto" type="checkbox" checked>`, `<select id="refresh-seconds"`, `<option value="60" selected>`} {
+		if !strings.Contains(string(page), s) {
+			t.Errorf("the page lacks %q", s)
+		}
+	}
 	for _, path := range []string{"/assets/webui/", "/assets/webui/missing.js"} {
 		if resp, err := http.Get(server.URL + path); err != nil || resp.StatusCode != http.StatusNotFound {
 			t.Errorf("GET %s: %v, %v, want 404", path, resp, err)

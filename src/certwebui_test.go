@@ -67,7 +67,7 @@ func TestCertWebUI(t *testing.T) {
 		return resp.StatusCode, answer
 	}
 
-	// The page loads the shared script and its own.
+	// The page loads the shared script and its own, and has Refresh and its settings.
 	resp, err := http.Get(server.URL + prefix + "/")
 	if err != nil || resp.StatusCode != http.StatusOK {
 		t.Fatalf("GET /: %v, %v, want the page", resp, err)
@@ -77,6 +77,11 @@ func TestCertWebUI(t *testing.T) {
 	for _, script := range []string{"/assets/webui/webui.js", "/assets/webui/certs.js"} {
 		if !strings.Contains(string(page), `<script src="`+script+`">`) {
 			t.Errorf("the page does not load %s", script)
+		}
+	}
+	for _, s := range []string{`<button id="refresh"`, `<button id="settings-open"`, `<dialog id="settings"`} {
+		if !strings.Contains(string(page), s) {
+			t.Errorf("the page lacks %q", s)
 		}
 	}
 

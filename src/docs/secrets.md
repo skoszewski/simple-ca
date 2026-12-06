@@ -54,7 +54,8 @@ secret, and its code stops working at once.
 With `--webui`, `serve` serves a web page at `/secrets/` for the secrets of the root CA and all its
 issuing CAs; the index page links to it as "Secrets" once a valid token is signed in. It asks for
 a token with the scope `secrets`, and signs in as the [token page](signing-api.md#token-page)
-does. It shows one CA at a time, chosen in the CA selector, and on it you can:
+does. Refresh loads its list again, and its settings refresh it automatically, see
+[serve](serve.md). It shows one CA at a time, chosen in the CA selector, and on it you can:
 
 - list the secrets whose codes are not used, with their name, creation, the expiry of the code,
   the clients it is used from, and the token that created them, and find them with the search;

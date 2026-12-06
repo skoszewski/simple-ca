@@ -147,7 +147,8 @@ simple-ca audit list --ca-dir /etc/simple-ca --ca /
 With `--webui`, `serve` serves the audit page at `/audit/`, which a token with the scope `audit`
 opens; the index page and the token and certificate pages link to it. The page shows the audit
 log of the server, the root CA and all its issuing CAs together: the newest 1000 records, with the
-time, the event, the CA, the actor, the way and the client. The Columns picker also offers a
+time, the event, the CA, the actor, the way and the client. Refresh loads the records again, and
+its settings refresh them automatically, see [serve](serve.md). The Columns picker also offers a
 column for each other key of the records shown, headed by the words of the key, such as Setup Code
 for `setup_code`, and hides and shows any column; the columns shown are kept in the address as
 `?columns=`, their keys separated by commas, while they differ from the six of the start, so a

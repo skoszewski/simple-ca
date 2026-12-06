@@ -219,7 +219,8 @@ described under [Locks and CRL files](directory-layout.md#locks-and-crl-files).
 ## Token page
 
 With `--webui`, `serve` serves a web page at `/tokens/` for managing the tokens of the root CA
-and all its issuing CAs; the index page links to it once a valid token is signed in.
+and all its issuing CAs; the index page links to it once a valid token is signed in. Refresh
+loads its list again, and its settings refresh it automatically, see [serve](serve.md).
 
 The page asks for a token with the scope `tokens`, or a
 [setup code](#one-time-setup-codes) of one, and keeps the token for the browser tab. A setup
