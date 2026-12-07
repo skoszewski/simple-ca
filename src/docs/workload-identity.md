@@ -21,7 +21,10 @@ Such a JWT has a token type, and is not a token of simple-ca: it is not stored i
 ## The JWT
 
 The JWT is signed with the CA key, RS256 for an RSA key and ES256 for an EC key, as
-`ca create --key-type` made it; the guide of each cloud names the algorithms it accepts. The
+`ca create --key-type` made it; the guide of each cloud names the algorithms it accepts. A CA with
+an ML-DSA key issues no JWTs of token types, since Google STS verifies RS256 and ES256 alone, and
+Entra ID RS256: `token create --federate-type`, `token issue`, `/api/federation-token` and
+`simple-ca-wif google setup` refuse it. The
 header names the CA key by its `kid`, the JWK thumbprint of RFC 7638 (SHA-256), as the header of
 every token of simple-ca does. The claims are:
 
@@ -149,7 +152,8 @@ of the CA, so the issuer is reachable as one when `serve` answers at its URL:
 | `/jwks.json` | the JSON Web Key Set of the CA |
 | `/NAME/.well-known/openid-configuration`, `/NAME/jwks.json` | the same of the issuing CA `NAME` |
 
-Both are `404 Not Found` without an issuer. `token jwks` prints the same key set:
+Both are `404 Not Found` without an issuer, and for a CA with an ML-DSA key. `token jwks` prints
+the same key set, and refuses a CA with an ML-DSA key:
 
 ```sh
 CA_DIR=/etc/simple-ca/servers
@@ -158,7 +162,7 @@ simple-ca token jwks --ca-dir "$CA_DIR" > jwks.json
 ```
 
 The key set holds the public key of the CA with `kty`, `use`, `alg` and `kid`, and `n` and `e`
-for an RSA key or `crv` (`P-256`), `x` and `y` for an EC key, without the `x5c` and `x5t` that
+for an RSA key, and `crv` (`P-256`), `x` and `y` for an EC key, without the `x5c` and `x5t` that
 Google refuses.
 
 ### Static files

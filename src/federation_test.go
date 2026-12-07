@@ -1,7 +1,12 @@
 package main
 
 import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
 	"encoding/json"
+	"encoding/pem"
 	"fmt"
 	"io"
 	"log"
@@ -14,6 +19,7 @@ import (
 	"time"
 
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca"
+	"github.com/skoszewski/simple-ca/src/pkg/simpleca/cert"
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca/jose"
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca/tokens"
 )
@@ -181,6 +187,69 @@ func TestTokenIssuerRoutes(t *testing.T) {
 	}
 	if status, _ := tokDo(t, "GET", tokServer(t, broken).URL+"/jwks.json", "", "", ""); status != http.StatusInternalServerError {
 		t.Errorf("GET /jwks.json with a malformed %s: %d, want 500", simpleca.ConfigFile, status)
+	}
+}
+
+func TestMLDSATokens(t *testing.T) {
+	root := tokFederationCA(t)
+	if err := cert.MakeCA(root, "PQ CA", 0, "pq", "", "mldsa65"); err != nil {
+		t.Fatal(err)
+	}
+	pq := filepath.Join(root, "pq")
+	srv := tokServer(t, root)
+
+	// The tokens of an ML-DSA CA are ML-DSA-65 JWTs, which open the signing API.
+	token := tokCreate(t, "--ca-dir", pq, "--domain", "example.com", "deploy")
+	header, _, _, _, err := jose.SplitJWT(token)
+	if err != nil || !strings.Contains(string(header), `"alg":"ML-DSA-65"`) {
+		t.Fatalf("header of the token of an ML-DSA CA: %s %v, want ML-DSA-65", header, err)
+	}
+	csrKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	der, err := x509.CreateCertificateRequest(rand.Reader, &x509.CertificateRequest{DNSNames: []string{"web.example.com"}}, csrKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := json.Marshal(map[string]any{"csr": string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE REQUEST", Bytes: der})),
+		"type": "server", "name": "web", "days": 30})
+	if status, answer := tokDo(t, "POST", srv.URL+"/pq/api/sign", token, "application/json", string(body)); status != http.StatusOK {
+		t.Errorf("POST /pq/api/sign with the ML-DSA-65 token: %d %s", status, answer)
+	}
+
+	// The discovery document and the JWKS of an ML-DSA CA are not found, so --local has no key.
+	for _, p := range []string{"/pq/.well-known/openid-configuration", "/pq/jwks.json"} {
+		if status, body := tokDo(t, "GET", srv.URL+p, "", "", ""); status != http.StatusNotFound {
+			t.Errorf("GET %s: %d %s, want 404", p, status, body)
+		}
+	}
+	path := filepath.Join(t.TempDir(), "deploy.token")
+	if err := os.WriteFile(path, []byte(token+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tokCapture(t, "token", "describe", "--ca-url", srv.URL+"/pq", "--local", path); err == nil ||
+		!strings.Contains(err.Error(), "and an RSA or EC key") {
+		t.Errorf("token describe --local of an ML-DSA CA: %v, want the JWKS not found", err)
+	}
+	if out, err := tokCapture(t, "token", "describe", "--ca-dir", pq, path); err != nil || !strings.Contains(out, "valid") {
+		t.Errorf("token describe --ca-dir of an ML-DSA CA: %v\n%s, want the token valid", err, out)
+	}
+	if out, err := tokCapture(t, "token", "jwks", "--ca-dir", pq); err == nil || !strings.Contains(err.Error(), "issues no JWTs of token types") {
+		t.Errorf("token jwks of an ML-DSA CA: %v\n%s, want it refused", err, out)
+	}
+
+	// JWTs of token types are refused, since their relying parties verify RS256 and ES256 alone.
+	for _, args := range [][]string{
+		{"token", "create", "--ca-dir", pq, "--scope", "federate", "--federate-type", "azure", "build-01"},
+		{"token", "issue", "--ca-dir", pq, "--token-type", "azure", "build-01"},
+	} {
+		if _, err := tokCapture(t, args...); err == nil || !strings.Contains(err.Error(), "issues no JWTs of token types") {
+			t.Errorf("%q: %v, want the federation refused", args, err)
+		}
+	}
+	if db, err := tokens.LoadTokens(pq); err != nil || db.Tokens["build-01"] != nil {
+		t.Errorf("the refused token is stored: %v", err)
 	}
 }
 

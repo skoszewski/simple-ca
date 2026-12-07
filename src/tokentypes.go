@@ -38,7 +38,7 @@ import (
 
 // serveTokenIssuer answers, for the CA caID of rootDir, GET .well-known/openid-configuration with
 // the OpenID Connect discovery document of its JWTs, and GET jwks.json with their keys; a CA
-// without an issuer is not found.
+// without an issuer, or whose key signs no JWTs of token types, is not found.
 func serveTokenIssuer(w http.ResponseWriter, r *http.Request, rootDir, caID string, discovery bool) {
 	dir := filepath.Join(rootDir, caID)
 	if caID != "" && (!simpleca.IssuingCAExists(rootDir, caID) || simpleca.CheckOperable(dir) != nil) {
@@ -56,16 +56,20 @@ func serveTokenIssuer(w http.ResponseWriter, r *http.Request, rootDir, caID stri
 		http.NotFound(w, r)
 		return
 	}
+	var cert *x509.Certificate
+	if cert, err = simpleca.LoadCert(filepath.Join(dir, "ca_cert.pem")); err == nil && tokens.CheckFederationKey(cert.PublicKey) != nil {
+		http.NotFound(w, r)
+		return
+	}
 	var b []byte
-	if discovery {
-		var cert *x509.Certificate
-		if cert, err = simpleca.LoadCert(filepath.Join(dir, "ca_cert.pem")); err == nil {
+	if err == nil {
+		if discovery {
 			b, err = json.MarshalIndent(map[string]any{"issuer": issuer, "jwks_uri": issuer + "/jwks.json",
 				"id_token_signing_alg_values_supported": []string{jose.JWTAlg(cert.PublicKey)},
 				"response_types_supported":              []string{"id_token"}, "subject_types_supported": []string{"public"}}, "", "  ")
+		} else {
+			b, err = tokens.CAJWKS(dir)
 		}
-	} else {
-		b, err = tokens.CAJWKS(dir)
 	}
 	if err != nil {
 		slog.Error("serve.error", "path", r.URL.Path, "error", err.Error())

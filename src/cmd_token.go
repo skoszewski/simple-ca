@@ -414,7 +414,8 @@ func runTokenDescribe(args []string) error {
 			}
 			if err := client.Get(jwksURL, &set); err != nil {
 				if e, ok := errors.AsType[*client.StatusError](err); ok && e.Code == http.StatusNotFound {
-					return fmt.Errorf("%q is not found: serve publishes the JWKS of a CA with federation.issuer of simple-ca.json", jwksURL)
+					return fmt.Errorf("%q is not found: serve publishes the JWKS of a CA with federation.issuer of simple-ca.json "+
+						"and an RSA or EC key", jwksURL)
 				}
 				return err
 			}

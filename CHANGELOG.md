@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.31.0
+
+feature: a CA with an ML-DSA-65 key signs its api tokens with ML-DSA-65, and refuses JWTs of token
+types.
+
+- The tokens of an ML-DSA CA are ML-DSA-65 JWTs of RFC 9964, whose kid is the thumbprint of its key
+  as an AKP JSON Web Key; the signing API, the pages and `token describe --ca-dir` verify them.
+- `token create --federate-type`, `token issue`, `/api/federation-token`, `token jwks` and
+  `simple-ca-wif google setup` refuse a CA with an ML-DSA key, since Google STS verifies RS256 and
+  ES256 alone, and Entra ID RS256; `serve` answers its discovery document and JWKS with 404 Not
+  Found, so `token describe --local` cannot check its tokens.
+- The ACME server answers a request signed with an algorithm other than RS256, ES256, ES384, ES512
+  or EdDSA with `badSignatureAlgorithm`.
+
 ## 1.30.0
 
 feature: a CA and a certificate can have a post-quantum ML-DSA-65 key, with --key-type mldsa65.

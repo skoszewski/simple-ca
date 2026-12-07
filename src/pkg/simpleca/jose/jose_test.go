@@ -26,6 +26,7 @@ import (
 	"crypto"
 	"crypto/ecdsa"
 	"crypto/elliptic"
+	"crypto/mldsa"
 	"crypto/rand"
 	"crypto/rsa"
 	"encoding/base64"
@@ -35,7 +36,8 @@ import (
 	"testing"
 )
 
-// testKeys returns an RSA and an ECDSA P-256 key, by the JWS algorithm of their JWTs.
+// testKeys returns an RSA, an ECDSA P-256 and an ML-DSA-65 key, by the JWS algorithm of their
+// JWTs.
 func testKeys(t *testing.T) map[string]crypto.Signer {
 	t.Helper()
 	rsaKey, err := rsa.GenerateKey(rand.Reader, 2048)
@@ -46,7 +48,24 @@ func testKeys(t *testing.T) map[string]crypto.Signer {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return map[string]crypto.Signer{"RS256": rsaKey, "ES256": ecKey}
+	mldsaKey, err := mldsa.GenerateKey(mldsa.MLDSA65())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return map[string]crypto.Signer{"RS256": rsaKey, "ES256": ecKey, "ML-DSA-65": mldsaKey}
+}
+
+func TestPublicJWKOfRFC9964(t *testing.T) {
+	key, err := mldsa.NewPrivateKey(mldsa.MLDSA44(), make([]byte, mldsa.PrivateKeySize))
+	if err != nil {
+		t.Fatal(err)
+	}
+	jwk := PublicJWK(key.Public())
+	if jwk.Kty != "AKP" || jwk.Alg != "ML-DSA-44" || !strings.HasPrefix(jwk.Pub, "unH59k4RuutY-pxvu24U5h8YZD2rSVtHU5qRZsoBmBMc") ||
+		jwk.Kid != "T4xl70S7MT6Zeq6r9V9fPJGVn76wfnXJ21-gyo0Gu6o" {
+		t.Errorf("JWK of the ML-DSA-44 key of the seed of zeros: %s %s %.44s %s, want that of RFC 9964 A.1",
+			jwk.Kty, jwk.Alg, jwk.Pub, jwk.Kid)
+	}
 }
 
 func TestPublicJWKRoundTrip(t *testing.T) {
@@ -78,6 +97,8 @@ func TestParseJWKRefused(t *testing.T) {
 		"an unknown curve":     `{"kty": "EC", "crv": "P-192", "x": "AA", "y": "AA"}`,
 		"short EC coordinates": `{"kty": "EC", "crv": "P-256", "x": "AA", "y": "AA"}`,
 		"an RSA key without n": `{"kty": "RSA", "e": "AQAB"}`,
+		"an unknown AKP alg":   `{"kty": "AKP", "alg": "SLH-DSA-SHA2-128s", "pub": "AA"}`,
+		"a short ML-DSA key":   `{"kty": "AKP", "alg": "ML-DSA-65", "pub": "AA"}`,
 		"not JSON":             `kty`,
 	} {
 		if _, _, err := ParseJWK(json.RawMessage(raw)); err == nil {
@@ -129,6 +150,12 @@ func TestSignJWTVerifyJWS(t *testing.T) {
 	}
 	if err := VerifyJWS("ES256", keys["RS256"].Public(), []byte("x"), make([]byte, 64)); err == nil {
 		t.Error("VerifyJWS ES256 with an RSA key succeeded, want an error")
+	}
+	if err := VerifyJWS("ML-DSA-44", keys["ML-DSA-65"].Public(), []byte("x"), []byte("y")); err == nil {
+		t.Error("VerifyJWS ML-DSA-44 with an ML-DSA-65 key succeeded, want an error")
+	}
+	if err := VerifyJWS("ML-DSA-65", keys["ES256"].Public(), []byte("x"), []byte("y")); err == nil {
+		t.Error("VerifyJWS ML-DSA-65 with an EC key succeeded, want an error")
 	}
 	for _, alg := range []string{"HS256", "none", ""} {
 		if err := VerifyJWS(alg, keys["RS256"].Public(), []byte("x"), []byte("y")); !errors.Is(err, ErrUnsupportedAlg) {

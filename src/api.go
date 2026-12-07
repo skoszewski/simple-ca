@@ -672,12 +672,12 @@ func verifyJWT(caCert *x509.Certificate, token string) (*tokens.JWTClaims, error
 	if err != nil {
 		return nil, invalid
 	}
-	// The algorithm is that of the CA key, RS256 or ES256 when the CA is not known.
+	// The algorithm is that of the CA key, RS256, ES256 or ML-DSA-65 when the CA is not known.
 	var h struct{ Alg string }
 	switch {
 	case json.Unmarshal(header, &h) != nil:
 		return nil, invalid
-	case caCert == nil && h.Alg != "RS256" && h.Alg != "ES256":
+	case caCert == nil && h.Alg != "RS256" && h.Alg != "ES256" && h.Alg != "ML-DSA-65":
 		return nil, invalid
 	case caCert != nil && (h.Alg != jose.JWTAlg(caCert.PublicKey) ||
 		jose.VerifyJWS(h.Alg, caCert.PublicKey, signed, sig) != nil):

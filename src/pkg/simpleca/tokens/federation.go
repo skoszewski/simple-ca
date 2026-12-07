@@ -234,9 +234,23 @@ func (f TokenFederate) Resolve(cfg *simpleca.Config, caID, name string) (*Federa
 		Valid: def.Valid, MaxValid: def.MaxValid}, nil
 }
 
+// CheckFederationKey returns an error unless the CA key pub signs JWTs of an algorithm the
+// relying parties of token types verify, RS256 or ES256.
+func CheckFederationKey(pub crypto.PublicKey) error {
+	if alg := jose.JWTAlg(pub); alg != "RS256" && alg != "ES256" {
+		return fmt.Errorf("a CA with an %s key issues no JWTs of token types: Google STS verifies RS256 and ES256 "+
+			"alone, and Entra ID RS256", alg)
+	}
+	return nil
+}
+
 // IssueJWT returns a JWT of fed signed with caKey, valid for valid, the validity of its type for
 // zero, and never after notAfter unless it is zero, with its JWT ID and expiry; it is not stored.
+// A CA key CheckFederationKey refuses is an error.
 func IssueJWT(caKey crypto.Signer, fed *Federation, valid time.Duration, notAfter time.Time) (string, string, time.Time, error) {
+	if err := CheckFederationKey(caKey.Public()); err != nil {
+		return "", "", time.Time{}, err
+	}
 	if valid == 0 {
 		valid = fed.Valid
 	}
@@ -284,10 +298,14 @@ func FederateAudit(f *TokenFederate) []any {
 	return []any{"federate", f.Type, "audience", f.Audience}
 }
 
-// CAJWKS returns the JSON Web Key Set of the CA in caDir, the public key of its certificate.
+// CAJWKS returns the JSON Web Key Set of the CA in caDir, the public key of its certificate, and
+// refuses a CA whose key signs no JWTs of token types.
 func CAJWKS(caDir string) ([]byte, error) {
 	cert, err := simpleca.LoadCert(filepath.Join(caDir, "ca_cert.pem"))
 	if err != nil {
+		return nil, err
+	}
+	if err := CheckFederationKey(cert.PublicKey); err != nil {
 		return nil, err
 	}
 	return json.MarshalIndent(map[string][]jose.JWK{"keys": {jose.PublicJWK(cert.PublicKey)}}, "", "  ")

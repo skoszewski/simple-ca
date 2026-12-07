@@ -10,7 +10,8 @@ request a certificate at `/help/`.
 
 `token create` creates the token `NAME` for the CA in the CA directory (root or issuing CA),
 records it in that directory's `tokens-db.json` and prints it. The token is a JWT signed with the
-CA key, RS256 for an RSA key and ES256 for an EC key (`ca create --key-type`), its header naming
+CA key, RS256 for an RSA key, ES256 for an EC key and ML-DSA-65 (RFC 9964) for an ML-DSA key
+(`ca create --key-type`), its header naming
 the key by its `kid`, and is valid only for that CA. It is shown
 only once, so copy it then.
 
@@ -127,7 +128,8 @@ signed it is named; the rest needs `--ca-dir` of that CA. With `--ca-url URL` in
 at `URL` describes the token at [`/api/token-describe`](#describe-a-token), with its entry, and
 names the CA of the server that signed it. With `--local` as well, the token is not sent: the
 signature is checked against the keys of `URL/jwks.json`, or `URL/NAME/jwks.json` for the issuing
-CA `NAME`, which `serve` publishes for a CA with `federation.issuer` of `simple-ca.json`, and the
+CA `NAME`, which `serve` publishes for a CA with `federation.issuer` of `simple-ca.json` and an
+RSA or EC key, and the
 token is described from its JWT alone, as with `--ca-bundle`. `--ca-bundle` and `--ca-url` go
 with `FILE` and `--stdin` alone.
 

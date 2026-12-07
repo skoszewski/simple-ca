@@ -298,6 +298,13 @@ func runGoogleSetup(args []string) error {
 	if err != nil {
 		return err
 	}
+	caCert, err := simpleca.LoadCert(filepath.Join(dir, "ca_cert.pem"))
+	if err != nil {
+		return err
+	}
+	if err := tokens.CheckFederationKey(caCert.PublicKey); err != nil {
+		return err
+	}
 	cfg, err := simpleca.LoadRootConfig(dir)
 	if err != nil {
 		return err

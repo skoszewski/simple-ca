@@ -48,6 +48,7 @@ import (
 
 	"github.com/skoszewski/simple-ca/src/pkg/client"
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca"
+	"github.com/skoszewski/simple-ca/src/pkg/simpleca/cert"
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca/tokens"
 )
 
@@ -408,6 +409,20 @@ func TestSetupReplacesIssuer(t *testing.T) {
 		fmt.Sprintf(`issuer "https://pki.example.com/gcp-wif" in %q: updated`, filepath.Join(root, simpleca.ConfigFile)))
 	if got := g.resources[testProvider]["oidc"].(map[string]any)["issuerUri"]; got != "https://pki.example.com/gcp-wif" {
 		t.Errorf("issuerUri %v", got)
+	}
+}
+
+func TestSetupRefusesMLDSA(t *testing.T) {
+	root := t.TempDir()
+	if err := cert.MakeCA(root, "PQ CA", 3650, "", "", "mldsa65"); err != nil {
+		t.Fatal(err)
+	}
+	g := newFakeGoogle(t)
+	seeded := len(g.resources)
+	err := runGoogleSetup([]string{"--ca-dir", root, "--project", "lab-project", "--pool", "lab-pool",
+		"--issuer", "https://pki.example.com"})
+	if err == nil || !strings.Contains(err.Error(), "issues no JWTs of token types") || len(g.resources) != seeded {
+		t.Errorf("setup with an ML-DSA CA: %v, %d resources, want a refusal before any call", err, len(g.resources))
 	}
 }
 

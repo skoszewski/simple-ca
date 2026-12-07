@@ -568,7 +568,8 @@ func AddToken(caDir, name string, fed *TokenFederate, valid time.Duration, scope
 }
 
 // PrepareToken validates and returns the token name of the CA in caDir, with the JWT of a token
-// type fed of the scope federate, unsaved, and the CA key.
+// type fed of the scope federate, unsaved, and the CA key; fed needs a CA key CheckFederationKey
+// accepts.
 func PrepareToken(caDir, name string, fed *TokenFederate, valid time.Duration, scopes, certTypes, domains, ips, clients []string) (*APIToken, crypto.Signer, error) {
 	if valid < time.Second {
 		return nil, nil, errors.New("the validity of a token must be at least 1s")
@@ -648,6 +649,9 @@ func PrepareToken(caDir, name string, fed *TokenFederate, valid time.Duration, s
 		return nil, nil, err
 	}
 	if fed != nil {
+		if err := CheckFederationKey(caKey.Public()); err != nil {
+			return nil, nil, err
+		}
 		_, caID, err := simpleca.LocateCA(caDir)
 		if err != nil {
 			return nil, nil, err

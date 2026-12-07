@@ -51,7 +51,8 @@ server keep:
 
 Accounts are not removed, so a CA that has `max_accounts` accounts takes no new ones until the
 limit is raised. The key of an account is an RSA key of at most 8192 bits, an EC key or an
-Ed25519 key.
+Ed25519 key; a request signed with another algorithm, ML-DSA among them, is answered with
+`badSignatureAlgorithm`.
 
 ## Getting a certificate with lego
 

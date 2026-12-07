@@ -26,6 +26,7 @@ import (
 	"bytes"
 	"crypto/ecdsa"
 	"crypto/elliptic"
+	"crypto/mldsa"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
@@ -135,6 +136,54 @@ func (c *acmeClient) register(email string) string {
 	}
 	c.kid = location
 	return strings.TrimPrefix(location, c.srv.URL)
+}
+
+func TestMLDSAAccountKeyRefused(t *testing.T) {
+	caDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(caDir, simpleca.ConfigFile), []byte(`{"acme": {"domains": ["example.com"]}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := cert.MakeCA(caDir, "Test CA", 3650, "", "", "mldsa65"); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(testMux(caDir))
+	defer srv.Close()
+	key, err := mldsa.GenerateKey(mldsa.MLDSA65())
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := http.Head(srv.URL + "/acme/new-nonce")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	k := jose.PublicJWK(key.Public())
+	b64 := base64.RawURLEncoding.EncodeToString
+	protected, err := json.Marshal(map[string]any{"alg": "ML-DSA-65", "nonce": resp.Header.Get("Replay-Nonce"),
+		"url": srv.URL + "/acme/new-account", "jwk": map[string]string{"kty": k.Kty, "alg": k.Alg, "pub": k.Pub}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	signed := b64(protected) + "." + b64([]byte(`{"termsOfServiceAgreed":true}`))
+	sig, err := key.Sign(nil, []byte(signed), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	protectedB64, payloadB64, _ := strings.Cut(signed, ".")
+	jws, err := json.Marshal(map[string]string{"protected": protectedB64, "payload": payloadB64, "signature": b64(sig)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err = http.Post(srv.URL+"/acme/new-account", "application/jose+json", bytes.NewReader(jws))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var answer map[string]any
+	json.NewDecoder(resp.Body).Decode(&answer)
+	if resp.StatusCode != http.StatusBadRequest || answer["type"] != "urn:ietf:params:acme:error:badSignatureAlgorithm" {
+		t.Errorf("new-account signed with ML-DSA-65: %d %v, want badSignatureAlgorithm", resp.StatusCode, answer)
+	}
 }
 
 func TestAccountsAndOrders(t *testing.T) {

@@ -313,8 +313,11 @@ func (ca *acmeCA) json(w http.ResponseWriter, status int, v any) {
 	json.NewEncoder(w).Encode(v)
 }
 
+// acmeAlgorithms are the JWS algorithms of the requests of ACME clients.
+var acmeAlgorithms = []string{"RS256", "ES256", "ES384", "ES512", "EdDSA"}
+
 // verify reads and verifies the JWS of the ACME request r: its URL, its nonce, and its signature
-// by the key of an account, or by the key it carries when jwkAllowed.
+// of one of acmeAlgorithms by the key of an account, or by the key it carries when jwkAllowed.
 func (ca *acmeCA) verify(r *http.Request, jwkAllowed bool) (*acmeRequest, error) {
 	if ct, _, _ := strings.Cut(r.Header.Get("Content-Type"), ";"); strings.TrimSpace(ct) != "application/jose+json" {
 		return nil, problem(http.StatusUnsupportedMediaType, "malformed", "the content type must be application/jose+json")
@@ -387,6 +390,9 @@ func (ca *acmeCA) verify(r *http.Request, jwkAllowed bool) (*acmeRequest, error)
 		}
 	default:
 		return nil, problem(http.StatusBadRequest, "malformed", "the request must have either kid or, for this resource, jwk")
+	}
+	if !slices.Contains(acmeAlgorithms, header.Alg) {
+		return nil, problem(http.StatusBadRequest, "badSignatureAlgorithm", "%v %q", jose.ErrUnsupportedAlg, header.Alg)
 	}
 	if err := jose.VerifyJWS(header.Alg, req.key, []byte(jws.Protected+"."+jws.Payload), sig); err != nil {
 		if errors.Is(err, jose.ErrUnsupportedAlg) {

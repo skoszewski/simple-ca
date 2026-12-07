@@ -73,6 +73,17 @@ token page, as a token of an OIDC profile with `federate` does for the person wh
 tokens of the machines. `token issue` prints one JWT on the CA host, for the cases without a
 token.
 
+A CA with an ML-DSA key issues no JWTs of token types: Google STS verifies RS256 and ES256 alone,
+and Entra ID documents RS256, so an ML-DSA JWT would be refused by the verifier it is made for.
+`CheckFederationKey` refuses it where a JWT is issued, where a token with a token type is made,
+before anything is stored, and in `simple-ca-wif google setup`, before any call to Google. A
+second key of the CA for these JWTs would keep federation, but it would break the rule that the
+key decides every signature, and add a key to store, encrypt and rotate. `serve` answers the
+discovery document and the JWKS of an ML-DSA CA with `404 Not Found`, so no verifier is set up for
+an issuer that signs nothing it accepts; `token describe --local` cannot check the api tokens of
+such a CA, and `token describe --ca-dir` or the signing API checks them instead. `token jwks`
+refuses it too, so no key set of such a CA is published as static files either.
+
 Built-in token types, `google` and `azure`, carry what each verifier requires, and
 `federation.types` of `simple-ca.json` redefines them or adds types from them, as `types` does
 for certificates, so an operator names a target once. The issuer and the token types are one
@@ -179,7 +190,11 @@ ML-DSA-65 (`mldsa65`) is the post-quantum key, for a private PKI whose verifiers
 as OpenSSL 3.5 and Go 1.27: web browsers do not trust ML-DSA certificates, and macOS does not
 build their chains. It is the one parameter set offered, NIST category 3, between ML-DSA-44, which
 Go suggests for most uses, and ML-DSA-87 of CNSA 2.0; the name carries the set, so another set can
-be added without changing what a name means. `LoadKey` reads ML-DSA-65 keys alone, as it reads
+be added without changing what a name means. Its tokens are ML-DSA-65 JWTs of RFC 9964, pure
+ML-DSA with an empty context, and its JWK is of the type AKP, its thumbprint of `alg`, `kty` and
+`pub`; the JOSE code is own code on `crypto/mldsa`, as for the other keys. The ACME server keeps a
+list of its JWS algorithms, without ML-DSA, so that the verifier of the tokens does not widen the
+account keys it accepts. `LoadKey` reads ML-DSA-65 keys alone, as it reads
 P-256 alone for EC. Certificates and CRLs are pure ML-DSA, which RFC 9881 requires, as Go signs
 them. The private key is the 32-byte seed in PKCS#8 (RFC 9881), which the own PBES2 encryption and
 go-pkcs12 take like any other PKCS#8 key, so encrypted keys and PKCS#12 bundles need no code of

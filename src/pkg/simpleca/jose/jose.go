@@ -29,6 +29,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
+	"crypto/mldsa"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
@@ -39,15 +40,14 @@ import (
 	"fmt"
 	"math/big"
 	"strings"
-
-	"github.com/skoszewski/simple-ca/src/pkg/simpleca"
 )
 
 // ErrUnsupportedAlg is the error of VerifyJWS for a JWS algorithm it does not verify.
 var ErrUnsupportedAlg = errors.New("unsupported algorithm")
 
 // JWK is the public key of a CA as a JSON Web Key of RFC 7517, without x5c and x5t: the modulus
-// and the exponent of an RSA key, or the curve and the coordinates of an EC key.
+// and the exponent of an RSA key, the curve and the coordinates of an EC key, or the public key of
+// an ML-DSA key of the type AKP (RFC 9964).
 type JWK struct {
 	Kty string `json:"kty"`
 	Use string `json:"use"`
@@ -58,9 +58,14 @@ type JWK struct {
 	Crv string `json:"crv,omitempty"`
 	X   string `json:"x,omitempty"`
 	Y   string `json:"y,omitempty"`
+	Pub string `json:"pub,omitempty"`
 }
 
-// PublicJWK returns the JWK of the RSA or ECDSA P-256 public key pub, its key ID the JWK
+// mldsaParameters are the ML-DSA parameter sets by their JWS algorithm (RFC 9964).
+var mldsaParameters = map[string]mldsa.Parameters{
+	"ML-DSA-44": mldsa.MLDSA44(), "ML-DSA-65": mldsa.MLDSA65(), "ML-DSA-87": mldsa.MLDSA87()}
+
+// PublicJWK returns the JWK of the RSA, ECDSA P-256 or ML-DSA public key pub, its key ID the JWK
 // thumbprint of RFC 7638, the SHA-256 of its required members in lexicographic order.
 func PublicJWK(pub crypto.PublicKey) JWK {
 	b64 := base64.RawURLEncoding.EncodeToString
@@ -74,14 +79,18 @@ func PublicJWK(pub crypto.PublicKey) JWK {
 	case *rsa.PublicKey:
 		k = JWK{Kty: "RSA", N: b64(p.N.Bytes()), E: b64(big.NewInt(int64(p.E)).Bytes())}
 		members = `{"e":"` + k.E + `","kty":"RSA","n":"` + k.N + `"}`
+	case *mldsa.PublicKey:
+		k = JWK{Kty: "AKP", Pub: b64(p.Bytes())}
+		members = `{"alg":"` + JWTAlg(pub) + `","kty":"AKP","pub":"` + k.Pub + `"}`
 	}
 	thumbprint := sha256.Sum256([]byte(members))
 	k.Use, k.Alg, k.Kid = "sig", JWTAlg(pub), b64(thumbprint[:])
 	return k
 }
 
-// SignJWT returns the JWT of the JSON claims signed with caKey, RS256 for an RSA key and ES256 for
-// an ECDSA P-256 key, its header naming the key by its JWK thumbprint.
+// SignJWT returns the JWT of the JSON claims signed with caKey, RS256 for an RSA key, ES256 for
+// an ECDSA P-256 key and pure ML-DSA with an empty context for an ML-DSA key (RFC 9964), its
+// header naming the key by its JWK thumbprint.
 func SignJWT(caKey crypto.Signer, claims []byte) (string, error) {
 	header, err := json.Marshal(struct {
 		Alg string `json:"alg"`
@@ -95,6 +104,8 @@ func SignJWT(caKey crypto.Signer, claims []byte) (string, error) {
 	digest := sha256.Sum256([]byte(signed))
 	var sig []byte
 	switch k := caKey.(type) {
+	case *mldsa.PrivateKey:
+		sig, err = k.Sign(nil, []byte(signed), nil)
 	case *rsa.PrivateKey:
 		sig, err = rsa.SignPKCS1v15(rand.Reader, k, crypto.SHA256, digest[:])
 	case *ecdsa.PrivateKey:
@@ -104,7 +115,7 @@ func SignJWT(caKey crypto.Signer, claims []byte) (string, error) {
 			sig = append(r.FillBytes(make([]byte, 32)), s.FillBytes(make([]byte, 32))...)
 		}
 	default:
-		err = errors.New("the CA key is not an RSA or ECDSA P-256 key")
+		err = errors.New("the CA key is not an RSA, ECDSA P-256 or ML-DSA key")
 	}
 	if err != nil {
 		return "", err
@@ -113,18 +124,21 @@ func SignJWT(caKey crypto.Signer, claims []byte) (string, error) {
 }
 
 // JWTAlg returns the JWS algorithm of the JWTs the key of pub signs: ES256 for an ECDSA key,
-// RS256 for an RSA key.
+// the name of its parameter set, such as ML-DSA-65, for an ML-DSA key, and RS256 for an RSA key.
 func JWTAlg(pub crypto.PublicKey) string {
-	if simpleca.KeyType(pub) == "ec" {
+	switch p := pub.(type) {
+	case *ecdsa.PublicKey:
 		return "ES256"
+	case *mldsa.PublicKey:
+		return p.Parameters().String()
 	}
 	return "RS256"
 }
 
 // ParseJWK returns the public key of a JSON Web Key, RSA of at most 8192 bits, EC P-256, P-384 or
-// P-521, or Ed25519, and its thumbprint of RFC 7638.
+// P-521, Ed25519, or AKP ML-DSA-44, ML-DSA-65 or ML-DSA-87, and its thumbprint of RFC 7638.
 func ParseJWK(raw json.RawMessage) (crypto.PublicKey, string, error) {
-	var k struct{ Kty, Crv, X, Y, N, E string }
+	var k struct{ Kty, Crv, X, Y, N, E, Alg, Pub string }
 	if err := json.Unmarshal(raw, &k); err != nil {
 		return nil, "", err
 	}
@@ -169,6 +183,21 @@ func ParseJWK(raw json.RawMessage) (crypto.PublicKey, string, error) {
 		}
 		pub = ed25519.PublicKey(x)
 		members = fmt.Sprintf(`{"crv":"Ed25519","kty":"OKP","x":%q}`, k.X)
+	case "AKP":
+		params, ok := mldsaParameters[k.Alg]
+		if !ok {
+			return nil, "", fmt.Errorf("unsupported AKP algorithm %q", k.Alg)
+		}
+		key := decode(k.Pub)
+		if len(key) != params.PublicKeySize() {
+			return nil, "", errors.New("invalid ML-DSA key")
+		}
+		mldsaKey, err := mldsa.NewPublicKey(params, key)
+		if err != nil {
+			return nil, "", err
+		}
+		pub = mldsaKey
+		members = fmt.Sprintf(`{"alg":%q,"kty":"AKP","pub":%q}`, k.Alg, k.Pub)
 	default:
 		return nil, "", fmt.Errorf("unsupported key type %q", k.Kty)
 	}
@@ -224,6 +253,15 @@ func VerifyJWS(alg string, pub crypto.PublicKey, signed, sig []byte) error {
 	case "EdDSA":
 		k, ok := pub.(ed25519.PublicKey)
 		if !ok || !ed25519.Verify(k, signed, sig) {
+			return errors.New("invalid signature")
+		}
+		return nil
+	case "ML-DSA-44", "ML-DSA-65", "ML-DSA-87":
+		k, ok := pub.(*mldsa.PublicKey)
+		if !ok || k.Parameters() != mldsaParameters[alg] {
+			return errors.New("the key does not fit the algorithm")
+		}
+		if mldsa.Verify(k, signed, sig, nil) != nil {
 			return errors.New("invalid signature")
 		}
 		return nil
