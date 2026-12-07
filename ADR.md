@@ -166,14 +166,25 @@ offer the options of every command, as a context value applies to any command of
 takes it. Values are not completed, since most are free text checked by the command. `use` is
 `context use`, the context command of most lines, rewritten before the line is parsed further.
 
-## The key of a CA is RSA or EC P-256, and its algorithms follow the key
+## The key of a CA is RSA, EC P-256 or ML-DSA-65, and its algorithms follow the key
 
-`ca create --key-type` gives a CA an RSA 4096 or an ECDSA P-256 key, chosen for each CA, so an
+`ca create --key-type` gives a CA an RSA 4096, an ECDSA P-256 or an ML-DSA-65 key, chosen for each CA, so an
 issuing CA may differ from its root. The key decides every signature of the CA: certificates and
 CRLs are signed as Go's `crypto/x509` signs with that key, and the tokens and the JWTs of token
 types are RS256 or ES256, with no setting of their own that could disagree with the key. P-256
 alone is offered because ES256 is the one EC algorithm Google STS accepts, and Microsoft Entra
 documents RS256 alone, so both kinds of CA serve a verifier.
+
+ML-DSA-65 (`mldsa65`) is the post-quantum key, for a private PKI whose verifiers support it, such
+as OpenSSL 3.5 and Go 1.27: web browsers do not trust ML-DSA certificates, and macOS does not
+build their chains. It is the one parameter set offered, NIST category 3, between ML-DSA-44, which
+Go suggests for most uses, and ML-DSA-87 of CNSA 2.0; the name carries the set, so another set can
+be added without changing what a name means. `LoadKey` reads ML-DSA-65 keys alone, as it reads
+P-256 alone for EC. Certificates and CRLs are pure ML-DSA, which RFC 9881 requires, as Go signs
+them. The private key is the 32-byte seed in PKCS#8 (RFC 9881), which the own PBES2 encryption and
+go-pkcs12 take like any other PKCS#8 key, so encrypted keys and PKCS#12 bundles need no code of
+their own. `openssl ca` signs with pure ML-DSA-65 with the `default_md = sha256` of `openssl.cnf`,
+as a test checks, so the file is the same for every key type.
 
 `cert create` makes a key of the type of its CA unless `--key-type` says otherwise, so an EC
 CA gives EC certificates without a flag. An ECDSA key cannot encipher keys (RFC 5480), so the

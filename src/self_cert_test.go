@@ -240,6 +240,16 @@ func TestSelfCert(t *testing.T) {
 		t.Errorf("generated certificate of bob: %d %v, %v, want a PKCS#12 bundle with the chain", status, answer["error"], err)
 	}
 
+	status, answer = selfCert(bob, map[string]any{"generate": true, "key_type": "mldsa65"})
+	bundle, _ = base64.StdEncoding.DecodeString(fmt.Sprint(answer["pfx"]))
+	pfxKey, pfxCert, _, err = pkcs12.DecodeChain(bundle, fmt.Sprint(answer["password"]))
+	if status != http.StatusOK || err != nil || !pfxCert.PublicKey.(*mldsa.PublicKey).Equal(pfxKey.(*mldsa.PrivateKey).Public()) {
+		t.Errorf("generated ML-DSA-65 certificate of bob: %d %v, %v, want a PKCS#12 bundle", status, answer["error"], err)
+	}
+	if status, answer := selfCert(bob, map[string]any{"generate": true, "key_type": "mldsa44"}); status != http.StatusBadRequest {
+		t.Errorf("generate with key_type mldsa44: %d %v, want 400", status, answer)
+	}
+
 	// A request of an ML-DSA key gets only the key usages an ML-DSA key can have.
 	mldsaKey, err := mldsa.GenerateKey(mldsa.MLDSA65())
 	if err != nil {

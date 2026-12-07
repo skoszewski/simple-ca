@@ -42,7 +42,7 @@ form. A record never holds a token, a setup code, an ID token, a key or a passwo
 
 | Event | Keys |
 |---|---|
-| `ca.create` | `subject`, `days`, `key_type`, `rsa` or `ec`, `path_length`, `serial`; `signer`, the issuing CA that signed it, empty for the root CA, for `ca create --csr`, which also writes `cert.issue` of the type `ca` |
+| `ca.create` | `subject`, `days`, `key_type`, `rsa`, `ec` or `mldsa65`, `path_length`, `serial`; `signer`, the issuing CA that signed it, empty for the root CA, for `ca create --csr`, which also writes `cert.issue` of the type `ca` |
 | `ca.recreate` | `subject`, `serial`, `previous_serial`, `days`, `path_length` |
 | `cert.issue` | `serial`, `subject`, `type`; `setup_code` for the signing API and form |
 | `cert.revoke` | `serial`, `reason` |

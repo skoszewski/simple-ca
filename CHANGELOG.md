@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.30.0
+
+feature: a CA and a certificate can have a post-quantum ML-DSA-65 key, with --key-type mldsa65.
+
+- `ca create --key-type mldsa65` makes a root or issuing CA with an ML-DSA-65 key, which signs its
+  certificates and CRLs with ML-DSA-65; RSA, EC and ML-DSA CAs can sign each other.
+- `cert create --key-type mldsa65` makes a certificate with an ML-DSA-65 key, the default under an
+  ML-DSA CA; its key usages are only those an ML-DSA key can have.
+- ML-DSA-65 keys are read, encrypted and decrypted like the other keys, `cert pfx` and the
+  certificate pages bundle them in PKCS#12, and `openssl.cnf` of an ML-DSA CA works with `openssl
+  ca` of OpenSSL 3.5 or later.
+- The certificate page of a signed-in user generates an ML-DSA-65 key with `"key_type": "mldsa65"`,
+  offered as ML-DSA-65 in its key type list.
+- `ca show` and `cert show` name the key ML-DSA-65, and the audit record of `ca create` has
+  `key_type=mldsa65`.
+- `ca create --csr` with `--key-type` compares the key of the request with every key type, and its
+  error names the key, such as ECDSA P-256.
+
 ## 1.29.2
 
 fix: the certificate of an Ed25519 or ML-DSA key has only the key usages such a key can have.

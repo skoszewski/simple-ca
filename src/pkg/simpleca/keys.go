@@ -29,6 +29,7 @@ import (
 	"crypto/cipher"
 	"crypto/ecdsa"
 	"crypto/elliptic"
+	"crypto/mldsa"
 	"crypto/pbkdf2"
 	"crypto/rand"
 	"crypto/rsa"
@@ -47,12 +48,20 @@ import (
 	"sync"
 )
 
-// KeyType returns the key type of the public key pub, rsa or ec.
+// KeyType returns the key type of the public key pub: rsa, ec, mldsa65 for an ML-DSA-65 key, or
+// an empty string for any other key.
 func KeyType(pub crypto.PublicKey) string {
-	if _, ok := pub.(*ecdsa.PublicKey); ok {
+	switch k := pub.(type) {
+	case *rsa.PublicKey:
+		return "rsa"
+	case *ecdsa.PublicKey:
 		return "ec"
+	case *mldsa.PublicKey:
+		if k.Parameters() == mldsa.MLDSA65() {
+			return "mldsa65"
+		}
 	}
-	return "rsa"
+	return ""
 }
 
 // ErrNoPassphrase is the error of KeyPassphrase when no source gives the passphrase.
@@ -288,7 +297,7 @@ type loadedKey struct {
 	key  crypto.Signer
 }
 
-// LoadKey reads the first PEM block of path as a private key: PKCS#8 RSA or ECDSA P-256,
+// LoadKey reads the first PEM block of path as a private key: PKCS#8 RSA, ECDSA P-256 or ML-DSA-65,
 // encrypted or not, PKCS#1 RSA, or SEC1 ECDSA P-256; a key is read again only when its file
 // changes.
 func LoadKey(path string) (crypto.Signer, error) {
@@ -320,7 +329,7 @@ func LoadKey(path string) (crypto.Signer, error) {
 	if key, err = x509.ParsePKCS8PrivateKey(der); err != nil {
 		if key, err = x509.ParsePKCS1PrivateKey(der); err != nil {
 			if key, err = x509.ParseECPrivateKey(der); err != nil {
-				return nil, fmt.Errorf("no RSA or ECDSA private key in %q", path)
+				return nil, fmt.Errorf("no RSA, ECDSA or ML-DSA private key in %q", path)
 			}
 		}
 	}
@@ -333,8 +342,13 @@ func LoadKey(path string) (crypto.Signer, error) {
 			return nil, fmt.Errorf("the ECDSA key in %q is not on the curve P-256", path)
 		}
 		signer = k
+	case *mldsa.PrivateKey:
+		if params := k.PublicKey().Parameters(); params != mldsa.MLDSA65() {
+			return nil, fmt.Errorf("the ML-DSA key in %q is %s, not ML-DSA-65", path, params)
+		}
+		signer = k
 	default:
-		return nil, fmt.Errorf("the key in %q is not an RSA or ECDSA P-256 key", path)
+		return nil, fmt.Errorf("the key in %q is not an RSA, ECDSA P-256 or ML-DSA-65 key", path)
 	}
 	loadedKeysMu.Lock()
 	loadedKeys[path] = loadedKey{file: b, key: signer}

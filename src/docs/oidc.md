@@ -419,7 +419,7 @@ Every token made is logged with the OIDC user and the client.
 
 `POST /api/self-cert` takes a token of the scope `self-cert` as its bearer token, and a JSON body
 of at most 64 KiB with a CSR, `{"csr": "-----BEGIN CERTIFICATE REQUEST-----..."}`, or
-`{"generate": true}`, with an optional `"key_type"`, `ec` or `rsa`, the type of the CA key without
+`{"generate": true}`, with an optional `"key_type"`, `ec`, `rsa` or `mldsa65`, the type of the CA key without
 it. `"type"` names one of the types of the profile, and is needed when it offers several. It
 answers with the certificate of the user the token was made for:
 

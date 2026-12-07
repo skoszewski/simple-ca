@@ -26,6 +26,7 @@ import (
 	"crypto"
 	"crypto/ecdsa"
 	"crypto/elliptic"
+	"crypto/mldsa"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
@@ -50,9 +51,12 @@ func newKey(t *testing.T, keyType string) crypto.Signer {
 	t.Helper()
 	var key crypto.Signer
 	var err error
-	if keyType == "ec" {
+	switch keyType {
+	case "ec":
 		key, err = ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	} else {
+	case "mldsa65":
+		key, err = mldsa.GenerateKey(mldsa.MLDSA65())
+	default:
 		key, err = rsa.GenerateKey(rand.Reader, 2048)
 	}
 	if err != nil {

@@ -235,7 +235,17 @@ func TestLiteParity(t *testing.T) {
 		{line: "crl create --ca-dir ca/external", refused: true},
 		{line: "cert revoke --ca-dir ca/partners ca/external/ca_cert.pem"},
 		{line: "ca create --ca-dir ca --issuing-ca servers --key-type ec --days 365 --force Servers"},
+		{line: "ca create --ca-dir ca --issuing-ca pq --key-type mldsa65 --days 365 --write-conf PQ"},
+		{line: "cert create --ca-dir ca/pq pq.example.com"},
+		{line: "cert create --ca-dir ca/pq --key-type ec mixed.example.com"},
+		{line: "cert pfx --ca-dir ca/pq --password secret ca/pq/pq_cert.pem"},
+		{line: "cert revoke --ca-dir ca/pq ca/pq/mixed_cert.pem"},
+		{line: "crl create --ca-dir ca/pq"},
+		{line: "ca show --ca-dir ca/pq"},
+		{line: "ca create --csr external.csr --ca-dir ca/partners --issuing-ca outside --key-type mldsa65 --days 20 --yes",
+			refused: true},
 		{line: "key encrypt --all --ca-dir ca", passphrase: "key-secret"},
+		{line: "cert create --ca-dir ca/pq locked-pq.example.com", passphrase: "key-secret"},
 		{line: "cert create --ca-dir ca/servers --key-type ec locked.example.com", passphrase: "key-secret"},
 		{line: "key decrypt --all --ca-dir ca", passphrase: "key-secret"},
 	}
@@ -284,5 +294,9 @@ func TestLiteParity(t *testing.T) {
 			t.Fatalf("%s differs from line %d:\nsimple-ca:\n%s\nsimple-ca-lite:\n%s", step.line, n+1,
 				strings.Join(a[n:min(n+5, len(a))], "\n"), strings.Join(b[n:min(n+5, len(b))], "\n"))
 		}
+	}
+	if records, err := os.ReadFile(filepath.Join(works[0], "ca", "records.log")); err != nil ||
+		!strings.Contains(string(records), "subject=PQ days=365 key_type=mldsa65") {
+		t.Errorf("audit log: %v, want the key type mldsa65 of ca create of PQ", err)
 	}
 }

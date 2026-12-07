@@ -57,7 +57,8 @@ func runCACreate(args []string) error {
 	fs.StringVar(&o.baseURL, "ca-url", "", "`URL` of serve for the AIA and CRL distribution point extensions, scheme and host\n"+
 		"only, such as http://pki.example.com")
 	caDir := fs.String("ca-dir", "", "`directory` of the root CA; with --csr of the signing CA, with --recreate of the CA")
-	fs.StringVar(&o.keyType, "key-type", "rsa", "`type` of the CA key: rsa (RSA 4096, RS256 tokens) or ec (ECDSA P-256, ES256 tokens)")
+	fs.StringVar(&o.keyType, "key-type", "rsa", "`type` of the CA key: rsa (RSA 4096, RS256 tokens), ec (ECDSA P-256, ES256 tokens)\n"+
+		"or mldsa65 (ML-DSA-65)")
 	fs.IntVar(&o.pathLen, "path-length", 0, "path `length` of the CA certificate: 1 or 2 for the root CA, 1 by default; 0 or 1 for\n"+
 		"an issuing CA, 0 by default, 1 only under a CA of path length 2; --recreate keeps it by default")
 	fs.BoolVar(&o.writeConf, "write-conf", false, "also write openssl.cnf for the openssl ca command to the CA directory;\n"+
@@ -238,16 +239,15 @@ func signCA(o caOptions) error {
 	}
 	cert.AuditIssued(o.dir, crt, "ca", "via", "cli", "actor", simpleca.CLIActor())
 	simpleca.Audit(target, "ca.create", "subject", crt.Subject.CommonName, "days", validDays(crt),
-		"key_type", map[string]string{"RSA": "rsa", "ECDSA": "ec"}[cert.KeyOf(crt).Algorithm], "path_length", crt.MaxPathLen,
+		"key_type", simpleca.KeyType(crt.PublicKey), "path_length", crt.MaxPathLen,
 		"serial", cert.SerialHex(crt.SerialNumber), "signer", signerID, "via", "cli", "actor", simpleca.CLIActor())
 	return nil
 }
 
 // checkKeyType returns an error when --key-type was given and is not the type of the key of crt.
 func checkKeyType(o caOptions, crt *x509.Certificate) error {
-	algorithm := cert.KeyOf(crt).Algorithm
-	if o.given["key-type"] && algorithm != map[string]string{"rsa": "RSA", "ec": "ECDSA"}[o.keyType] {
-		return fmt.Errorf("--key-type %q is not the type of the key, %s", o.keyType, algorithm)
+	if o.given["key-type"] && o.keyType != simpleca.KeyType(crt.PublicKey) {
+		return fmt.Errorf("--key-type %q is not the type of the key, %s", o.keyType, cert.KeyOf(crt))
 	}
 	return nil
 }

@@ -94,6 +94,10 @@ The CAs go to the login keychain, or the System keychain with `--machine`, label
 settings or, with `--machine`, in the trust settings of all users. The issuing CAs need no trust
 settings: they are found in the keychain when a chain is built.
 
+macOS does not build a chain of ML-DSA certificates: a root CA of `--key-type mldsa65` is added
+and trusted like any other, but certificates of an ML-DSA CA are not valid for the applications
+of macOS.
+
 - Trusting the root CA in the user's settings asks for the user's password in a dialog, and it is
   possible only in a session logged in at the login window, not over SSH.
 - `--machine` is run with `sudo`, and then asks for nothing more.

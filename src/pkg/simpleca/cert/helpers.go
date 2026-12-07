@@ -27,6 +27,7 @@ import (
 	"crypto"
 	"crypto/ecdsa"
 	"crypto/elliptic"
+	"crypto/mldsa"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
@@ -36,6 +37,7 @@ import (
 	"math/big"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca"
 )
@@ -52,18 +54,26 @@ func randomSerial() (*big.Int, error) {
 	return rand.Int(rand.Reader, limit)
 }
 
-// keyTypes are the key types of --key-type: rsa, RSA 4096, and ec, ECDSA P-256.
-var keyTypes = []string{"rsa", "ec"}
+// KeyTypes are the key types of --key-type: rsa, RSA 4096, ec, ECDSA P-256, and mldsa65, ML-DSA-65.
+var KeyTypes = []string{"rsa", "ec", "mldsa65"}
 
-// NewKey returns a new private key of keyType, rsa or ec.
+// KeyTypeError returns the error of a key type keyType that is not one of KeyTypes, of the option
+// or field named what.
+func KeyTypeError(what, keyType string) error {
+	return fmt.Errorf("%s %q must be one of %s", what, keyType, strings.Join(KeyTypes, ", "))
+}
+
+// NewKey returns a new private key of keyType, one of KeyTypes.
 func NewKey(keyType string) (crypto.Signer, error) {
 	switch keyType {
 	case "rsa":
 		return rsa.GenerateKey(rand.Reader, 4096)
 	case "ec":
 		return ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	case "mldsa65":
+		return mldsa.GenerateKey(mldsa.MLDSA65())
 	}
-	return nil, fmt.Errorf("key type %q must be rsa or ec", keyType)
+	return nil, KeyTypeError("key type", keyType)
 }
 
 // writeKey writes key to path as a PKCS#8 PEM file readable by the owner alone, encrypted with

@@ -824,8 +824,8 @@ func (c *Client) APISelfCert(w http.ResponseWriter, r *http.Request) {
 	case req.KeyType != "" && !req.Generate:
 		Fail(w, http.StatusBadRequest, "key_type needs generate")
 		return
-	case req.KeyType != "" && req.KeyType != "rsa" && req.KeyType != "ec":
-		Fail(w, http.StatusBadRequest, fmt.Sprintf("key_type %q must be rsa or ec", req.KeyType))
+	case req.KeyType != "" && !slices.Contains(cert.KeyTypes, req.KeyType):
+		Fail(w, http.StatusBadRequest, cert.KeyTypeError("key_type", req.KeyType).Error())
 		return
 	}
 	tokName, tokCA, tok, ok := Bearer(w, r, c.rootDir, tokens.SelfCert)

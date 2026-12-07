@@ -148,7 +148,7 @@ func CheckCAName(name string) error {
 }
 
 // CreateCA creates the root CA in caDir, or with issuingCA, a kebab-case name, an issuing CA in
-// caDir/issuingCA signed by the root CA in caDir, with a key of keyType, rsa or ec, its database
+// caDir/issuingCA signed by the root CA in caDir, with a key of keyType, one of KeyTypes, its database
 // and an empty first CRL valid for days.crl of simple-ca.json, 30 days without it. An issuing CA
 // with days of zero is valid as long as its root CA.
 //
@@ -172,8 +172,8 @@ func CreateCA(caDir, caName string, days int, issuingCA, baseURL, keyType string
 	case issuingCA != "" && pathLen > 1:
 		return fmt.Errorf("--path-length %d of an issuing CA must be 0 or 1", pathLen)
 	}
-	if !slices.Contains(keyTypes, keyType) {
-		return fmt.Errorf("--key-type %q must be rsa or ec", keyType)
+	if !slices.Contains(KeyTypes, keyType) {
+		return KeyTypeError("--key-type", keyType)
 	}
 	if !DirExists(caDir) {
 		return fmt.Errorf("CA directory %q does not exist", caDir)

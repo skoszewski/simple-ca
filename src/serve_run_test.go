@@ -283,6 +283,46 @@ func TestRunHTTPServer(t *testing.T) {
 	}
 }
 
+func TestRunHTTPServerMLDSA(t *testing.T) {
+	srvLogState(t)
+	requestLog = false
+	caDir, tlsDir := t.TempDir(), t.TempDir()
+	if err := cert.MakeCA(caDir, "PQ TLS CA", 3650, "", "", "mldsa65"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cert.MakeCert("localhost", nil, caDir, tlsDir, "server", 30, nil, nil, ""); err != nil {
+		t.Fatal(err)
+	}
+	pool := x509.NewCertPool()
+	caPEM, err := os.ReadFile(filepath.Join(caDir, "ca_cert.pem"))
+	if err != nil || !pool.AppendCertsFromPEM(caPEM) {
+		t.Fatalf("CA certificate: %v", err)
+	}
+	origins := make(chan string, 1)
+	errs := make(chan error, 1)
+	port := srvFreePort(t)
+	go func() {
+		errs <- runHTTPServer(http.NotFoundHandler(), "localhost", port, filepath.Join(tlsDir, "localhost_cert.pem"),
+			filepath.Join(tlsDir, "localhost_key.pem"), func(origin string) { origins <- origin })
+	}()
+	select {
+	case <-origins:
+	case err := <-errs:
+		t.Fatal(err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("the server does not listen")
+	}
+	client := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool}}}
+	resp, err := client.Get("https://localhost:" + strconv.Itoa(port) + "/")
+	if err != nil {
+		t.Fatalf("GET with an ML-DSA-65 server certificate: %v", err)
+	}
+	resp.Body.Close()
+	if resp.TLS == nil || resp.TLS.Version != tls.VersionTLS13 || resp.TLS.PeerCertificates[0].PublicKeyAlgorithm != x509.MLDSA {
+		t.Errorf("TLS state of an ML-DSA-65 server certificate, want TLS 1.3 with the ML-DSA key")
+	}
+}
+
 // srvMakeCA makes a root CA with the settings config, unless empty, in a new directory, and returns
 // the directory.
 func srvMakeCA(t *testing.T, config string) string {

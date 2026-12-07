@@ -18,7 +18,8 @@ Over HTTPS, the key exchange is the default of Go's `crypto/tls`, which includes
 post-quantum key exchanges X25519MLKEM768, SecP256r1MLKEM768 and SecP384r1MLKEM1024, used with
 every client that offers one of them. The Go client programs, such as `request-cert` and `request-token`, offer them too.
 `GODEBUG=tlsmlkem=0` in the environment of `serve` turns all three off, and `GODEBUG=tlssecpmlkem=0`
-the last two.
+the last two. A certificate with an ML-DSA-65 key serves TLS 1.3 to clients that verify ML-DSA,
+such as those of Go 1.27 or later, but not to web browsers.
 
 With `--webui`, it also serves the [token page](signing-api.md#token-page) at `/tokens/`, the
 [certificate page](usage.md#certificate-page) at `/certificates/`, the

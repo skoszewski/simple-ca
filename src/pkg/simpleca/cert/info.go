@@ -25,6 +25,7 @@ package cert
 import (
 	"crypto/ecdsa"
 	"crypto/ed25519"
+	"crypto/mldsa"
 	"crypto/rsa"
 	"crypto/sha256"
 	"crypto/x509"
@@ -57,7 +58,7 @@ func ColonHex(b []byte) string {
 }
 
 // certKey is the public key of a certificate: its algorithm, with the size of an RSA key in bits
-// or the curve of an ECDSA key.
+// or the curve of an ECDSA key; the algorithm of an ML-DSA key names its parameter set.
 type certKey struct {
 	Algorithm string `json:"algorithm"`
 	Bits      int    `json:"bits,omitempty"`
@@ -73,6 +74,8 @@ func KeyOf(cert *x509.Certificate) certKey {
 		return certKey{Algorithm: "ECDSA", Curve: k.Curve.Params().Name}
 	case ed25519.PublicKey:
 		return certKey{Algorithm: "Ed25519"}
+	case *mldsa.PublicKey:
+		return certKey{Algorithm: k.Parameters().String()}
 	}
 	return certKey{Algorithm: fmt.Sprintf("%T", cert.PublicKey)}
 }

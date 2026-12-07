@@ -7,7 +7,7 @@ The commands of `simple-ca` for CAs, certificates and CRLs. The token commands a
 write in [directory-layout.md](directory-layout.md).
 
 ```sh
-simple-ca ca create    [--ca-dir DIR] [--days N] [--ca-url URL] [--key-type rsa|ec]
+simple-ca ca create    [--ca-dir DIR] [--days N] [--ca-url URL] [--key-type rsa|ec|mldsa65]
                        [--issuing-ca NAME] [--path-length N] [--write-conf] [--force] CA_NAME
 simple-ca ca create    --recreate [--ca-dir DIR] [--issuing-ca NAME] [--days N]
                        [--path-length N] [--ca-url URL] [--write-conf] [--yes] [CA_NAME]
@@ -16,7 +16,7 @@ simple-ca ca create    --csr FILE --issuing-ca NAME [--ca-dir DIR] [--days N]
 simple-ca ca show      [--ca-dir DIR]
 
 simple-ca cert create  [--ca-dir DIR] [--cert-dir DIR] [--days N] [--type server|user|none]
-                       [--key-type rsa|ec] [--ku USAGES] [--eku USAGE ...]
+                       [--key-type rsa|ec|mldsa65] [--ku USAGES] [--eku USAGE ...]
                        CN|EMAIL [EMAIL|CN] [SAN ...]
 simple-ca cert sign    [--ca-dir DIR] [--cert-dir DIR] [--days N] [--type server|user|none]
                        [--ku USAGES] [--eku USAGE ...] [--force] CSR_FILE
@@ -96,11 +96,14 @@ No certificate is issued for longer than its CA: `ca create --issuing-ca`, `cert
 `cert sign`, the signing API, the certificate page and ACME refuse a validity that ends after the
 certificate of the CA that signs, naming the most days it allows.
 
-`--key-type` is the type of the CA key: `rsa`, RSA 4096, by default, or `ec`, ECDSA P-256. The CA
-key signs the certificates, the CRLs and the tokens of the CA, with `sha256WithRSAEncryption` and
-RS256 for an RSA key, and `ecdsa-with-SHA256` and ES256 for an EC key. Each CA has its own: an
-issuing CA with an EC key under a root CA with an RSA key is signed with the RSA key of the root,
-and the reverse.
+`--key-type` is the type of the CA key: `rsa`, RSA 4096, by default, `ec`, ECDSA P-256, or
+`mldsa65`, the post-quantum ML-DSA-65 (FIPS 204, RFC 9881). The CA key signs the certificates, the
+CRLs and the tokens of the CA, with `sha256WithRSAEncryption` and RS256 for an RSA key,
+`ecdsa-with-SHA256` and ES256 for an EC key, and ML-DSA-65 for an ML-DSA key. Each CA has its own:
+an issuing CA with an EC key under a root CA with an RSA key is signed with the RSA key of the
+root, and the reverse, and the same holds for ML-DSA. The certificates of an ML-DSA CA are
+verified by OpenSSL 3.5 or later and Go 1.27 or later, but not by web browsers, and not by macOS,
+which does not build a chain of ML-DSA certificates.
 
 `--path-length` is the path length of the CA certificate, the number of CAs that may stand
 below it: `1` by default for the root CA, or `2`, and `0` by default for an issuing CA, or `1`
@@ -291,8 +294,8 @@ A certificate whose certificate and key files both exist is an error, and they a
 are; a certificate file without its key is written again. `--days` defaults to `days.cert` of
 `simple-ca.json`, 365 without it.
 
-`--key-type` is the type of the key of the certificate, `rsa`, RSA 4096, or `ec`, ECDSA P-256; it
-defaults to the type of the key of the CA. An EC key cannot encipher keys, so its certificate
+`--key-type` is the type of the key of the certificate, `rsa`, RSA 4096, `ec`, ECDSA P-256, or
+`mldsa65`, ML-DSA-65; it defaults to the type of the key of the CA. An EC key cannot encipher keys, so its certificate
 leaves `keyEncipherment` out of its key usages, also when the type or `--ku` names it. An Ed25519
 or ML-DSA key only signs, so its certificate keeps only `digitalSignature`, `contentCommitment`,
 `keyCertSign` and `cRLSign` of them (RFC 8410, RFC 9881). A type and `--ku` whose key usages leave

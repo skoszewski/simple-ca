@@ -30,6 +30,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
+	"crypto/mldsa"
 	"crypto/pbkdf2"
 	"crypto/rand"
 	"crypto/rsa"
@@ -57,6 +58,22 @@ func TestKeyType(t *testing.T) {
 	if got := KeyType(newKey(t, "rsa").Public()); got != "rsa" {
 		t.Errorf("KeyType of an RSA key = %q, want rsa", got)
 	}
+	if got := KeyType(newKey(t, "mldsa65").Public()); got != "mldsa65" {
+		t.Errorf("KeyType of an ML-DSA-65 key = %q, want mldsa65", got)
+	}
+	mldsa44, err := mldsa.GenerateKey(mldsa.MLDSA44())
+	if err != nil {
+		t.Fatal(err)
+	}
+	edPub, _, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, pub := range map[string]crypto.PublicKey{"ML-DSA-44": mldsa44.Public(), "Ed25519": edPub} {
+		if got := KeyType(pub); got != "" {
+			t.Errorf("KeyType of an %s key = %q, want none", name, got)
+		}
+	}
 }
 
 func TestLoadKeyFormats(t *testing.T) {
@@ -68,6 +85,11 @@ func TestLoadKeyFormats(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, edKey, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mldsaKey := newKey(t, "mldsa65")
+	mldsa87, err := mldsa.GenerateKey(mldsa.MLDSA87())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,8 +119,10 @@ func TestLoadKeyFormats(t *testing.T) {
 		{"sec1", "EC PRIVATE KEY", sec1(ecKey), ecKey, ""},
 		{"pkcs8-p384", "PRIVATE KEY", pkcs8(p384), nil, "not on the curve P-256"},
 		{"sec1-p384", "EC PRIVATE KEY", sec1(p384), nil, "not on the curve P-256"},
-		{"pkcs8-ed25519", "PRIVATE KEY", pkcs8(edKey), nil, "not an RSA or ECDSA P-256 key"},
-		{"garbage", "PRIVATE KEY", []byte{1, 2, 3}, nil, "no RSA or ECDSA private key"},
+		{"pkcs8-mldsa65", "PRIVATE KEY", pkcs8(mldsaKey), mldsaKey, ""},
+		{"pkcs8-mldsa87", "PRIVATE KEY", pkcs8(mldsa87), nil, "is ML-DSA-87, not ML-DSA-65"},
+		{"pkcs8-ed25519", "PRIVATE KEY", pkcs8(edKey), nil, "not an RSA, ECDSA P-256 or ML-DSA-65 key"},
+		{"garbage", "PRIVATE KEY", []byte{1, 2, 3}, nil, "no RSA, ECDSA or ML-DSA private key"},
 	} {
 		path := filepath.Join(dir, c.name+".pem")
 		writePEM(t, path, c.blockType, c.der)
@@ -217,26 +241,30 @@ func TestKeyPassphrase(t *testing.T) {
 }
 
 func TestEncryptedKey(t *testing.T) {
-	resetKeys(t)
-	dir := t.TempDir()
-	key := newKey(t, "ec")
-	encrypted, plain := filepath.Join(dir, "encrypted.pem"), filepath.Join(dir, "plain.pem")
-	writeKey(t, encrypted, key, "s3cr3t")
-	writeKey(t, plain, key, "")
-	if !KeyEncrypted(encrypted) || KeyEncrypted(plain) || KeyEncrypted(filepath.Join(dir, "missing.pem")) {
-		t.Fatal("KeyEncrypted tells an encrypted key from the others wrong")
-	}
-	if _, err := LoadKey(encrypted); !errors.Is(err, ErrNoPassphrase) || !strings.Contains(err.Error(), "is encrypted") {
-		t.Fatalf("LoadKey of an encrypted key without a passphrase: %v, want ErrNoPassphrase", err)
-	}
-	t.Setenv("SIMPLE_CA_KEY_PASSWORD", "wrong")
-	if _, err := LoadKey(encrypted); err == nil {
-		t.Fatal("LoadKey with a wrong passphrase succeeded, want an error")
-	}
-	resetKeys(t)
-	t.Setenv("SIMPLE_CA_KEY_PASSWORD", "s3cr3t")
-	if got, err := LoadKey(encrypted); err != nil || !samePublic(got, key) {
-		t.Fatalf("LoadKey of an encrypted key: %v, want the key", err)
+	for _, keyType := range []string{"ec", "mldsa65"} {
+		t.Run(keyType, func(t *testing.T) {
+			resetKeys(t)
+			dir := t.TempDir()
+			key := newKey(t, keyType)
+			encrypted, plain := filepath.Join(dir, "encrypted.pem"), filepath.Join(dir, "plain.pem")
+			writeKey(t, encrypted, key, "s3cr3t")
+			writeKey(t, plain, key, "")
+			if !KeyEncrypted(encrypted) || KeyEncrypted(plain) || KeyEncrypted(filepath.Join(dir, "missing.pem")) {
+				t.Fatal("KeyEncrypted tells an encrypted key from the others wrong")
+			}
+			if _, err := LoadKey(encrypted); !errors.Is(err, ErrNoPassphrase) || !strings.Contains(err.Error(), "is encrypted") {
+				t.Fatalf("LoadKey of an encrypted key without a passphrase: %v, want ErrNoPassphrase", err)
+			}
+			t.Setenv("SIMPLE_CA_KEY_PASSWORD", "wrong")
+			if _, err := LoadKey(encrypted); err == nil {
+				t.Fatal("LoadKey with a wrong passphrase succeeded, want an error")
+			}
+			resetKeys(t)
+			t.Setenv("SIMPLE_CA_KEY_PASSWORD", "s3cr3t")
+			if got, err := LoadKey(encrypted); err != nil || !samePublic(got, key) {
+				t.Fatalf("LoadKey of an encrypted key: %v, want the key", err)
+			}
+		})
 	}
 }
 
