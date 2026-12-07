@@ -293,8 +293,11 @@ are; a certificate file without its key is written again. `--days` defaults to `
 
 `--key-type` is the type of the key of the certificate, `rsa`, RSA 4096, or `ec`, ECDSA P-256; it
 defaults to the type of the key of the CA. An EC key cannot encipher keys, so its certificate
-leaves `keyEncipherment` out of its key usages, also when the type or `--ku` names it; the same
-holds for an EC key of a request signed by `cert sign`, the signing API, the signing form or ACME.
+leaves `keyEncipherment` out of its key usages, also when the type or `--ku` names it. An Ed25519
+or ML-DSA key only signs, so its certificate keeps only `digitalSignature`, `contentCommitment`,
+`keyCertSign` and `cRLSign` of them (RFC 8410, RFC 9881). A type and `--ku` whose key usages leave
+none for the key are refused. The same holds for the key of a request signed by `cert sign`, the signing API,
+the signing form, the certificate of a signed-in user or ACME.
 
 `--ku USAGES` adds key usages to those of the type, as a comma-separated list, and `--eku USAGE`
 adds an extended key usage; both may be specified multiple times, and a usage the type already

@@ -180,6 +180,25 @@ CA gives EC certificates without a flag. An ECDSA key cannot encipher keys (RFC 
 certificate of any EC key leaves out `keyEncipherment`, whatever its type or `--ku` names,
 also for requests signed by the API, the form and ACME.
 
+A request may carry any key Go's `crypto/x509` parses, Ed25519 and ML-DSA among them, and Go does
+not check the key usages of a certificate against its key. Ed25519 (RFC 8410) and ML-DSA
+(RFC 9881) keys may only have `digitalSignature`, `contentCommitment`, `keyCertSign` and
+`cRLSign`, so `leafKeyUsage` keeps only those for them, in one place for every path that issues.
+The types are shared by all keys, so a type is not split per key type; a type and `--ku` that
+leave a key none of its usages are refused rather than issued without a keyUsage extension,
+which a verifier would read as any usage.
+
+## The TLS key exchange is the default of Go
+
+`serve` sets only the certificate of its `tls.Config`, and the Go client programs use the default
+transport, so the key exchanges are those Go offers by default: the hybrid post-quantum
+X25519MLKEM768, SecP256r1MLKEM768 and SecP384r1MLKEM1024, and the classic curves. They protect the
+traffic against a later quantum attack on a recording without a post-quantum certificate, and a
+client without them falls back to a classic curve. Not setting `CurvePreferences` keeps the
+key exchanges a new Go release adds, and leaves `GODEBUG=tlsmlkem=0` and `tlssecpmlkem=0` to turn
+them off where a middlebox fails on the larger key share. A test of `runHTTPServer` checks that the
+default client gets X25519MLKEM768.
+
 ## Private keys are encrypted as PKCS#8 PBES2 by own code on the standard library
 
 An encrypted key is the `ENCRYPTED PRIVATE KEY` of RFC 5958 with PBES2 (RFC 8018). This is the

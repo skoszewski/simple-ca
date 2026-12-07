@@ -24,6 +24,8 @@ package cert
 
 import (
 	"crypto/ecdsa"
+	"crypto/ed25519"
+	"crypto/mldsa"
 	"crypto/rand"
 	"crypto/x509"
 	"crypto/x509/pkix"
@@ -137,13 +139,28 @@ func checkSubject(name pkix.Name) error {
 	return nil
 }
 
-// leafKeyUsage returns the key usages ku of a certificate for the public key pub, without
-// keyEncipherment for an ECDSA key, which cannot encipher keys (RFC 5480).
-func leafKeyUsage(ku x509.KeyUsage, pub any) x509.KeyUsage {
-	if _, ok := pub.(*ecdsa.PublicKey); ok {
-		return ku &^ x509.KeyUsageKeyEncipherment
+// signatureKeyUsages are the key usages a signature-only key may have (RFC 8410, RFC 9881).
+const signatureKeyUsages = x509.KeyUsageDigitalSignature | x509.KeyUsageContentCommitment |
+	x509.KeyUsageCertSign | x509.KeyUsageCRLSign
+
+// leafKeyUsage returns the key usages ku of a certificate of the type certType for the public key
+// pub: without keyEncipherment for an ECDSA key, which cannot encipher keys (RFC 5480), and with
+// only digitalSignature, contentCommitment, keyCertSign and cRLSign for an Ed25519 (RFC 8410) or
+// ML-DSA (RFC 9881) key. It fails when ku has usages and none of them is left for the key.
+func leafKeyUsage(certType string, ku x509.KeyUsage, pub any) (x509.KeyUsage, error) {
+	kept, name := ku, ""
+	switch pub.(type) {
+	case *ecdsa.PublicKey:
+		kept, name = ku&^x509.KeyUsageKeyEncipherment, "ECDSA"
+	case ed25519.PublicKey:
+		kept, name = ku&signatureKeyUsages, "Ed25519"
+	case *mldsa.PublicKey:
+		kept, name = ku&signatureKeyUsages, "ML-DSA"
 	}
-	return ku
+	if ku != 0 && kept == 0 {
+		return 0, fmt.Errorf("type %q has no key usage an %s key can have", certType, name)
+	}
+	return kept, nil
 }
 
 // IssueLeaf signs a certificate of the type certType for the public key pub with the CA in caDir,
@@ -202,7 +219,9 @@ func IssueLeaf(caDir, certType string, days int, ekus, kus []string, tmpl *x509.
 	tmpl.NotBefore = now
 	tmpl.NotAfter = now.AddDate(0, 0, days)
 	tmpl.BasicConstraintsValid = true
-	tmpl.KeyUsage = leafKeyUsage(keyUsage, pub)
+	if tmpl.KeyUsage, err = leafKeyUsage(certType, keyUsage, pub); err != nil {
+		return nil, err
+	}
 	tmpl.ExtKeyUsage = extKeyUsages
 	tmpl.UnknownExtKeyUsage = extKeyUsageOIDs
 	if cfg.CAPublishBaseURL != "" {

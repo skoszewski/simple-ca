@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.29.2
+
+fix: the certificate of an Ed25519 or ML-DSA key has only the key usages such a key can have.
+
+- A request with an Ed25519 or ML-DSA key, signed by `cert sign`, the signing API, the signing form,
+  the certificate page of a signed-in user or ACME, gets only `digitalSignature`,
+  `contentCommitment`, `keyCertSign` and `cRLSign` of the usages of its type and `--ku`, without
+  `keyEncipherment`, `dataEncipherment` or `keyAgreement`.
+- A type and `--ku` whose key usages leave none for the key are refused, also for an EC key.
+- The serve guide says that HTTPS uses the hybrid post-quantum key exchanges of Go, X25519MLKEM768,
+  SecP256r1MLKEM768 and SecP384r1MLKEM1024, and how `GODEBUG` turns them off.
+
 ## 1.29.1
 
 fix: the Refresh and Settings buttons of the token, certificate, audit and secret pages follow the

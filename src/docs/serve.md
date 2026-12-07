@@ -14,6 +14,12 @@ from `SIMPLE_CA_KEY_PASSWORD` or `SIMPLE_CA_KEY_PASSWORD_FILE`, else at the prom
 terminal, and does not start without it. With `--docs`,
 it also shows the guides of `simple-ca`, the files of `src/docs/`, at `/docs/`.
 
+Over HTTPS, the key exchange is the default of Go's `crypto/tls`, which includes the hybrid
+post-quantum key exchanges X25519MLKEM768, SecP256r1MLKEM768 and SecP384r1MLKEM1024, used with
+every client that offers one of them. The Go client programs, such as `request-cert` and `request-token`, offer them too.
+`GODEBUG=tlsmlkem=0` in the environment of `serve` turns all three off, and `GODEBUG=tlssecpmlkem=0`
+the last two.
+
 With `--webui`, it also serves the [token page](signing-api.md#token-page) at `/tokens/`, the
 [certificate page](usage.md#certificate-page) at `/certificates/`, the
 [audit page](audit.md#the-audit-page) at `/audit/` and the [secret page](secrets.md#secret-page)

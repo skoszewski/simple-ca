@@ -260,10 +260,26 @@ func TestRunHTTPServer(t *testing.T) {
 			resp.Header.Get("X-Frame-Options") != "DENY" || resp.Header.Get("Referrer-Policy") != "same-origin" {
 			t.Errorf("%s: %d %q %v, want 418 tea with the security headers", c.name, resp.StatusCode, body, resp.Header)
 		}
+		if c.scheme != "https" {
+			continue
+		}
+		if resp.TLS == nil || resp.TLS.CurveID != tls.X25519MLKEM768 {
+			t.Fatalf("%s: no TLS state, or a key exchange other than the default X25519MLKEM768", c.name)
+		}
+		secp := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool,
+			CurvePreferences: []tls.CurveID{tls.SecP256r1MLKEM768}}}}
+		resp, err = secp.Get(url)
+		if err != nil {
+			t.Fatalf("%s: GET %s with SecP256r1MLKEM768: %v", c.name, url, err)
+		}
+		resp.Body.Close()
+		if resp.TLS == nil || resp.TLS.CurveID != tls.SecP256r1MLKEM768 {
+			t.Errorf("%s: no TLS state, or a key exchange other than SecP256r1MLKEM768", c.name)
+		}
 	}
 	got := lines.String()
-	if strings.Count(got, "event=http.request") != 1 || !strings.Contains(got, "status=418") || !strings.Contains(got, "path=/x") {
-		t.Errorf("request log %q, want the one HTTPS request, with its status", got)
+	if strings.Count(got, "event=http.request") != 2 || !strings.Contains(got, "status=418") || !strings.Contains(got, "path=/x") {
+		t.Errorf("request log %q, want the two HTTPS requests, with their status", got)
 	}
 }
 

@@ -5,6 +5,7 @@ import (
 	"crypto"
 	"crypto/ecdsa"
 	"crypto/elliptic"
+	"crypto/mldsa"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
@@ -237,6 +238,25 @@ func TestSelfCert(t *testing.T) {
 	if status != http.StatusOK || err != nil || !pfxCert.PublicKey.(*rsa.PublicKey).Equal(pfxKey.(*rsa.PrivateKey).Public()) ||
 		len(chain) != 2 {
 		t.Errorf("generated certificate of bob: %d %v, %v, want a PKCS#12 bundle with the chain", status, answer["error"], err)
+	}
+
+	// A request of an ML-DSA key gets only the key usages an ML-DSA key can have.
+	mldsaKey, err := mldsa.GenerateKey(mldsa.MLDSA65())
+	if err != nil {
+		t.Fatal(err)
+	}
+	mldsaDER, err := x509.CreateCertificateRequest(rand.Reader, &x509.CertificateRequest{Subject: pkix.Name{CommonName: "bob"}}, mldsaKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	status, answer = selfCert(bob, map[string]any{"csr": string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE REQUEST", Bytes: mldsaDER}))})
+	if status != http.StatusOK {
+		t.Fatalf("ML-DSA certificate of bob: %d %v", status, answer)
+	}
+	if crt := parse(answer); crt.PublicKeyAlgorithm != x509.MLDSA ||
+		crt.KeyUsage != x509.KeyUsageDigitalSignature|x509.KeyUsageContentCommitment {
+		t.Errorf("ML-DSA certificate of bob: key %v, key usage %b, want ML-DSA with digitalSignature and contentCommitment",
+			crt.PublicKeyAlgorithm, crt.KeyUsage)
 	}
 
 	// The links of the index page name the page for a token of the scope self-cert.

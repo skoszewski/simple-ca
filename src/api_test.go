@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/ecdsa"
 	"crypto/elliptic"
+	"crypto/mldsa"
 	"crypto/rand"
 	"crypto/x509"
 	"crypto/x509/pkix"
@@ -357,6 +358,29 @@ func TestAPISign(t *testing.T) {
 		t.Fatalf("signing with the root CA: %d %v, want the certificate alone in the chain", status, resp)
 	}
 
+	mldsaKey, err := mldsa.GenerateKey(mldsa.MLDSA65())
+	if err != nil {
+		t.Fatal(err)
+	}
+	mldsaDER, err := x509.CreateCertificateRequest(rand.Reader, &x509.CertificateRequest{
+		Subject: pkix.Name{CommonName: "pq.example.com"}, DNSNames: []string{"pq.example.com"}}, mldsaKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	status, resp = post("/issuing-ca/api/sign", token, "application/json",
+		request(string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE REQUEST", Bytes: mldsaDER})), ""))
+	if status != http.StatusOK {
+		t.Fatalf("signing an ML-DSA request: %d %v", status, resp)
+	}
+	pqPath := filepath.Join(csrDir, "pq_cert.pem")
+	if err := os.WriteFile(pqPath, []byte(resp["certificate"]), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	verifyCert(t, filepath.Join(caDir, "ca_bundle.pem"), pqPath)
+	if pq, err := simpleca.LoadCert(pqPath); err != nil || pq.PublicKeyAlgorithm != x509.MLDSA || pq.KeyUsage != x509.KeyUsageDigitalSignature {
+		t.Fatalf("ML-DSA certificate: %v, want an ML-DSA key with digitalSignature alone", err)
+	}
+
 	for _, c := range []struct {
 		name, path, token, contentType, body string
 		want                                 int
@@ -393,8 +417,8 @@ func TestAPISign(t *testing.T) {
 		`the token does not allow the type "user\nforged \x1b[31m"; choose a type it allows, "server", or the default, its first type` {
 		t.Errorf("type not allowed, with a line end and an escape: %v, want the type escaped", resp)
 	}
-	if entries, err := cert.ReadIndex(issuingDir); err != nil || len(entries) != 2 {
-		t.Fatalf("index.txt %+v, %v, want the two certificates issued", entries, err)
+	if entries, err := cert.ReadIndex(issuingDir); err != nil || len(entries) != 3 {
+		t.Fatalf("index.txt %+v, %v, want the three certificates issued", entries, err)
 	}
 
 	form, err := http.Get(server.URL + "/issuing-ca/sign")

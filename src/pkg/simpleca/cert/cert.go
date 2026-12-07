@@ -251,8 +251,8 @@ var ErrCertExists = errors.New("the certificate and its key exist already")
 // ParseUsages. It returns the certificate issued, and an error wrapping ErrCertExists when the
 // certificate and its key exist.
 //
-// The key is of leafKeyType, rsa or ec, or of the key type of the CA key when it is empty; an
-// ECDSA key gets no keyEncipherment usage.
+// The key is of leafKeyType, rsa or ec, or of the key type of the CA key when it is empty; its
+// key usages are limited to those of its key type as leafKeyUsage limits them.
 func MakeCert(subjectName string, sans []string, caDir, certDir, certType string, days int, ekus, kus []string,
 	leafKeyType string) (*x509.Certificate, error) {
 	if days < 1 {
@@ -335,7 +335,9 @@ func MakeCert(subjectName string, sans []string, caDir, certDir, certType string
 	if err != nil {
 		return nil, err
 	}
-	keyUsage = leafKeyUsage(keyUsage, key.Public())
+	if keyUsage, err = leafKeyUsage(certType, keyUsage, key.Public()); err != nil {
+		return nil, err
+	}
 	serial, err := randomSerial()
 	if err != nil {
 		return nil, err
