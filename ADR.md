@@ -381,10 +381,9 @@ simple-ca and simple-ca-lite refuse a CA tree in which any CA directory holds th
 The whole tree is checked, since a CA left unconverted would otherwise drop out of `crl create
 --all` and `serve`, and its CRL would expire without a word. A silent conversion on first use
 would change the files of a running `serve` from a command, and keep the parser of `index.txt` in
-simple-ca for good. `simple-ca-convert` is a program of its own, run with
-`go run simple-ca-convert.go` from the source and shipped in no package, as it is needed once per
-tree; it uses the `cert` package, so its records are those simple-ca writes, and it needs no
-OpenSSL. It reads and checks every CA before it writes anything, and writes the JSON files before
+simple-ca for good. `simple-ca-convert` is a program of its own, installed with simple-ca so that a
+tree is converted where it is served, without a Go toolchain; it uses the `cert` package, so its
+records are those simple-ca writes, and it needs no OpenSSL. It reads and checks every CA before it writes anything, and writes the JSON files before
 it renames the old ones, so an interrupted run is completed by the next.
 
 ## The certificate database is changed under a lock and replaced at once

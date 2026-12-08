@@ -237,8 +237,8 @@ with `*`, `?` and `[...]`.
 engine, which may be a remote host of the docker context:
 
 - `simple-ca`, of `src/debian-package/`: the image of `src/debian-package/Dockerfile` compiles
-  `simple-ca`, `request-cert`, `token-setup`, `request-token`, `simple-ca-wif` and
-  `simple-ca-trust` and runs `dpkg-buildpackage`, and buildx writes
+  `simple-ca`, `request-cert`, `token-setup`, `request-token`, `simple-ca-wif`,
+  `simple-ca-trust` and `simple-ca-convert` and runs `dpkg-buildpackage`, and buildx writes
   `simple-ca_<version>_<arch>.deb` to `dist/`; its units are those of `src/systemd/` with
   `/usr/bin` paths;
 - `simple-ca-lite`, of `src/debian-package-lite/`: the image of

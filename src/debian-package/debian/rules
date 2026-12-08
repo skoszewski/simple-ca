@@ -14,6 +14,7 @@ override_dh_auto_build:
 	$(GO_BUILD) -o debian/bin/request-token ./cmd/request-token
 	$(GO_BUILD) -o debian/bin/simple-ca-wif ./cmd/simple-ca-wif
 	$(GO_BUILD) -o debian/bin/simple-ca-trust ./cmd/simple-ca-trust
+	$(GO_BUILD) -o debian/bin/simple-ca-convert ./cmd/simple-ca-convert
 	sed 's|/usr/local/bin/|/usr/bin/|' systemd/simple-ca.service > debian/simple-ca.service
 	sed 's|/usr/local/bin/|/usr/bin/|' systemd/simple-ca-crl.service > debian/simple-ca.simple-ca-crl.service
 	sed 's|/usr/local/bin/|/usr/bin/|' systemd/simple-ca-crl.timer > debian/simple-ca.simple-ca-crl.timer

@@ -20,8 +20,9 @@ Download the archive for your platform from the
 the archive also holds `request-cert`, the Go client of the signing API, `token-setup`, which
 exchanges a setup code for its token, `request-token`, which gets the JWTs of workload identity
 federation and the access tokens of Google Cloud and Microsoft Entra ID, `simple-ca-wif`, which
-sets up Google workload identity federation from the CA host, and `simple-ca-trust`, which adds
-the CAs to the trust store. `simple-ca-lite`, with the certificate commands alone, has an
+sets up Google workload identity federation from the CA host, `simple-ca-trust`, which adds
+the CAs to the trust store, and `simple-ca-convert`, which converts a CA directory of
+`openssl ca`. `simple-ca-lite`, with the certificate commands alone, has an
 archive of its own, `simple-ca-lite-X.Y.Z-<goos>-<goarch>.tar.gz`.
 With Go installed:
 

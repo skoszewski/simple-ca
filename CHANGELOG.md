@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.34.1
+
+fix: the simple-ca package and release archives install simple-ca-convert, so a CA tree is converted
+without a Go toolchain.
+
+- The Debian package `simple-ca` installs `/usr/bin/simple-ca-convert`, and the archive
+  `simple-ca-X.Y.Z-<goos>-<goarch>` holds `simple-ca-convert`; the package and archive of
+  simple-ca-lite do not.
+- The message of a CA tree that is not converted names `simple-ca-convert --ca-dir DIR`, and its
+  usage is `simple-ca-convert [--ca-dir DIR]`.
+
 ## 1.34.0
 
 feature: a CA keeps its certificates in certificates-db.json and its CRLs in crl-db.json, in place

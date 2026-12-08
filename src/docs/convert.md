@@ -10,26 +10,24 @@ which a CA directory holds `index.txt` and no `certificates-db.json`:
 
 ```text
 "/srv/ca/servers" holds index.txt of openssl ca and no certificates-db.json: the CA directory is
-not converted; convert it with go run simple-ca-convert.go --ca-dir "/srv/ca" in
-src/cmd/simple-ca-convert
+not converted; convert it with simple-ca-convert --ca-dir "/srv/ca"
 ```
 
-`simple-ca-convert` converts such a tree. It is a Go program in `src/cmd/simple-ca-convert` of the
-source of simple-ca, run from its source with a Go toolchain; no package or archive holds it. It
-does not need OpenSSL.
+`simple-ca-convert` converts such a tree, made by simple-ca or simple-ca-lite. The Debian package
+and the release archive of simple-ca install it next to `simple-ca`; the package and the archive of
+simple-ca-lite do not. It does not need OpenSSL.
 
 ## Running it
 
 Stop `serve` and the timer of `crl create`, if any, so that nothing writes the CA tree while it is
-converted. Then, in the source of the version of simple-ca that is installed:
+converted. Then:
 
 ```sh
-cd src/cmd/simple-ca-convert
-go run simple-ca-convert.go --ca-dir /srv/ca
+simple-ca-convert --ca-dir /srv/ca
 ```
 
 ```text
-go run simple-ca-convert.go [--ca-dir DIR]
+simple-ca-convert [--ca-dir DIR]
 ```
 
 `--ca-dir` is a CA directory of the tree, the root CA or an issuing CA, else `SIMPLE_CA_DIR`, else

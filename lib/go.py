@@ -7,7 +7,7 @@ from .context import BIN_DIR, BUILD_DIR, CANDIDATE, ENV, HOST, ROOT, fail, run, 
 #: The programs of build and their packages in src/.
 PROGRAMS = (("simple-ca", "."), ("request-cert", "./cmd/request-cert"), ("token-setup", "./cmd/token-setup"),
             ("request-token", "./cmd/request-token"), ("simple-ca-wif", "./cmd/simple-ca-wif"),
-            ("simple-ca-lite", "./cmd/simple-ca-lite"))
+            ("simple-ca-lite", "./cmd/simple-ca-lite"), ("simple-ca-convert", "./cmd/simple-ca-convert"))
 
 
 def _go_build(output, package):

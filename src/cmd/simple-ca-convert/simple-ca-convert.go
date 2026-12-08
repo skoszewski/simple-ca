@@ -21,8 +21,7 @@
 // SOFTWARE.
 
 // Command simple-ca-convert converts the CAs of a simple-ca tree from the database of openssl ca,
-// index.txt and crlnumber, to certificates-db.json and crl-db.json. It is run from its source with
-// go run simple-ca-convert.go.
+// index.txt and crlnumber, to certificates-db.json and crl-db.json.
 package main
 
 import (
@@ -92,7 +91,7 @@ func run(args []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("simple-ca-convert", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	fs.Usage = func() {
-		fmt.Fprint(fs.Output(), `Usage: go run simple-ca-convert.go [--ca-dir DIR]
+		fmt.Fprint(fs.Output(), `Usage: simple-ca-convert [--ca-dir DIR]
 
 Converts the root CA of DIR and its issuing CAs from index.txt and crlnumber of openssl ca to
 certificates-db.json and crl-db.json, renames index.txt, index.txt.attr and crlnumber to

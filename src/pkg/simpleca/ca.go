@@ -99,7 +99,7 @@ func CheckConverted(caDir string) error {
 	}
 	for _, dir := range dirs {
 		if FileExists(filepath.Join(dir, "index.txt")) && !FileExists(filepath.Join(dir, CertificatesDBFile)) {
-			return fmt.Errorf("%q holds index.txt of openssl ca and no %s: %w; convert it with go run simple-ca-convert.go --ca-dir %q in src/cmd/simple-ca-convert",
+			return fmt.Errorf("%q holds index.txt of openssl ca and no %s: %w; convert it with simple-ca-convert --ca-dir %q",
 				dir, CertificatesDBFile, ErrNotConverted, rootDir)
 		}
 	}
