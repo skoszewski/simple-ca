@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.33.0
+
+feature: simple-ca-trust adds a root CA alone, verifies the issuing CAs against it, asks to confirm
+its fingerprint, and downloads the CAs from serve with --ca-url.
+
+- simple-ca-trust finds the root CA by its key identifiers and no longer verifies it with itself, so
+  Windows and macOS add a valid self-signed root CA, also alone, without issuing CAs.
+- Each issuing CA must have the root CA's subject key identifier as its authority key identifier and
+  is verified with the root CA as its only trust anchor; a refused CA is reported with the reason
+  the platform gives.
+- `add` prints the fingerprint of the root CA and asks `Add this root CA? [y/N]`; `--fingerprint`
+  replaces the question for scripts.
+- `--ca-url URL` downloads `ca_bundle.pem` from `serve` instead of `--ca-dir` or `--file`, and
+  `--insecure` skips the verification of the server's TLS certificate.
+
 ## 1.32.0
 
 feature: serve offers the CA bundle as an Apple configuration profile at /trust.mobileconfig, which

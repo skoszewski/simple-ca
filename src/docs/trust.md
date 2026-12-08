@@ -14,13 +14,13 @@ platform's own toolset:
 | Linux | `src/cmd/simple-ca-trust/` | Go | the system trust anchors |
 
 ```sh
-simple-ca-trust add    [--user | --machine] [--ca-dir DIR | --file FILE] [--fingerprint SHA256]
-simple-ca-trust remove [--user | --machine] [--ca-dir DIR | --file FILE | --fingerprint SHA256]
+simple-ca-trust add    [--user | --machine] [--ca-dir DIR | --file FILE | --ca-url URL [--insecure]] [--fingerprint SHA256]
+simple-ca-trust remove [--user | --machine] [--ca-dir DIR | --file FILE | --ca-url URL [--insecure] | --fingerprint SHA256]
 simple-ca-trust list   [--user | --machine]
 simple-ca-trust --version
 ```
 
-## The CA directory or file
+## The CA directory, file or URL
 
 `--ca-dir` is the directory of the root CA or of one of its issuing CAs, as for `simple-ca`; it
 defaults to `$SIMPLE_CA_DIR`, else the working directory. The CAs are read from `ca_bundle.pem`
@@ -29,24 +29,45 @@ when its `ca_cert.pem` is that of an issuing CA.
 
 `--file` names the certificates directly instead: the root CA certificate, such as
 `ca_cert.pem` of the root CA, or a CA bundle such as `ca_bundle.pem`, PEM or DER, under any
-name. It cannot be given with `--ca-dir`.
+name.
 
-On a machine without the CA, use a copy of `ca_bundle.pem` or of the root CA's `ca_cert.pem`,
-which `serve` publishes at `/ca_bundle.pem` and `/ca_cert.pem`; iPhones and iPads install the
-trust of the CAs from the Apple configuration profile `serve` publishes at
-`/trust.mobileconfig`, see [serve](serve.md). `add` prints the SHA-256
-fingerprint of the root CA it adds; with `--fingerprint`, given the fingerprint
-`simple-ca ca show` prints on the CA's machine, or the Info dialog of the index page of `serve`
-shows, with or without its colons, it adds nothing unless the root CA has it:
+`--ca-url` downloads them from `serve` instead: the URL of the server, scheme and host with an
+optional port, or that URL and `/NAME` of one of its issuing CAs, such as
+`https://pki.example.com/servers`; either way, `/ca_bundle.pem` of the server is downloaded, the
+root CA and all its issuing CAs. An `https` server whose own certificate is issued by the CA is
+not trusted before the CA is; `--insecure` downloads without verifying the server's certificate,
+as curl's `--insecure`, which the fingerprint of the root CA makes safe.
+
+Only one of `--ca-dir`, `--file` and `--ca-url` is given. iPhones and iPads install the trust of
+the CAs from the Apple configuration profile `serve` publishes at `/trust.mobileconfig`, see
+[serve](serve.md).
+
+## The fingerprint of the root CA
+
+A root CA signs its own certificate, so nothing but its fingerprint verifies it. `add` prints the
+SHA-256 fingerprint of the root CA and asks `Add this root CA? [y/N]`; compare the fingerprint
+with the one `simple-ca ca show` prints on the CA's machine, or the Info dialog of the index page
+of `serve` shows, and answer `y` to add the CAs. Any other answer, or no input, adds nothing.
+
+A script gives the fingerprint with `--fingerprint` instead, with or without its colons: `add`
+then asks nothing, and adds nothing unless the root CA has it:
 
 ```sh
 FINGERPRINT=7C:3A:...:9E
-simple-ca-trust add --file ca_bundle.pem --fingerprint "$FINGERPRINT"
+simple-ca-trust add --ca-url https://pki.example.com --fingerprint "$FINGERPRINT"
 ```
 
-The certificates must hold exactly one root CA, a CA certificate signed by its own key; every
-other certificate among them must be a CA certificate the root CA signed. Certificates that do
-not are refused before anything is changed.
+## The certificates
+
+The certificates are CA certificates, exactly one of them a root CA: the CA certificate with a
+subject key identifier and an authority key identifier that is absent or the same. Its signature
+and validity are not checked; its fingerprint is. A root CA alone is enough, for a lab with no
+issuing CAs.
+
+Every other certificate is an issuing CA of the root CA: its authority key identifier is the
+subject key identifier of the root CA, and the platform verifies it with the root CA as its only
+trust anchor, its signature, validity and constraints, without a revocation check. Certificates
+that are not are refused, with the reason, before anything is changed.
 
 ## A re-created root CA
 
@@ -64,7 +85,7 @@ choose the former. Remove the former one by its fingerprint from `list`.
 - `remove` removes the CAs of the bundle, and the trust of its root CA. With
   `--fingerprint SHA256` it removes instead the CA `simple-ca-trust` added with that SHA-256
   fingerprint, as `list` writes it, with or without its colons, without the CA's files; it
-  cannot be given with `--ca-dir` or `--file`.
+  cannot be given with `--ca-dir`, `--file` or `--ca-url`. `remove` asks nothing.
 - `list` lists the CAs `simple-ca-trust` added, with their role, subject, expiry and SHA-256
   fingerprint, written as `simple-ca ca show` writes it. On macOS, a root CA without its trust
   settings has the role `root CA, not trusted`.

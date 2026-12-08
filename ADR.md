@@ -28,15 +28,29 @@ The issuing CAs are added with the root CA on every platform. Windows and macOS 
 intermediate CAs, which are trusted only through the root CA; Linux has no store for
 intermediate CAs, so there they are trust anchors of their own, like the root CA.
 
-## simple-ca-trust reads a local CA directory or file only
+## simple-ca-trust confirms the fingerprint of every root CA it adds
 
 `simple-ca-trust` finds its CAs as every `simple-ca` command does, from `--ca-dir`,
-`$SIMPLE_CA_DIR` or the working directory, and reads `ca_bundle.pem` of the root CA, or takes
-the root CA certificate or a bundle named with `--file`, as a machine without the CA has it. It
-downloads nothing: a root CA fetched
-over the network can be replaced on the way, and adding a replaced root CA to the trust store is
-the compromise the store exists to prevent, so the guide tells to compare the fingerprint of a
-copied root CA with the one `simple-ca ca show` prints.
+`$SIMPLE_CA_DIR` or the working directory, and reads `ca_bundle.pem` of the root CA; it takes
+the root CA certificate or a bundle named with `--file`, as a machine without the CA has it, or
+downloads `ca_bundle.pem` from `serve` with `--ca-url`. A root CA copied or downloaded can be
+replaced on the way, and adding a replaced root CA to the trust store is the compromise the
+store exists to prevent. So `add` asks the user to confirm the fingerprint of the root CA, which
+`simple-ca ca show` prints on the CA's machine, and a script gives the fingerprint with
+`--fingerprint` instead of the answer. The fingerprint is what makes the download safe, so
+`--insecure` may skip the verification of the server's TLS certificate, which is usually issued
+by the CA the machine does not trust yet.
+
+## simple-ca-trust verifies the issuing CAs against the root CA
+
+A root CA signs its own certificate, so verifying it with itself proves nothing, and the
+platforms' validation of such a chain refused valid root CAs, as Windows did. The root CA is
+therefore identified by its key identifiers, a subject key identifier and an authority key
+identifier that is absent or the same, and verified by its fingerprint alone; a root CA alone,
+as in a lab, is added so. Every other certificate must be an issuing CA of that root CA: its
+authority key identifier is the root CA's subject key identifier, and the platform's own chain
+building verifies it with the root CA as the only trust anchor, its signature, validity and
+constraints, so a bundle that mixes CAs or holds a broken issuing CA changes nothing.
 
 ## One kind of token, with scopes, opens the signing API and the web pages
 

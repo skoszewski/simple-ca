@@ -42,14 +42,29 @@ struct CA {
     let root: Bool
 }
 
+/// AnyServer accepts the TLS certificate of every server, for --insecure.
+final class AnyServer: NSObject, URLSessionDelegate, Sendable {
+    func urlSession(_ session: URLSession, didReceive challenge: URLAuthenticationChallenge) async
+        -> (URLSession.AuthChallengeDisposition, URLCredential?)
+    {
+        guard challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust,
+            let trust = challenge.protectionSpace.serverTrust
+        else {
+            return (.performDefaultHandling, nil)
+        }
+        return (.useCredential, URLCredential(trust: trust))
+    }
+}
+
 let usageText = """
-    Usage: simple-ca-trust add [--user | --machine] [--ca-dir DIR | --file FILE] [--fingerprint SHA256]
-           simple-ca-trust remove [--user | --machine] [--ca-dir DIR | --file FILE | --fingerprint SHA256]
+    Usage: simple-ca-trust add [--user | --machine] [--ca-dir DIR | --file FILE | --ca-url URL [--insecure]] [--fingerprint SHA256]
+           simple-ca-trust remove [--user | --machine] [--ca-dir DIR | --file FILE | --ca-url URL [--insecure] | --fingerprint SHA256]
            simple-ca-trust list [--user | --machine]
            simple-ca-trust --version
 
     Commands:
-      add     adds the root CA and the issuing CAs of the CA to a keychain, and trusts the root CA
+      add     adds the root CA and the issuing CAs of the CA to a keychain, and trusts the root CA,
+              once its fingerprint is confirmed
       remove  removes them and the trust, or with --fingerprint the CA it added with that fingerprint
       list    lists the CAs it added
 
@@ -61,7 +76,10 @@ let usageText = """
       --machine             the System keychain and the trust settings of all users; needs root
       --ca-dir DIR          the root or an issuing CA directory (default: SIMPLE_CA_DIR, else .)
       --file FILE           the root CA certificate or a CA bundle, PEM or DER
-      --fingerprint SHA256  add: the fingerprint the root CA must have; remove: the CA to remove
+      --ca-url URL          the URL of simple-ca serve, whose ca_bundle.pem is downloaded
+      --insecure            does not verify the TLS certificate of the server of --ca-url
+      --fingerprint SHA256  add: the fingerprint the root CA must have, instead of the question;
+                            remove: the CA to remove
 
     """
 
@@ -85,25 +103,40 @@ func isCA(_ certificate: SecCertificate) -> Bool {
     }
 }
 
-/// chains reports whether certificate is valid with anchor as its only trusted root.
-func chains(_ certificate: SecCertificate, to anchor: SecCertificate) -> Bool {
+/// failure returns nil when certificate is valid with anchor as its only trusted root, else the
+/// reason it is not.
+func failure(_ certificate: SecCertificate, anchor: SecCertificate) -> String? {
     var trust: SecTrust?
-    guard SecTrustCreateWithCertificates(certificate, SecPolicyCreateBasicX509(), &trust) == errSecSuccess, let trust else {
-        return false
+    let status = SecTrustCreateWithCertificates(certificate, SecPolicyCreateBasicX509(), &trust)
+    guard status == errSecSuccess, let trust else {
+        return message(status)
     }
     SecTrustSetAnchorCertificates(trust, [anchor] as CFArray)
     SecTrustSetAnchorCertificatesOnly(trust, true)
-    return SecTrustEvaluateWithError(trust, nil)
+    var error: CFError?
+    if SecTrustEvaluateWithError(trust, &error) {
+        return nil
+    }
+    return error.map { CFErrorCopyDescription($0) as String } ?? "it is not trusted"
 }
 
-/// isSelfSigned reports whether the subject of certificate is its issuer.
-func isSelfSigned(_ certificate: SecCertificate) -> Bool {
-    guard let subject = SecCertificateCopyNormalizedSubjectSequence(certificate),
-        let issuer = SecCertificateCopyNormalizedIssuerSequence(certificate)
-    else {
+/// keyIdentifier returns the key identifier of the extension oid of certificate, its subject or
+/// its authority key identifier, or nil when it has none.
+func keyIdentifier(_ certificate: SecCertificate, _ oid: CFString) -> Data? {
+    let values = SecCertificateCopyValues(certificate, [oid] as CFArray, nil) as? [String: [String: Any]]
+    let fields = values?[oid as String]?[kSecPropertyKeyValue as String] as? [[String: Any]] ?? []
+    let field = fields.first { $0[kSecPropertyKeyLabel as String] as? String == "Key Identifier" }
+    return field?[kSecPropertyKeyValue as String] as? Data
+}
+
+/// isRoot reports whether certificate is a root CA: it has a subject key identifier, and its
+/// authority key identifier is absent or the same.
+func isRoot(_ certificate: SecCertificate) -> Bool {
+    guard let subject = keyIdentifier(certificate, kSecOIDSubjectKeyIdentifier) else {
         return false
     }
-    return (subject as Data) == (issuer as Data)
+    let authority = keyIdentifier(certificate, kSecOIDAuthorityKeyIdentifier)
+    return authority == nil || authority == subject
 }
 
 /// certificates returns the certificates of the PEM file at path, or of the DER file holding one,
@@ -115,6 +148,11 @@ func certificates(atPath path: String) throws -> [SecCertificate]? {
     guard let data = FileManager.default.contents(atPath: path) else {
         throw Failure(message: "\(path): cannot be read")
     }
+    return try certificates(in: data, of: path)
+}
+
+/// certificates returns the certificates of the PEM data of path, or of data in DER holding one.
+func certificates(in data: Data, of path: String) throws -> [SecCertificate] {
     var ders: [Data] = []
     if let text = String(data: data, encoding: .ascii), text.contains("-----BEGIN CERTIFICATE-----") {
         for block in text.components(separatedBy: "-----BEGIN CERTIFICATE-----").dropFirst() {
@@ -137,20 +175,20 @@ func certificates(atPath path: String) throws -> [SecCertificate]? {
     return certificates
 }
 
-/// loadCAs returns the CAs in the PEM or DER file at path, the root CA first: the file must hold
-/// exactly one CA certificate signed by its own key, and every other certificate must be a CA
-/// certificate signed by it.
-func loadCAs(_ path: String) throws -> [CA] {
-    guard let certificates = try certificates(atPath: path) else {
-        throw Failure(message: "\(path): no such file")
-    }
+/// loadCAs returns the CAs in the PEM or DER data of path, the root CA first. The data must hold
+/// CA certificates alone, exactly one of them a root CA, which cannot be verified but by its
+/// fingerprint. Every other certificate must be an issuing CA of the root CA: its authority key
+/// identifier is the subject key identifier of the root CA, and it is verified with the root CA
+/// as its only trust anchor.
+func loadCAs(_ path: String, _ data: Data) throws -> [CA] {
+    let certificates = try certificates(in: data, of: path)
     var root: SecCertificate?
     for certificate in certificates {
         let subject = SecCertificateCopySubjectSummary(certificate) as String? ?? "?"
         if !isCA(certificate) {
             throw Failure(message: "\(path): \(subject) is not a CA certificate")
         }
-        if isSelfSigned(certificate) && chains(certificate, to: certificate) {
+        if isRoot(certificate) {
             if let root {
                 let other = SecCertificateCopySubjectSummary(root) as String? ?? "?"
                 throw Failure(message: "\(path): more than one root CA: \(other) and \(subject)")
@@ -159,14 +197,18 @@ func loadCAs(_ path: String) throws -> [CA] {
         }
     }
     guard let root else {
-        throw Failure(message: "\(path): no root CA, a CA certificate signed by its own key")
+        throw Failure(message: "\(path): no root CA, a CA certificate whose authority key identifier is its own")
     }
     var cas = [CA(certificate: root, subject: SecCertificateCopySubjectSummary(root) as String? ?? "?",
                   fingerprint: fingerprint(root), root: true)]
+    let rootKeyIdentifier = keyIdentifier(root, kSecOIDSubjectKeyIdentifier)
     for certificate in certificates where certificate != root {
         let subject = SecCertificateCopySubjectSummary(certificate) as String? ?? "?"
-        if !chains(certificate, to: root) {
-            throw Failure(message: "\(path): \(subject) is not signed by the root CA \(cas[0].subject)")
+        if keyIdentifier(certificate, kSecOIDAuthorityKeyIdentifier) != rootKeyIdentifier {
+            throw Failure(message: "\(path): \(subject) is not issued by the root CA \(cas[0].subject)")
+        }
+        if let reason = failure(certificate, anchor: root) {
+            throw Failure(message: "\(path): \(subject) is not verified by the root CA \(cas[0].subject): \(reason)")
         }
         cas.append(CA(certificate: certificate, subject: subject, fingerprint: fingerprint(certificate), root: false))
     }
@@ -212,7 +254,7 @@ func added(to keychain: SecKeychain) throws -> [SecCertificate] {
     }
 }
 
-func run(_ arguments: [String]) throws {
+func run(_ arguments: [String]) async throws {
     guard let command = arguments.first else {
         throw Failure(message: "", usage: true)
     }
@@ -232,6 +274,8 @@ func run(_ arguments: [String]) throws {
     var machine = false
     var caDir = ""
     var file = ""
+    var caURL = ""
+    var insecure = false
     var wanted = ""
     var rest = Array(arguments.dropFirst())
     while let option = rest.first, option.hasPrefix("-") {
@@ -241,12 +285,16 @@ func run(_ arguments: [String]) throws {
             machine = true
         case "--user", "-user":
             machine = false
-        case "--ca-dir", "-ca-dir", "--file", "-file", "--fingerprint", "-fingerprint":
+        case "--insecure", "-insecure":
+            insecure = true
+        case "--ca-dir", "-ca-dir", "--file", "-file", "--ca-url", "-ca-url", "--fingerprint", "-fingerprint":
             guard let value = rest.first else {
                 throw Failure(message: "simple-ca-trust \(command): \(option) needs a value", usage: true)
             }
             if option.hasSuffix("ca-dir") {
                 caDir = value
+            } else if option.hasSuffix("ca-url") {
+                caURL = value
             } else if option.hasSuffix("fingerprint") {
                 wanted = value
             } else {
@@ -257,6 +305,8 @@ func run(_ arguments: [String]) throws {
             wanted = String(option.drop(while: { $0 != "=" }).dropFirst())
         case let option where option.hasPrefix("--ca-dir=") || option.hasPrefix("-ca-dir="):
             caDir = String(option.drop(while: { $0 != "=" }).dropFirst())
+        case let option where option.hasPrefix("--ca-url=") || option.hasPrefix("-ca-url="):
+            caURL = String(option.drop(while: { $0 != "=" }).dropFirst())
         case let option where option.hasPrefix("--file=") || option.hasPrefix("-file="):
             file = String(option.drop(while: { $0 != "=" }).dropFirst())
         case "-h", "-help", "--help":
@@ -269,14 +319,31 @@ func run(_ arguments: [String]) throws {
     if !rest.isEmpty {
         throw Failure(message: "simple-ca-trust \(command): wrong number of arguments", usage: true)
     }
-    if !caDir.isEmpty && !file.isEmpty {
-        throw Failure(message: "simple-ca-trust \(command): --ca-dir and --file cannot be given together", usage: true)
+    if command == "list" && (!wanted.isEmpty || !caDir.isEmpty || !file.isEmpty || !caURL.isEmpty || insecure) {
+        throw Failure(message: "simple-ca-trust list: --ca-dir, --file, --ca-url, --insecure and --fingerprint are options of add and remove",
+                      usage: true)
     }
-    if !wanted.isEmpty && command == "list" {
-        throw Failure(message: "simple-ca-trust list: --fingerprint is an option of add and remove", usage: true)
+    if !wanted.isEmpty && command == "remove" && (!caDir.isEmpty || !file.isEmpty || !caURL.isEmpty) {
+        throw Failure(message: "simple-ca-trust remove: --fingerprint cannot be given with --ca-dir, --file or --ca-url", usage: true)
     }
-    if !wanted.isEmpty && command == "remove" && (!caDir.isEmpty || !file.isEmpty) {
-        throw Failure(message: "simple-ca-trust remove: --fingerprint cannot be given with --ca-dir or --file", usage: true)
+    if [caDir, file, caURL].filter({ !$0.isEmpty }).count > 1 {
+        throw Failure(message: "simple-ca-trust \(command): only one of --ca-dir, --file and --ca-url can be given", usage: true)
+    }
+    if insecure && caURL.isEmpty {
+        throw Failure(message: "simple-ca-trust \(command): --insecure is an option of --ca-url", usage: true)
+    }
+    // The server of --ca-url: the URL of serve, or that of one of its issuing CAs, /NAME.
+    var server: URL?
+    if !caURL.isEmpty {
+        guard var components = URLComponents(string: caURL), ["http", "https"].contains(components.scheme),
+            components.host?.isEmpty == false, components.user == nil, components.query == nil, components.fragment == nil,
+            !components.path.trimmingCharacters(in: CharacterSet(charactersIn: "/")).contains("/")
+        else {
+            throw Failure(message: "simple-ca-trust \(command): --ca-url \(caURL) is not the URL of a server or of one of its issuing CAs, "
+                + "such as https://pki.example.com or https://pki.example.com/NAME", usage: true)
+        }
+        components.path = "/ca_bundle.pem"
+        server = components.url
     }
     let plain = { (value: String) in value.replacingOccurrences(of: ":", with: "").replacingOccurrences(of: " ", with: "").uppercased() }
     if !wanted.isEmpty && command == "remove" && (plain(wanted).count != 64 || !plain(wanted).allSatisfy(\.isHexDigit)) {
@@ -293,7 +360,7 @@ func run(_ arguments: [String]) throws {
         var rows = [["ROLE", "SUBJECT", "EXPIRES", "SHA-256"]]
         for certificate in try added(to: store) {
             var role = "issuing CA"
-            if isSelfSigned(certificate) {
+            if isRoot(certificate) {
                 var settings: CFArray?
                 role = SecTrustSettingsCopyTrustSettings(certificate, domain, &settings) == errSecSuccess
                     ? "root CA" : "root CA, not trusted"
@@ -313,31 +380,66 @@ func run(_ arguments: [String]) throws {
     if command == "remove" && !wanted.isEmpty {
         cas = try added(to: store).filter { plain(fingerprint($0)) == plain(wanted) }.map {
             CA(certificate: $0, subject: SecCertificateCopySubjectSummary($0) as String? ?? "?", fingerprint: fingerprint($0),
-               root: isSelfSigned($0))
+               root: isRoot($0))
         }
         if cas.isEmpty {
             throw Failure(message: "the keychain holds no CA with the fingerprint \(wanted) that simple-ca-trust added")
         }
     } else {
-        if file.isEmpty {
+        var data: Data?
+        if let server {
+            file = server.absoluteString
+            let configuration = URLSessionConfiguration.ephemeral
+            configuration.timeoutIntervalForResource = 30
+            let session = URLSession(configuration: configuration, delegate: insecure ? AnyServer() : nil, delegateQueue: nil)
+            let body: Data
+            let response: URLResponse
+            do {
+                (body, response) = try await session.data(from: server)
+            } catch {
+                throw Failure(message: "\(file): \(error.localizedDescription)")
+            }
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            guard status == 200 else {
+                throw Failure(message: "\(file): \(status) \(HTTPURLResponse.localizedString(forStatusCode: status))")
+            }
+            data = body
+        } else if file.isEmpty {
             if caDir.isEmpty {
                 caDir = ProcessInfo.processInfo.environment["SIMPLE_CA_DIR"] ?? ""
             }
             var dir = URL(fileURLWithPath: caDir.isEmpty ? FileManager.default.currentDirectoryPath : caDir).standardizedFileURL
 
-            // The directory of an issuing CA, whose certificate is not self-signed, is in that of its root CA.
+            // The directory of an issuing CA is in that of its root CA.
             if let certificate = try certificates(atPath: dir.appendingPathComponent("ca_cert.pem").path)?.first,
-                !isSelfSigned(certificate)
+                !isRoot(certificate)
             {
                 dir = dir.deletingLastPathComponent()
             }
             file = dir.appendingPathComponent("ca_bundle.pem").path
         }
-        cas = try loadCAs(file)
+        if data == nil {
+            guard FileManager.default.fileExists(atPath: file) else {
+                throw Failure(message: "\(file): no such file")
+            }
+            guard let contents = FileManager.default.contents(atPath: file) else {
+                throw Failure(message: "\(file): cannot be read")
+            }
+            data = contents
+        }
+        cas = try loadCAs(file, data!)
         if command == "add", let root = cas.first(where: { $0.root }) {
             print("root CA \(root.subject), SHA-256 fingerprint \(root.fingerprint)")
             if !wanted.isEmpty && plain(wanted) != plain(root.fingerprint) {
                 throw Failure(message: "the root CA in \(file) does not have the fingerprint of --fingerprint; nothing was added")
+            }
+            // Without --fingerprint, the user compares the fingerprint with that of the CA.
+            if wanted.isEmpty {
+                FileHandle.standardError.write(Data("Add this root CA? [y/N] ".utf8))
+                let answer = (readLine() ?? "").trimmingCharacters(in: .whitespaces).lowercased()
+                if answer != "y" && answer != "yes" {
+                    throw Failure(message: "the root CA was not confirmed; nothing was added")
+                }
             }
         }
     }
@@ -406,7 +508,7 @@ func run(_ arguments: [String]) throws {
 }
 
 do {
-    try run(Array(CommandLine.arguments.dropFirst()))
+    try await run(Array(CommandLine.arguments.dropFirst()))
 } catch let failure as Failure {
     if failure.usage {
         if !failure.message.isEmpty {

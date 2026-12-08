@@ -25,15 +25,20 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"crypto/sha256"
+	"crypto/tls"
 	"crypto/x509"
 	"encoding/hex"
 	"encoding/pem"
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"io/fs"
+	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -71,13 +76,17 @@ var layouts = []layout{
 // goos is the operating system simple-ca-trust runs on.
 var goos = runtime.GOOS
 
-const usage = `Usage: simple-ca-trust add [--machine] [--ca-dir DIR | --file FILE] [--fingerprint SHA256]
-       simple-ca-trust remove [--machine] [--ca-dir DIR | --file FILE | --fingerprint SHA256]
+// stdin is where add reads the answer to its question whether the root CA is to be added.
+var stdin io.Reader = os.Stdin
+
+const usage = `Usage: simple-ca-trust add [--machine] [--ca-dir DIR | --file FILE | --ca-url URL [--insecure]] [--fingerprint SHA256]
+       simple-ca-trust remove [--machine] [--ca-dir DIR | --file FILE | --ca-url URL [--insecure] | --fingerprint SHA256]
        simple-ca-trust list [--machine]
        simple-ca-trust --version
 
 Commands:
-  add     adds the root CA and the issuing CAs of the CA to the system trust store
+  add     adds the root CA and the issuing CAs of the CA to the system trust store, once its
+          fingerprint is confirmed
   remove  removes them, or with --fingerprint the CA it added with that fingerprint
   list    lists the CAs it added
 
@@ -87,7 +96,10 @@ Options:
   --machine             the system trust store, the default; needs root
   --ca-dir DIR          the root or an issuing CA directory (default: SIMPLE_CA_DIR, else .)
   --file FILE           the root CA certificate or a CA bundle, PEM or DER
-  --fingerprint SHA256  add: the fingerprint the root CA must have; remove: the CA to remove
+  --ca-url URL          the URL of simple-ca serve, whose ca_bundle.pem is downloaded
+  --insecure            does not verify the TLS certificate of the server of --ca-url
+  --fingerprint SHA256  add: the fingerprint the root CA must have, instead of the question;
+                        remove: the CA to remove
 `
 
 func run(args []string) error {
@@ -122,6 +134,8 @@ func run(args []string) error {
 	user := flags.Bool("user", false, "the store of the current user, which Linux does not have")
 	caDir := flags.String("ca-dir", "", "directory of the root CA or of one of its issuing CAs")
 	file := flags.String("file", "", "the root CA certificate or a CA bundle, instead of --ca-dir")
+	caURL := flags.String("ca-url", "", "the URL of simple-ca serve, whose ca_bundle.pem is downloaded")
+	insecure := flags.Bool("insecure", false, "do not verify the TLS certificate of the server of --ca-url")
 	wanted := flags.String("fingerprint", "", "the SHA-256 fingerprint of the root CA added, or of the CA removed")
 	if err := flags.Parse(args[1:]); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -129,21 +143,37 @@ func run(args []string) error {
 		}
 		return errUsage
 	}
-	if *wanted != "" && command == "list" {
-		fmt.Fprintf(os.Stderr, "simple-ca-trust list: --fingerprint is an option of add and remove\n\n%s", usage)
+	if command == "list" && (*wanted != "" || *caDir != "" || *file != "" || *caURL != "" || *insecure) {
+		fmt.Fprintf(os.Stderr, "simple-ca-trust list: --ca-dir, --file, --ca-url, --insecure and --fingerprint are options of add and remove\n\n%s", usage)
 		return errUsage
 	}
-	if *wanted != "" && command == "remove" && (*caDir != "" || *file != "") {
-		fmt.Fprintf(os.Stderr, "simple-ca-trust remove: --fingerprint cannot be given with --ca-dir or --file\n\n%s", usage)
+	if *wanted != "" && command == "remove" && (*caDir != "" || *file != "" || *caURL != "") {
+		fmt.Fprintf(os.Stderr, "simple-ca-trust remove: --fingerprint cannot be given with --ca-dir, --file or --ca-url\n\n%s", usage)
 		return errUsage
 	}
 	if flags.NArg() != 0 {
 		fmt.Fprintf(os.Stderr, "simple-ca-trust %s: wrong number of arguments\n\n%s", command, usage)
 		return errUsage
 	}
-	if *caDir != "" && *file != "" {
-		fmt.Fprintf(os.Stderr, "simple-ca-trust %s: --ca-dir and --file cannot be given together\n\n%s", command, usage)
+	if len(slices.DeleteFunc([]string{*caDir, *file, *caURL}, func(s string) bool { return s == "" })) > 1 {
+		fmt.Fprintf(os.Stderr, "simple-ca-trust %s: only one of --ca-dir, --file and --ca-url can be given\n\n%s", command, usage)
 		return errUsage
+	}
+	if *insecure && *caURL == "" {
+		fmt.Fprintf(os.Stderr, "simple-ca-trust %s: --insecure is an option of --ca-url\n\n%s", command, usage)
+		return errUsage
+	}
+	// The server of --ca-url: the URL of serve, or that of one of its issuing CAs, /NAME.
+	var server *url.URL
+	if *caURL != "" {
+		u, err := url.Parse(*caURL)
+		if err != nil || u.Scheme != "http" && u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" ||
+			u.Fragment != "" || strings.Contains(strings.Trim(u.Path, "/"), "/") {
+			fmt.Fprintf(os.Stderr, "simple-ca-trust %s: --ca-url %q is not the URL of a server or of one of its issuing CAs, "+
+				"such as https://pki.example.com or https://pki.example.com/NAME\n\n%s", command, *caURL, usage)
+			return errUsage
+		}
+		server = &url.URL{Scheme: u.Scheme, Host: u.Host, Path: "/ca_bundle.pem"}
 	}
 	if *user {
 		fmt.Fprintln(os.Stderr, "simple-ca-trust: Linux has only the system trust store; --user is not available")
@@ -188,7 +218,25 @@ func run(args []string) error {
 		cas = stored[:1]
 	} else {
 		path := *file
-		if path == "" {
+		var data []byte
+		if server != nil {
+			path = server.String()
+			transport := http.DefaultTransport.(*http.Transport).Clone()
+			transport.TLSClientConfig = &tls.Config{InsecureSkipVerify: *insecure}
+			client := &http.Client{Transport: transport, Timeout: 30 * time.Second}
+			resp, err := client.Get(path)
+			if err != nil {
+				return err
+			}
+			data, err = io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+			resp.Body.Close()
+			if err != nil {
+				return fmt.Errorf("%s: %w", path, err)
+			}
+			if resp.StatusCode != http.StatusOK {
+				return fmt.Errorf("%s: %s", path, resp.Status)
+			}
+		} else if path == "" {
 			dir := *caDir
 			if dir == "" {
 				dir = os.Getenv("SIMPLE_CA_DIR")
@@ -201,15 +249,21 @@ func run(args []string) error {
 				return err
 			}
 
-			// The directory of an issuing CA, whose certificate is not self-signed, is in that of its root CA.
-			if certs, err := readCerts(filepath.Join(dir, "ca_cert.pem")); err == nil && !bytes.Equal(certs[0].RawSubject, certs[0].RawIssuer) {
+			// The directory of an issuing CA is in that of its root CA.
+			if certs, err := readCerts(filepath.Join(dir, "ca_cert.pem")); err == nil && !isRoot(certs[0]) {
 				dir = filepath.Dir(dir)
 			} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
 				return err
 			}
 			path = filepath.Join(dir, "ca_bundle.pem")
 		}
-		root, issuing, err := loadCAs(path)
+		if data == nil {
+			var err error
+			if data, err = os.ReadFile(path); err != nil {
+				return err
+			}
+		}
+		root, issuing, err := loadCAs(path, data)
 		if err != nil {
 			return err
 		}
@@ -218,13 +272,21 @@ func run(args []string) error {
 			if *wanted != "" && plain(*wanted) != plain(fingerprint(root)) {
 				return fmt.Errorf("the root CA in %q does not have the fingerprint of --fingerprint; nothing was added", path)
 			}
+			// Without --fingerprint, the user compares the fingerprint with that of the CA.
+			if *wanted == "" {
+				fmt.Fprint(os.Stderr, "Add this root CA? [y/N] ")
+				answer, _ := bufio.NewReader(stdin).ReadString('\n')
+				if answer = strings.ToLower(strings.TrimSpace(answer)); answer != "y" && answer != "yes" {
+					return errors.New("the root CA was not confirmed; nothing was added")
+				}
+			}
 		}
 		cas = append([]*x509.Certificate{root}, issuing...)
 	}
 	changed := false
 	for _, cert := range cas {
 		role := "issuing CA"
-		if bytes.Equal(cert.RawSubject, cert.RawIssuer) {
+		if isRoot(cert) {
 			role = "root CA"
 		}
 		path := filepath.Join(store.dir, fileName(cert))
@@ -285,11 +347,19 @@ func fingerprint(cert *x509.Certificate) string {
 	return strings.Join(pairs, ":")
 }
 
-// loadCAs returns the root CA in the PEM or DER file at path and the issuing CAs it signed: the
-// file must hold exactly one CA certificate signed by its own key, and every other certificate
-// must be a CA certificate signed by it.
-func loadCAs(path string) (*x509.Certificate, []*x509.Certificate, error) {
-	certs, err := readCerts(path)
+// isRoot reports whether cert is a root CA: it has a subject key identifier, and its authority key
+// identifier is absent or the same.
+func isRoot(cert *x509.Certificate) bool {
+	return len(cert.SubjectKeyId) > 0 && (len(cert.AuthorityKeyId) == 0 || bytes.Equal(cert.AuthorityKeyId, cert.SubjectKeyId))
+}
+
+// loadCAs returns the root CA in the PEM or DER data of path and its issuing CAs. The data must
+// hold CA certificates alone, exactly one of them a root CA, which cannot be verified but by its
+// fingerprint. Every other certificate must be an issuing CA of the root CA: its authority key
+// identifier is the subject key identifier of the root CA, and it is verified with the root CA as
+// its only trust anchor.
+func loadCAs(path string, data []byte) (*x509.Certificate, []*x509.Certificate, error) {
+	certs, err := parseCerts(path, data)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -298,7 +368,7 @@ func loadCAs(path string) (*x509.Certificate, []*x509.Certificate, error) {
 		if !cert.IsCA {
 			return nil, nil, fmt.Errorf("%q: %q is not a CA certificate", path, cert.Subject)
 		}
-		if bytes.Equal(cert.RawSubject, cert.RawIssuer) && cert.CheckSignatureFrom(cert) == nil {
+		if isRoot(cert) {
 			if root != nil {
 				return nil, nil, fmt.Errorf("%q: more than one root CA: %q and %q", path, root.Subject, cert.Subject)
 			}
@@ -306,15 +376,20 @@ func loadCAs(path string) (*x509.Certificate, []*x509.Certificate, error) {
 		}
 	}
 	if root == nil {
-		return nil, nil, fmt.Errorf("%q: no root CA, a CA certificate signed by its own key", path)
+		return nil, nil, fmt.Errorf("%q: no root CA, a CA certificate whose authority key identifier is its own", path)
 	}
+	roots := x509.NewCertPool()
+	roots.AddCert(root)
 	var issuing []*x509.Certificate
 	for _, cert := range certs {
 		if cert == root {
 			continue
 		}
-		if err := cert.CheckSignatureFrom(root); err != nil {
-			return nil, nil, fmt.Errorf("%q: %q is not signed by the root CA %q", path, cert.Subject, root.Subject)
+		if !bytes.Equal(cert.AuthorityKeyId, root.SubjectKeyId) {
+			return nil, nil, fmt.Errorf("%q: %q is not issued by the root CA %q", path, cert.Subject, root.Subject)
+		}
+		if _, err := cert.Verify(x509.VerifyOptions{Roots: roots, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageAny}}); err != nil {
+			return nil, nil, fmt.Errorf("%q: %q is not verified by the root CA %q: %w", path, cert.Subject, root.Subject, err)
 		}
 		issuing = append(issuing, cert)
 	}
@@ -327,6 +402,11 @@ func readCerts(path string) ([]*x509.Certificate, error) {
 	if err != nil {
 		return nil, err
 	}
+	return parseCerts(path, b)
+}
+
+// parseCerts returns the certificates of the PEM data b of path, or of b in DER holding one.
+func parseCerts(path string, b []byte) ([]*x509.Certificate, error) {
 	var certs []*x509.Certificate
 	for rest := b; ; {
 		var block *pem.Block
@@ -383,7 +463,7 @@ func list(dir string) error {
 			return fmt.Errorf("%q: %w", path, err)
 		}
 		role := "issuing CA"
-		if bytes.Equal(cert.RawSubject, cert.RawIssuer) {
+		if isRoot(cert) {
 			role = "root CA"
 		}
 		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", role, printable(cert.Subject.String()), cert.NotAfter.UTC().Format(time.DateTime+" UTC"),
