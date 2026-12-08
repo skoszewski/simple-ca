@@ -212,8 +212,7 @@ account keys it accepts. `LoadKey` reads ML-DSA-65 keys alone, as it reads
 P-256 alone for EC. Certificates and CRLs are pure ML-DSA, which RFC 9881 requires, as Go signs
 them. The private key is the 32-byte seed in PKCS#8 (RFC 9881), which the own PBES2 encryption and
 go-pkcs12 take like any other PKCS#8 key, so encrypted keys and PKCS#12 bundles need no code of
-their own. `openssl ca` signs with pure ML-DSA-65 with the `default_md = sha256` of `openssl.cnf`,
-as a test checks, so the file is the same for every key type.
+their own.
 
 `cert create` makes a key of the type of its CA unless `--key-type` says otherwise, so an EC
 CA gives EC certificates without a flag. An ECDSA key cannot encipher keys (RFC 5480), so the
@@ -242,7 +241,7 @@ default client gets X25519MLKEM768.
 ## Private keys are encrypted as PKCS#8 PBES2 by own code on the standard library
 
 An encrypted key is the `ENCRYPTED PRIVATE KEY` of RFC 5958 with PBES2 (RFC 8018). This is the
-form OpenSSL writes and reads, so `openssl pkey`, `openssl ca` and the servers a leaf key is
+form OpenSSL writes and reads, so `openssl pkey` and the servers a leaf key is
 copied to read it with the passphrase. The legacy `Proc-Type` PEM encryption of
 `x509.EncryptPEMBlock` is deprecated and weak, so it is not used. Go's standard library has
 PBKDF2, AES-CBC and ASN.1, but no encoder of the format, and go-pkcs12 does not export its own,
@@ -285,7 +284,7 @@ caller has none yet, and looks through every CA for the code, as its user may no
 A code that signs a certificate is used up before the certificate is stored: the tokens are saved
 first, as a secret is removed before its value is shown. A failed save stores nothing and leaves
 the code. A certificate that cannot be stored afterwards leaves the code used and a serial in the
-token that `index.txt` lacks, which costs a new code, where the other order lets one code sign
+token that `certificates-db.json` lacks, which costs a new code, where the other order lets one code sign
 again while the first certificate stays recorded.
 
 ## The APIs answer with data, not text
@@ -360,14 +359,42 @@ a backslash too, so paths and the quoted values of the audit log read as they ar
 a check limits already, such as kebab-case names, hex serials and addresses, are printed as
 they are, and the files the programs write keep their own formats.
 
-## index.txt is changed under a lock and replaced at once
+## The certificate and CRL databases are JSON, and openssl ca directories are converted by a program of their own
 
-`serve`, its certificate page and the commands all add to `index.txt` and mark revocations in
-it. Each change reads the file, changes it and writes it back, under the lock of
-`index.txt.lock`, taken as that of `tokens-db.json.lock` is, and the new file replaces the old one
-by a rename, so two processes do not lose each other's entries and an interrupted write leaves the file as it was. A field with a
-tab or a line end is never written, and a request whose subject holds a control character is
-refused where it is read, since the subject is a field of the file.
+A CA keeps its certificates in `certificates-db.json` and its CRLs in `crl-db.json`, in the shape
+of `tokens-db.json`: one object with one array of records. Each record stands alone, so it maps to
+a `jsonb` row of PostgreSQL, with views for its fields, without a parser of its own. The times are
+RFC 3339 in UTC, which JSON and SQL read as times, in one form for every year. The arrays keep the
+order of issue, which a map keyed by serial would lose; the serial is a field of its record and is
+checked to be unique when the file is read.
+
+A certificate record holds the subject key identifier and the SHA-256 of the public key, so a
+certificate can be found by its key without its file, as a key that is used again or a request of
+a known key. The status is `valid` or `revoked`, and expired is derived from the expiry, so the
+file never changes with time alone. The CRLs are recorded, each with its number, times and
+entries, instead of a counter of the next number: the next number follows from them, and the
+history of the CRLs is kept. The CRL number stays a number, a `*big.Int` that JSON writes as a
+number, since RFC 5280 allows up to 20 octets.
+
+simple-ca and simple-ca-lite refuse a CA tree in which any CA directory holds the `index.txt` of
+`openssl ca` and no `certificates-db.json`, and the message names the command that converts it.
+The whole tree is checked, since a CA left unconverted would otherwise drop out of `crl create
+--all` and `serve`, and its CRL would expire without a word. A silent conversion on first use
+would change the files of a running `serve` from a command, and keep the parser of `index.txt` in
+simple-ca for good. `simple-ca-convert` is a program of its own, run with
+`go run simple-ca-convert.go` from the source and shipped in no package, as it is needed once per
+tree; it uses the `cert` package, so its records are those simple-ca writes, and it needs no
+OpenSSL. It reads and checks every CA before it writes anything, and writes the JSON files before
+it renames the old ones, so an interrupted run is completed by the next.
+
+## The certificate database is changed under a lock and replaced at once
+
+`serve`, its certificate page and the commands all add to `certificates-db.json` and mark
+revocations in it. Each change reads the file, changes it and writes it back, under the lock of
+`certificates-db.json.lock`, taken as that of `tokens-db.json.lock` is, and the new file replaces
+the old one by a rename, so two processes do not lose each other's records and an interrupted write
+leaves the file as it was. A request whose subject holds a control character is refused where it
+is read.
 
 ## The files of a CA are locked by the operating system
 
@@ -386,16 +413,16 @@ past the content, since a locked byte cannot be read by others and the content n
 ## The files that change are replaced, synced and keep their mode and owner
 
 `serve` reads `crl.pem` on every request, so it is written to a new file that replaces it. The
-stores that change with use, `index.txt`, `crlnumber`, the CRL, `tokens-db.json`,
+stores that change with use, `certificates-db.json`, `crl-db.json`, the CRL, `tokens-db.json`,
 `secrets-db.json`, `acme.json` and `simple-ca.json`, are all written this way, by one function,
 `simpleca.ReplaceFile`. The new file is synced before the rename and the directory after it, since
 a rename that is not on the disk is lost with the power, and with it a revocation or a used code.
 A file system that cannot sync a directory says so, and that answer is ignored, as the rename has
 happened. Windows syncs no directory.
 
-One CRL of a CA is made at a time, under `crlnumber.lock`, and `index.txt` is read for it under
-its own lock. The number is raised before the CRL is written: an interrupted run then skips a
-number, which RFC 5280 allows, rather than giving two CRLs the same one.
+One CRL of a CA is made at a time, under `crl-db.json.lock`, and `certificates-db.json` is read
+for it under its own lock. The record of the CRL is saved before the CRL is written: an interrupted
+run then skips a number, which RFC 5280 allows, rather than giving two CRLs the same one.
 
 An existing file keeps its mode and owner, so the new file is given both before the rename: a
 command run by root leaves the files of `serve` readable to it. Only root can give a file to
@@ -404,16 +431,13 @@ place: a command run by an administrator on the CA of `serve` then changes no ow
 the atomic replacement. Windows has no owner or mode to copy by these calls, so there the new file
 has those of its writer.
 
-`openssl ca` takes none of these locks. Taking part in its locking would tie simple-ca to files
-`openssl` does not specify, so the documentation says not to run the two at the same time.
-
 ## The certificates name the DER files of the CA
 
 RFC 5280 requires an HTTP URL of a CRL distribution point to give a DER CRL, and one of the CA
 issuers a DER certificate. The certificates therefore name `crl.crl` and `ca_cert.crt`. The CA
 directory holds both files, written with each CRL, so that any web server can publish them,
 `simple-ca-lite`, which has no `serve`, among them. `serve` converts from the PEM files, `crl.pem`
-and `ca_cert.pem`, so that it also publishes a CRL made with `openssl ca`.
+and `ca_cert.pem`, so that it publishes the CRL a CA directory holds whatever wrote its DER file.
 
 A new DER file takes the mode, owner and group of its PEM file, so that an account that can write
 the one can write the other: a file made by root for the CA of `serve` would otherwise stop the
@@ -428,9 +452,9 @@ DER.
 
 The certificate files are named after the subject, which people and servers use, so a later
 certificate of a name replaces the file of an earlier one that may still be valid. Every
-certificate recorded in `index.txt` is also written to `newcerts/SERIAL.pem` of its CA, the layout
-of `openssl ca`, whose `openssl.cnf` names the same directory. The copy is written before the
-entry, so every entry made has its certificate, and no key is copied.
+certificate recorded in `certificates-db.json` is also written to `newcerts/SERIAL.pem` of its CA.
+The copy is written before the record, so every record made has its certificate, and no key is
+copied.
 
 The directory gets the owner and group of the CA directory when the account may give them, so
 that a command of root does not leave `serve`, which owns the CA, unable to issue. `newcerts` is a
@@ -501,7 +525,7 @@ every record is of one level, and the message is the event.
 One file in the root CA directory holds the records of the root CA and its issuing CAs, with the
 CA in each record, so one file tells all that happened to a PKI. The records are written where
 the actor is known, by the commands and the handlers of `serve`, not by the functions that
-write `index.txt` and `tokens-db.json`, which do not know who called them. Each record is one
+write `certificates-db.json` and `tokens-db.json`, which do not know who called them. Each record is one
 appended write to a file opened for it, which needs no lock between the commands and `serve`,
 and lets `logrotate` move the file. A record that cannot be written stops no change, as a full
 disk should not stop a lab CA from issuing.
@@ -666,7 +690,7 @@ so there are no import cycles:
 | Package | Holds |
 |---|---|
 | `pkg/simpleca`, the base | the settings of `simple-ca.json` and their types, keys and the passphrase, the helpers, the audit log and `LockFile` |
-| `jose`, `cert` | JWS, JWK and the signing of JWTs; the certificate types, CAs, certificates, requests, revocation, CRLs, `index.txt`, PKCS#12 and `openssl.cnf` |
+| `jose`, `cert` | JWS, JWK and the signing of JWTs; the certificate types, CAs, certificates, requests, revocation, CRLs, the certificate and CRL databases and PKCS#12 |
 | `tokens`, `acme` | the token store, setup codes, token types and the JWTs of federation; the ACME server with its handlers |
 | `secrets` | the store of the one-time secrets, encrypted with keys derived from their codes |
 | `oidc` | the OIDC client, the profiles of `oidc-users.json` and the sign-in handlers |
@@ -837,7 +861,7 @@ files can be told apart and restored.
 `ca create --csr` puts the certificate in a directory directly under the root CA, also when an
 issuing CA signs it, so that every CA keeps one level of directories, one name and one URL; the
 signer is read from the certificate. The directory holds the certificate alone. A directory with
-neither a key nor an `index.txt` is taken as such a CA, so an issuing CA whose key is moved away
+neither a key nor a `certificates-db.json` is taken as such a CA, so an issuing CA whose key is moved away
 keeps its database and its tokens as before. Only showing and publishing its certificate apply to
 an external CA, and every other use is an error: its authority holds the key and knows what it
 issued and revoked, so a listing, a CRL, a token or a page here would claim what simple-ca cannot

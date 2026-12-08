@@ -229,8 +229,8 @@ func TestInitialCRL(t *testing.T) {
 	if err := MakeCA(caDir, "Test CA", 3650, "", "", "rsa"); err == nil {
 		t.Fatal("makeCA second run: no error")
 	}
-	if b, err := os.ReadFile(filepath.Join(caDir, CRLNumberFile)); err != nil || strings.TrimSpace(string(b)) != "02" {
-		t.Fatalf("ca create of an existing CA changed its CRL number: %q, %v", b, err)
+	if crls, err := LoadCRLDatabase(caDir); err != nil || len(crls.CRLs) != 1 || crls.Next().Int64() != 2 {
+		t.Fatalf("ca create of an existing CA changed its CRLs: %+v, %v", crls, err)
 	}
 }
 
@@ -249,29 +249,16 @@ func TestKebabCaseNames(t *testing.T) {
 	}
 	issuingDir := filepath.Join(caDir, "lab-servers2")
 
-	// A kebab-case type works with cert create and with openssl ca through openssl.cnf.
+	// A kebab-case type works with cert create.
 	if err := os.WriteFile(filepath.Join(caDir, simpleca.ConfigFile),
 		[]byte(`{"types": {"web-server": {"key_usage": ["digitalSignature"], "ext_key_usage": ["serverAuth"]}}}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := MakeCert("web.example.com", nil, issuingDir, "", "web-server", 30, nil, nil, ""); err != nil {
+	crt, err := MakeCert("web.example.com", nil, issuingDir, "", "web-server", 30, nil, nil, "")
+	if err != nil {
 		t.Fatalf("makeCert --type web-server: %v", err)
 	}
-	conf, err := WriteOpenSSLConf(issuingDir)
-	if err != nil {
-		t.Fatalf("writeOpenSSLConf: %v", err)
-	}
-	csrPath := filepath.Join(t.TempDir(), "api.csr")
-	if out, err := exec.Command("openssl", "req", "-new", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes",
-		"-keyout", os.DevNull, "-subj", "/CN=api.example.com", "-out", csrPath).CombinedOutput(); err != nil {
-		t.Fatalf("openssl req: %v\n%s", err, out)
-	}
-	certPath := filepath.Join(t.TempDir(), "api_cert.pem")
-	if out, err := exec.Command("openssl", "ca", "-batch", "-config", conf, "-extensions", "ext_web-server",
-		"-in", csrPath, "-out", certPath).CombinedOutput(); err != nil {
-		t.Fatalf("openssl ca -extensions ext_web-server: %v\n%s", err, out)
-	}
-	assertEKU(t, certPath, "TLS Web Server Authentication")
+	assertEKU(t, filepath.Join(issuingDir, NewCertsDir, SerialHex(crt.SerialNumber)+".pem"), "TLS Web Server Authentication")
 }
 
 func TestCAPathLength(t *testing.T) {

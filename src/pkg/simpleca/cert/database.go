@@ -23,9 +23,13 @@
 package cert
 
 import (
+	"crypto/sha256"
 	"crypto/x509"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"math/big"
 	"os"
 	"path/filepath"
 	"slices"
@@ -36,25 +40,68 @@ import (
 )
 
 const (
-	indexFile     = "index.txt"
-	indexAttrFile = "index.txt.attr"
-	CRLNumberFile = "crlnumber"
+	// DatabaseFile is the certificate database of a CA directory.
+	DatabaseFile = simpleca.CertificatesDBFile
 	// NewCertsDir is the folder of a CA directory that holds every certificate the CA issued, as
-	// SERIAL.pem, the new_certs_dir of "openssl ca".
+	// SERIAL.pem.
 	NewCertsDir = "newcerts"
-
-	utcTimeFormat         = "060102150405Z"
-	generalizedTimeFormat = "20060102150405Z"
 )
 
-// IndexEntry is one line of the index.txt of a CA, in the format of "openssl ca".
-type IndexEntry struct {
-	Status  string // V valid, R revoked, E expired
-	Expires string // UTCTime, or GeneralizedTime from 2050
-	Revoked string // UTCTime, empty unless revoked
-	Serial  string // upper-case hex
-	File    string
-	Subject string // one-line form, /CN=...
+// Record is a certificate of DatabaseFile. Times are UTC in whole seconds; Revoked and Reason are
+// set only for a revoked certificate.
+type Record struct {
+	Serial    string    `json:"serial"`
+	Status    string    `json:"status"` // valid or revoked
+	Expires   time.Time `json:"expires"`
+	Revoked   time.Time `json:"revoked,omitzero"`
+	Reason    string    `json:"reason,omitempty"` // a name of CRLReasons
+	Subject   string    `json:"subject"`          // one-line form, /CN=...
+	KeyID     string    `json:"keyid,omitempty"`  // subject key identifier, upper-case hex
+	KeySHA256 string    `json:"key_sha256,omitempty"`
+}
+
+// Database is the content of DatabaseFile: the certificates of a CA in the order of issue.
+type Database struct {
+	Certificates []*Record `json:"certificates"`
+}
+
+// NewRecord returns the valid record of cert, with the SHA-256 of its public key, in lower-case
+// hex, and its subject key identifier when it has one.
+func NewRecord(cert *x509.Certificate) *Record {
+	sum := sha256.Sum256(cert.RawSubjectPublicKeyInfo)
+	return &Record{
+		Serial:    SerialHex(cert.SerialNumber),
+		Status:    "valid",
+		Expires:   cert.NotAfter.UTC().Truncate(time.Second),
+		Subject:   NameString(cert.Subject),
+		KeyID:     strings.ToUpper(hex.EncodeToString(cert.SubjectKeyId)),
+		KeySHA256: hex.EncodeToString(sum[:]),
+	}
+}
+
+// StatusAt returns "revoked", "expired" or "valid" for the record at the time now.
+func (r *Record) StatusAt(now time.Time) string {
+	if r.Status == "revoked" {
+		return "revoked"
+	}
+	if !now.Before(r.Expires) {
+		return "expired"
+	}
+	return "valid"
+}
+
+// Find returns the record of the serial number serial, in hex of any letter case, or nil.
+func (db *Database) Find(serial string) *Record {
+	n, ok := new(big.Int).SetString(serial, 16)
+	if !ok {
+		return nil
+	}
+	serial = SerialHex(n)
+	i := slices.IndexFunc(db.Certificates, func(r *Record) bool { return r.Serial == serial })
+	if i < 0 {
+		return nil
+	}
+	return db.Certificates[i]
 }
 
 // makeNewCertsDir makes NewCertsDir of the CA directory dir when it is missing, of the directory
@@ -77,75 +124,108 @@ func makeNewCertsDir(dir string) (string, error) {
 	return path, nil
 }
 
-// initCADatabase writes an empty index.txt, its index.txt.attr, a crlnumber of 01 and an empty
-// NewCertsDir to the CA directory dir.
+// initCADatabase writes an empty DatabaseFile and CRLDatabaseFile and an empty NewCertsDir to the
+// CA directory dir.
 func initCADatabase(dir string) error {
 	if _, err := makeNewCertsDir(dir); err != nil {
 		return err
 	}
-	if err := os.WriteFile(filepath.Join(dir, indexFile), nil, 0o644); err != nil {
+	if err := WriteDatabase(dir, &Database{}, ""); err != nil {
 		return err
 	}
-	if err := os.WriteFile(filepath.Join(dir, indexAttrFile), []byte("unique_subject = no\n"), 0o644); err != nil {
-		return err
-	}
-	return os.WriteFile(filepath.Join(dir, CRLNumberFile), []byte("01\n"), 0o644)
+	return WriteCRLDatabase(dir, &CRLDatabase{}, "")
 }
 
-// ReadIndex reads index.txt of the CA directory dir, or returns no entries when it does not exist.
-func ReadIndex(dir string) ([]IndexEntry, error) {
-	path := filepath.Join(dir, indexFile)
+// LoadDatabase reads DatabaseFile of the CA directory dir, or returns an empty database when it
+// does not exist; an unconverted tree is the error of simpleca.CheckConverted.
+func LoadDatabase(dir string) (*Database, error) {
+	if err := simpleca.CheckConverted(dir); err != nil {
+		return nil, err
+	}
+	path := filepath.Join(dir, DatabaseFile)
 	b, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
+		return &Database{Certificates: []*Record{}}, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	var entries []IndexEntry
-	for i, line := range strings.Split(string(b), "\n") {
-		if line == "" {
-			continue
-		}
-		f := strings.Split(line, "\t")
-		if len(f) != 6 {
-			return nil, fmt.Errorf("%q:%d: %d fields, want 6", path, i+1, len(f))
-		}
-		entries = append(entries, IndexEntry{f[0], f[1], f[2], f[3], f[4], f[5]})
+	db := &Database{}
+	if err := json.Unmarshal(b, db); err != nil {
+		return nil, fmt.Errorf("%q: %w", path, err)
 	}
-	return entries, nil
+	if err := db.check(); err != nil {
+		return nil, fmt.Errorf("%q: %w", path, err)
+	}
+	return db, nil
 }
 
-// ParseIndexTime parses an index.txt date, UTCTime or GeneralizedTime, ignoring what follows a
-// comma.
-func ParseIndexTime(s string) (time.Time, error) {
-	s, _, _ = strings.Cut(s, ",")
-	if len(s) == len(generalizedTimeFormat) {
-		return time.Parse(generalizedTimeFormat, s)
+// check validates the serial numbers, their uniqueness, the states and the reasons of db.
+func (db *Database) check() error {
+	if db.Certificates == nil {
+		db.Certificates = []*Record{}
 	}
-	return time.Parse(utcTimeFormat, s)
+	seen := map[string]bool{}
+	for i, r := range db.Certificates {
+		if r == nil {
+			return fmt.Errorf("certificate %d is null", i+1)
+		}
+		n, ok := new(big.Int).SetString(r.Serial, 16)
+		if !ok || SerialHex(n) != r.Serial {
+			return fmt.Errorf("invalid serial %q", r.Serial)
+		}
+		if seen[r.Serial] {
+			return fmt.Errorf("serial %s is recorded twice", r.Serial)
+		}
+		seen[r.Serial] = true
+		switch r.Status {
+		case "valid":
+			if !r.Revoked.IsZero() || r.Reason != "" {
+				return fmt.Errorf("the valid certificate %s has a revocation", r.Serial)
+			}
+		case "revoked":
+			if r.Revoked.IsZero() {
+				return fmt.Errorf("the revoked certificate %s has no revocation date", r.Serial)
+			}
+			if _, err := ReasonCode(r.Reason); err != nil {
+				return fmt.Errorf("certificate %s: %w", r.Serial, err)
+			}
+		default:
+			return fmt.Errorf("invalid status %q of serial %s", r.Status, r.Serial)
+		}
+	}
+	return nil
 }
 
-// EntryStatus returns "revoked", "expired" or "valid" for an index.txt entry at the time now.
-func EntryStatus(e IndexEntry, now time.Time) (string, error) {
-	if e.Status == "R" {
-		return "revoked", nil
+// WriteDatabase writes db to DatabaseFile of the CA directory dir, replacing it at once as
+// simpleca.ReplaceFile does with model.
+func WriteDatabase(dir string, db *Database, model string) error {
+	if db.Certificates == nil {
+		db.Certificates = []*Record{}
 	}
-	if e.Status == "E" {
-		return "expired", nil
-	}
-	expires, err := ParseIndexTime(e.Expires)
+	return writeJSON(filepath.Join(dir, DatabaseFile), db, model)
+}
+
+// updateDatabase runs fn on DatabaseFile of the CA directory dir under its lock and writes the
+// result.
+func updateDatabase(dir string, fn func(*Database) error) error {
+	unlock, err := simpleca.LockFile(filepath.Join(dir, DatabaseFile))
 	if err != nil {
-		return "", fmt.Errorf("invalid expiry of serial %q: %w", e.Serial, err)
+		return err
 	}
-	if !now.Before(expires) {
-		return "expired", nil
+	defer unlock()
+	db, err := LoadDatabase(dir)
+	if err != nil {
+		return err
 	}
-	return "valid", nil
+	if err := fn(db); err != nil {
+		return err
+	}
+	return WriteDatabase(dir, db, "")
 }
 
 // recordIssued writes cert to SERIAL.pem of NewCertsDir of the CA directory dir and adds it as a
-// valid certificate to index.txt.
+// valid certificate to DatabaseFile.
 func recordIssued(dir string, cert *x509.Certificate) error {
 	newCerts, err := makeNewCertsDir(dir)
 	if err != nil {
@@ -154,39 +234,22 @@ func recordIssued(dir string, cert *x509.Certificate) error {
 	if err := writeCert(cert.Raw, filepath.Join(newCerts, SerialHex(cert.SerialNumber)+".pem")); err != nil {
 		return err
 	}
-	unlock, err := simpleca.LockFile(filepath.Join(dir, indexFile))
-	if err != nil {
-		return err
-	}
-	defer unlock()
-	entries, err := ReadIndex(dir)
-	if err != nil {
-		return err
-	}
-	expires := cert.NotAfter.UTC().Format(utcTimeFormat)
-	if cert.NotAfter.UTC().Year() >= 2050 {
-		expires = cert.NotAfter.UTC().Format(generalizedTimeFormat)
-	}
-	entries = append(entries, IndexEntry{
-		Status:  "V",
-		Expires: expires,
-		Serial:  SerialHex(cert.SerialNumber),
-		File:    "unknown",
-		Subject: NameString(cert.Subject),
+	return updateDatabase(dir, func(db *Database) error {
+		r := NewRecord(cert)
+		if db.Find(r.Serial) != nil {
+			return fmt.Errorf("serial %s is recorded already in %q", r.Serial, filepath.Join(dir, DatabaseFile))
+		}
+		db.Certificates = append(db.Certificates, r)
+		return nil
 	})
-	return writeIndex(dir, entries)
 }
 
-// writeIndex writes entries to index.txt of the CA directory dir, replacing the file at once; an
-// entry with a tab or a line end in a field is an error.
-func writeIndex(dir string, entries []IndexEntry) error {
-	var b strings.Builder
-	for _, e := range entries {
-		fields := []string{e.Status, e.Expires, e.Revoked, e.Serial, e.File, e.Subject}
-		if slices.ContainsFunc(fields, func(f string) bool { return strings.ContainsAny(f, "\t\r\n") }) {
-			return fmt.Errorf("the entry of serial %q holds a tab or a line end", e.Serial)
-		}
-		b.WriteString(strings.Join(fields, "\t") + "\n")
+// writeJSON writes v as indented JSON with a final line end to path, replacing it at once as
+// simpleca.ReplaceFile does with model.
+func writeJSON(path string, v any, model string) error {
+	b, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		return err
 	}
-	return simpleca.ReplaceFile(filepath.Join(dir, indexFile), []byte(b.String()), 0o644, "")
+	return simpleca.ReplaceFile(path, append(b, '\n'), 0o644, model)
 }

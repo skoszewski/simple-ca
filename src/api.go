@@ -862,12 +862,12 @@ func requestOrigin(r *http.Request) string {
 // those of the type, for the JWT token of the CA's tokens-db.json used from the address client,
 // which must be in the client prefixes of a token that has them. It writes the certificate to the
 // CA directory as the file cert.CertFile gives base, replacing an earlier certificate of the name,
-// records it in index.txt and in the token's entry, and returns it with the CA certificate and the
+// records it in certificates-db.json and in the token's entry, and returns it with the CA certificate and the
 // name of its file. The signing form leaves certType, days and base out: the type is then the
 // first type of the token, the days those of days.cert, and the file is named after the CN by the
 // rules of cert create, or after the serial number for a request without a name. cert.IssueMu and
 // the lock of tokens-db.json are held from the token check to the writes of the certificate file,
-// index.txt and tokens-db.json. With setupCodes, token may be the setup code of a pending token of
+// certificates-db.json and tokens-db.json. With setupCodes, token may be the setup code of a pending token of
 // the CA instead, used from a client it is exchanged from: the certificate is signed with the
 // limits of that token, which is revoked once it is issued, and a refused request leaves the code
 // as it was.
@@ -906,7 +906,8 @@ func signingToken(db *tokens.TokensDB, caDir string, caCert *x509.Certificate, t
 
 // storeSigned records crt, which the CA in caDir signed of the type certType for the token name of
 // db, in the certificates of the token and ends the token of a setup code, then writes it to
-// fileName in caDir, SERIAL_cert.pem without it, records it in index.txt and audits it for client;
+// fileName in caDir, SERIAL_cert.pem without it, records it in certificates-db.json and audits it for
+// client;
 // it returns the file name. The tokens are saved first, so that a setup code signs no second
 // certificate: a certificate that cannot be stored after that leaves the code used.
 func storeSigned(db *tokens.TokensDB, caDir, name string, tok *tokens.APIToken, crt *x509.Certificate, certType,

@@ -907,7 +907,7 @@ func (ca *acmeCA) validate(aid, typ, name, keyAuth string) {
 
 // finalize issues the certificate of the ready order oid for its CSR, a server certificate whose
 // CN is the first name of the order and whose DNS names are all of them, valid for acme.days,
-// 90 days without it, and records it in index.txt.
+// 90 days without it, and records it in certificates-db.json.
 func (ca *acmeCA) finalize(w http.ResponseWriter, req *acmeRequest, oid string) error {
 	var p struct{ CSR string }
 	if err := json.Unmarshal(req.payload, &p); err != nil {

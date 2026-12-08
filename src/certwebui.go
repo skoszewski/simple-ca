@@ -42,7 +42,7 @@ import (
 
 // ---- the certificate page of serve ------------------------------------------
 
-// webuiCert is a certificate of the API, as index.txt of its CA records it: its serial number, the
+// webuiCert is a certificate of the API, as certificates-db.json of its CA records it: its serial number, the
 // attributes of its subject, each a type and a value, its status, valid, revoked or expired, its
 // expiry, when and why it was revoked, whether the CA directory holds the key a PKCS#12 file is
 // made with, and whether its key, that of an issuing CA too, is ENC, PLAIN or - for none.
@@ -232,9 +232,10 @@ func (s *webuiServer) certAPI(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// listCerts answers with the certificates index.txt of the CA in dir records, and its CRL.
+// listCerts answers with the certificates certificates-db.json of the CA in dir records, and its
+// CRL.
 func (s *webuiServer) listCerts(w http.ResponseWriter, dir string) {
-	entries, err := cert.ReadIndex(dir)
+	db, err := cert.LoadDatabase(dir)
 	if err != nil {
 		slog.Error("serve.error", "error", err.Error())
 		webuiFail(w, http.StatusInternalServerError, "could not read the certificates")
@@ -243,29 +244,18 @@ func (s *webuiServer) listCerts(w http.ResponseWriter, dir string) {
 	now := time.Now()
 	files, keys := cert.CertFiles(dir), cert.KeyFiles(dir)
 	certs := []webuiCert{}
-	for _, e := range entries {
-		status, err := cert.EntryStatus(e, now)
-		if err != nil {
-			webuiFail(w, http.StatusInternalServerError, err.Error())
-			return
-		}
-		expires, err := cert.ParseIndexTime(e.Expires)
-		if err != nil {
-			webuiFail(w, http.StatusInternalServerError, fmt.Sprintf("invalid expiry of serial %q", e.Serial))
-			return
-		}
-		c := webuiCert{Serial: e.Serial, Subject: cert.SubjectAttributes(e.Subject), Status: status, Expires: expires, Key: "-"}
-		if path, ok := keys[e.Serial]; ok {
+	for _, r := range db.Certificates {
+		c := webuiCert{Serial: r.Serial, Subject: cert.SubjectAttributes(r.Subject), Status: r.StatusAt(now), Expires: r.Expires,
+			Reason: r.Reason, Key: "-"}
+		if path, ok := keys[r.Serial]; ok {
 			c.Key = cert.KeyStatus(path)
 		}
-		if path, ok := files[e.Serial]; ok {
+		if path, ok := files[r.Serial]; ok {
 			c.HasKey = simpleca.FileExists(strings.TrimSuffix(path, "_cert.pem") + "_key.pem")
 		}
-		if e.Revoked != "" {
-			if t, err := cert.ParseIndexTime(e.Revoked); err == nil {
-				c.Revoked = &t
-			}
-			c.Reason, _, _ = cert.RevocationReason(e.Revoked)
+		if !r.Revoked.IsZero() {
+			t := r.Revoked
+			c.Revoked = &t
 		}
 		certs = append(certs, c)
 	}

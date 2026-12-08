@@ -34,25 +34,25 @@ import (
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca"
 )
 
-func TestRevocationReason(t *testing.T) {
+func TestReasonCode(t *testing.T) {
 	for _, c := range []struct {
-		revoked, name string
-		code          int
+		name string
+		code int
 	}{
-		{"261030120000Z", "", 0},
-		{"261030120000Z,unspecified", "unspecified", 0},
-		{"261030120000Z,superseded", "superseded", 4},
-		{"261030120000Z,keyTime,20261029120000Z", "keyTime", 1},
-		{"261030120000Z,holdInstruction,1.2.840.10040.2.2", "holdInstruction", 6},
-		{"261030120000Z,removeFromCRL", "removeFromCRL", 8},
+		{"", 0},
+		{"unspecified", 0},
+		{"superseded", 4},
+		{"certificateHold", 6},
+		{"removeFromCRL", 8},
 	} {
-		name, code, err := RevocationReason(c.revoked)
-		if err != nil || name != c.name || code != c.code {
-			t.Fatalf("revocationReason(%q) = %q, %d, %v, want %q, %d", c.revoked, name, code, err, c.name, c.code)
+		if code, err := ReasonCode(c.name); err != nil || code != c.code {
+			t.Fatalf("ReasonCode(%q) = %d, %v, want %d", c.name, code, err, c.code)
 		}
 	}
-	if _, _, err := RevocationReason("261030120000Z,bogus"); err == nil {
-		t.Fatal("revocationReason of an unknown reason succeeded, want an error")
+	for _, name := range []string{"bogus", "keyTime", "SUPERSEDED"} {
+		if _, err := ReasonCode(name); err == nil {
+			t.Fatalf("ReasonCode(%q) succeeded, want an error", name)
+		}
 	}
 }
 
@@ -92,8 +92,9 @@ func TestRevokeAndCRL(t *testing.T) {
 	if err := RevokeCert(alicePath, filepath.Join(caDir, "issuing-ca"), ""); err == nil || !strings.Contains(err.Error(), "revoked already") {
 		t.Fatalf("revokeCert second run: %v, want an error for the revoked certificate", err)
 	}
-	if b, err := os.ReadFile(filepath.Join(caDir, "issuing-ca", indexFile)); err != nil || !strings.Contains(string(b), "Z,superseded\t") {
-		t.Fatalf("index.txt lacks the revocation reason superseded: %q, %v", b, err)
+	if db, err := LoadDatabase(filepath.Join(caDir, "issuing-ca")); err != nil ||
+		db.Find(SerialHex(alice.SerialNumber)).Reason != "superseded" || db.Find(SerialHex(alice.SerialNumber)).Revoked.IsZero() {
+		t.Fatalf("%s lacks the revocation of alice for superseded: %+v, %v", DatabaseFile, db, err)
 	}
 
 	crlPath := filepath.Join(caDir, "issuing-ca", "crl.pem")
@@ -115,6 +116,14 @@ func TestRevokeAndCRL(t *testing.T) {
 		}
 		if crl.Number.Int64() != want {
 			t.Fatalf("CRL number %d, want %d", crl.Number, want)
+		}
+		crls, err := LoadCRLDatabase(filepath.Join(caDir, "issuing-ca"))
+		if err != nil || int64(len(crls.CRLs)) != want {
+			t.Fatalf("%s: %+v, %v, want %d CRLs", CRLDatabaseFile, crls, err, want)
+		}
+		if last := crls.CRLs[len(crls.CRLs)-1]; last.Number.Int64() != want || !last.Issued.Equal(crl.ThisUpdate) ||
+			!last.NextUpdate.Equal(crl.NextUpdate) || last.Revoked != 1 {
+			t.Fatalf("record of CRL %d: %+v, want the CRL", want, last)
 		}
 		if len(crl.RevokedCertificateEntries) != 1 ||
 			crl.RevokedCertificateEntries[0].SerialNumber.Cmp(alice.SerialNumber) != 0 ||

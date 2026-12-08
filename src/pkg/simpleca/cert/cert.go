@@ -21,7 +21,7 @@
 // SOFTWARE.
 
 // Package cert is the certificate core of simple-ca: CAs, certificates and their types, CRLs,
-// the database of a CA, PKCS#12 bundles and openssl.cnf.
+// the certificate and CRL databases of a CA and PKCS#12 bundles.
 package cert
 
 import (
@@ -238,7 +238,7 @@ var ErrCertExists = errors.New("the certificate and its key exist already")
 
 // MakeCert issues a certificate of the type certType, one of builtinTypes or of the types of
 // simple-ca.json of the root CA, signed by the CA in caDir, writes it with its key to certDir, and
-// records it in index.txt of that CA.
+// records it in DatabaseFile of that CA.
 //
 // By the server name rules, subjectName is the CN, a hostname or FQDN, which is also the first
 // DNS name; sans are hostnames, FQDNs, IPv4 and IPv6 addresses and numeric OIDs.

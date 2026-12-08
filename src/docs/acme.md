@@ -18,7 +18,7 @@ A certificate is of the type `server`, valid for `acme.days` of `simple-ca.json`
 without it, with the first name of the order as the CN, or no CN when that name is longer than 64
 characters, and all its names as DNS names; the key usages, extended key usages, AIA and CRL
 Distribution Point URLs are those of `cert create`. It is recorded
-in `index.txt` like any other, and stored in the CA directory, as the
+in `certificates-db.json` like any other, and stored in the CA directory, as the
 [directory layout](directory-layout.md) describes; an order whose first name gives the name `ca`,
 such as `ca.example.com`, is refused, and so is one whose file `NAME_cert.pem` has a key
 `NAME_key.pem` beside it, the certificate `cert create` made with its key. The request of an

@@ -74,7 +74,7 @@ func rebuildCABundle(caDir string) error {
 }
 
 // caFiles are the files of a CA directory that CreateCA creates.
-var caFiles = []string{"ca_cert.pem", "ca_key.pem", "ca_cert.crt", indexFile, indexAttrFile, CRLNumberFile,
+var caFiles = []string{"ca_cert.pem", "ca_key.pem", "ca_cert.crt", DatabaseFile, CRLDatabaseFile,
 	"crl.pem", "crl.crl"}
 
 // BackupCertRE matches the name of the copy of a replaced CA certificate, SERIAL-ca_cert.pem.
@@ -313,7 +313,7 @@ func CreateCA(caDir, caName string, days int, issuingCA, baseURL, keyType string
 		}
 	}
 	if force {
-		if err := backupCA(dir, "ca_cert.pem", "ca_key.pem", indexFile, CRLNumberFile, "crl.pem"); err != nil {
+		if err := backupCA(dir, "ca_cert.pem", "ca_key.pem", DatabaseFile, CRLDatabaseFile, "crl.pem"); err != nil {
 			return err
 		}
 	}

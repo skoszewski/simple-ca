@@ -8,9 +8,9 @@ write in [directory-layout.md](directory-layout.md).
 
 ```sh
 simple-ca ca create    [--ca-dir DIR] [--days N] [--ca-url URL] [--key-type rsa|ec|mldsa65]
-                       [--issuing-ca NAME] [--path-length N] [--write-conf] [--force] CA_NAME
+                       [--issuing-ca NAME] [--path-length N] [--force] CA_NAME
 simple-ca ca create    --recreate [--ca-dir DIR] [--issuing-ca NAME] [--days N]
-                       [--path-length N] [--ca-url URL] [--write-conf] [--yes] [CA_NAME]
+                       [--path-length N] [--ca-url URL] [--yes] [CA_NAME]
 simple-ca ca create    --csr FILE --issuing-ca NAME [--ca-dir DIR] [--days N]
                        [--path-length N] [--force] [--yes] [CA_NAME]
 simple-ca ca show      [--ca-dir DIR]
@@ -84,7 +84,7 @@ described under [Encrypted private keys](#encrypted-private-keys).
 
 Without `--issuing-ca`, creates the root CA in the CA directory. With `--issuing-ca NAME`,
 creates an issuing CA in `CA_DIR/NAME/`, signed by the root CA in the CA directory, and adds it
-to `ca_bundle.pem` and to `index.txt` of the root CA. `NAME` is a **kebab-case** name: words of
+to `ca_bundle.pem` and to `certificates-db.json` of the root CA. `NAME` is a **kebab-case** name: words of
 lower-case letters and digits joined by hyphens, such as `servers` or `lab-servers`, but not
 `help`, `docs`, `tokens`, `certificates`, `audit`, `downloads` or `apt`, the routes of the pages of
 [serve](serve.md). The CA directory must not hold an issuing CA. `ca create` stops, writing
@@ -130,33 +130,6 @@ then on: `URL/ca_cert.crt` and `URL/crl.crl` for the root CA, `URL/NAME/ca_cert.
 another web server can publish as
 [Publishing without serve](directory-layout.md#publishing-without-serve) describes.
 
-`--write-conf` also writes `openssl.cnf`, a configuration of `openssl ca`, to the directory of the
-CA, the root CA or the issuing CA `--issuing-ca`; for a CA that exists with its key and
-`index.txt`, it writes that file alone.
-With it, `openssl ca` signs requests into the same `index.txt`, and simple-ca and `openssl ca`
-can be used side by side:
-
-- the `simple_ca` section names the files of the CA, with `newcerts` as `new_certs_dir`, uses
-  random serials as simple-ca does, takes `default_days` and `default_crl_days` from `days` of
-  `simple-ca.json` (365 and 30 without them), copies the extensions of a request, its subject
-  alternative names among them, and keeps only the commonName and emailAddress of its subject;
-- an `ext_TYPE` section for each certificate type holds its key usages and extended key usages,
-  and the AIA and CRL Distribution Point URLs of the CA; `ext_server` is the default;
-- the configuration of a root CA also has `ext_issuing_ca`, for an issuing CA.
-
-`openssl ca` does not check the name rules of the type; the names are those of the request.
-
-`openssl ca` takes none of the [locks](directory-layout.md#locks-and-crl-files) of simple-ca. Do
-not run it while `serve` or a simple-ca command changes the same CA, or one of the two can lose
-the entries of the other in `index.txt`: stop `serve`, or run them one after another.
-
-```sh
-simple-ca ca create --ca-dir /tmp/ca --issuing-ca servers --write-conf "My Servers CA"
-openssl ca -config /tmp/ca/servers/openssl.cnf -extensions ext_user \
-  -in alice.csr -out alice_cert.pem
-openssl ca -config /tmp/ca/servers/openssl.cnf -gencrl -out /tmp/ca/servers/crl.pem
-```
-
 ### Re-creating a CA certificate
 
 `--recreate` signs a new certificate for the CA of `--ca-dir`, or of `--issuing-ca` under the root
@@ -172,7 +145,7 @@ signed stay valid, as the key and the subject are the same.
 - `--ca-url` replaces the AIA and CRL Distribution Point URLs of an issuing CA; without it they
   are kept.
 - The certificate is shown, and signed when the answer is `y` or `yes`; `--yes` does not ask.
-- The new certificate of an issuing CA is recorded in `index.txt` of the root CA. The former
+- The new certificate of an issuing CA is recorded in `certificates-db.json` of the root CA. The former
   certificate is not revoked.
 - `crl.pem`, `crl.crl`, `ca_cert.crt` and `ca_bundle.pem` are written again, and the former
   certificate is kept as [a copy](#copies-of-replaced-files).
@@ -197,13 +170,14 @@ CA, `NAME/` of the root CA.
   needs that CA to be of path length 1.
 - `--days` defaults to `days.ca`, else as long as the signer.
 - The certificate is shown, and signed when the answer is `y` or `yes`; `--yes` does not ask.
-- It is recorded in `index.txt` of the signer and added to `ca_bundle.pem`. `cert revoke` of the
-  signer revokes it, and `crl create` publishes that.
+- It is recorded in `certificates-db.json` of the signer and added to `ca_bundle.pem`.
+  `cert revoke` of the signer revokes it, and `crl create` publishes that.
 - `--force` replaces the certificate of such a CA, keeping a copy; without it, an existing
-  certificate stops the command. A CA with a key or an `index.txt` is never written over.
+  certificate stops the command. A CA with a key or a `certificates-db.json` is never written
+  over.
 
 The directory of such a CA holds `ca_cert.pem` and `ca_cert.crt` alone. A directory under the
-root CA with neither `ca_key.pem` nor `index.txt` is an **external CA**, and simple-ca only shows
+root CA with neither `ca_key.pem` nor `certificates-db.json` is an **external CA**, and simple-ca only shows
 and publishes its certificate:
 
 - `ca show` and `cert show` show it;
@@ -240,7 +214,7 @@ when there is none.
 | Copy | Kept by |
 |---|---|
 | `SERIAL-ca_cert.pem` | `--force`, `--recreate` |
-| `SERIAL-ca_key.pem`, `SERIAL-index.txt`, `SERIAL-crlnumber`, `SERIAL-crl.pem` | `--force` |
+| `SERIAL-ca_key.pem`, `SERIAL-certificates-db.json`, `SERIAL-crl-db.json`, `SERIAL-crl.pem` | `--force` |
 
 A copy of a key is as private as the key, encrypted as it was, and `key encrypt` and
 `key decrypt` convert it with the other keys.
@@ -328,7 +302,8 @@ simple-ca cert create --type none --ku digitalSignature,keyAgreement --eku clien
 ## cert sign
 
 Signs the certificate signing request in `CSR_FILE`, a PEM or DER file whose signature must be
-valid, with the CA in the CA directory, and records the certificate in `index.txt` of that CA.
+valid, with the CA in the CA directory, and records the certificate in `certificates-db.json` of
+that CA.
 Only the subject and the subject alternative names of the request are copied, as they are; the
 name rules of the type are not checked. The key usages and extended key usages are those of the
 type, with `--ku` and `--eku` added as for [cert create](#cert-create), and the other extensions of
@@ -340,7 +315,7 @@ The certificate is written to the CA directory, or to `--cert-dir`, named after 
 without its extension, with each run of characters other than letters, digits, hyphens and
 underscores replaced by one `_`, without a leading or trailing `_`: `web.csr` is written as
 `web_cert.pem` and `my web.v2.csr` as `my_web_v2_cert.pem`. The newest certificate of a name
-replaces the file of the one before it, which `index.txt` still lists and
+replaces the file of the one before it, which `certificates-db.json` still lists and
 [`newcerts`](directory-layout.md#certificate-database) still holds. A request file that gives
 no name, such as `+.csr`, is an error, and so is one named `ca`, whose file would be the CA
 certificate. `--type` defaults to `server`, and `--days` to `days.cert` of `simple-ca.json`, 365
@@ -369,20 +344,20 @@ PBES2 (AES-256-CBC) and written with the [private mode](#file-modes-and-a-shared
 
 ## cert revoke and crl create
 
-`cert revoke` marks the certificate at `CERT_PATH` as revoked in `index.txt` of the CA in the CA
-directory, which signed it. An issuing CA is revoked from the root CA directory, with its
+`cert revoke` marks the certificate at `CERT_PATH` as revoked in `certificates-db.json` of the CA
+in the CA directory, which signed it. An issuing CA is revoked from the root CA directory, with its
 `ca_cert.pem` as `CERT_PATH`.
 
 `--reason` records why, in any letter case: `unspecified`, `keyCompromise`, `CACompromise`,
 `affiliationChanged`, `superseded` or `cessationOfOperation`. Without it, no reason is recorded.
 A certificate revoked already is an error.
-The reason is stored in `index.txt` as `openssl ca -crl_reason` stores it, and the CRL gives it
-as the reason code of the entry; for `unspecified` and for no reason, the entry has no reason
-code. The reasons `openssl ca` records for revocations of its own, `certificateHold`,
-`removeFromCRL` and those of `-crl_hold` and `-crl_compromise`, are listed in the CRL as well.
+The reason is stored in the record of the certificate with the letter case shown, and the CRL
+gives it as the reason code of the entry; for `unspecified` and for no reason, the entry has no
+reason code. The reasons `certificateHold` and `removeFromCRL`, which a
+[converted](convert.md) database may hold, are listed in the CRL as well.
 
 `crl create` writes `crl.pem` of the CA in the CA directory, listing every revoked certificate,
-with the number in `crlnumber`, and raises the number. It also writes the CRL and the CA
+with the next CRL number, and adds the CRL to `crl-db.json`. It also writes the CRL and the CA
 certificate in DER, `crl.crl` and `ca_cert.crt`. `--days` defaults to `days.crl` of
 `simple-ca.json`, 30 without it. With `--all`, it
 writes the CRLs of the root CA of the CA directory and of each of its issuing CAs whose key is
@@ -470,7 +445,7 @@ An encrypted key is an `ENCRYPTED PRIVATE KEY` block with these parameters:
 
 Keys encrypted by OpenSSL with PBES2, PBKDF2 with HMAC-SHA1 or HMAC-SHA256, and AES-128, AES-192
 or AES-256 in CBC mode are read too. `openssl` reads the keys with `-passin`, for a server that
-needs its key unencrypted, or for `openssl ca`:
+needs its key unencrypted:
 
 ```sh
 openssl pkey -in web_key.pem -passin env:SIMPLE_CA_KEY_PASSWORD -out /etc/ssl/private/web_key.pem
@@ -665,7 +640,8 @@ directory.
   directory.
 - **Outside a CA:** the session has no hierarchy, with the prompt `simple-ca>`, until `ca create`
   makes the root CA in the working directory. A CA directory holds `ca_cert.pem`, `ca_key.pem` and
-  `index.txt`; a directory with a copy of `ca_cert.pem` alone is not one.
+  `certificates-db.json`; a directory with a copy of `ca_cert.pem` alone is not one. A CA tree
+  that is not [converted](convert.md) is refused with the command that converts it.
 - **Another hierarchy:** `context use DIR` works on the CA in the directory `DIR`, in the hierarchy
   of its root CA.
 

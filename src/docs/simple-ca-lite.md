@@ -129,7 +129,7 @@ simple-ca-lite key encrypt --ca-dir "$CA_DIR" --all
 A CA directory of `simple-ca-lite` is one of `simple-ca`, so either program works on the same
 CA, and a CA made by one is served, listed or changed by the other:
 
-- the files of the CA, `index.txt` among them, are those of
+- the files of the CA, `certificates-db.json` and `crl-db.json` among them, are those of
   [Directory layout](directory-layout.md);
 - the settings of [simple-ca.json](configuration.md) of the root CA apply alike: `days`, `types`
   and `ca_publish_base_url`, and the option values of the contexts of a `simple-ca` session, which

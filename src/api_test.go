@@ -342,8 +342,8 @@ func TestAPISign(t *testing.T) {
 	if strings.Count(resp["chain"], "BEGIN CERTIFICATE") != 2 {
 		t.Fatalf("chain:\n%s\nwant the certificate and the issuing CA", resp["chain"])
 	}
-	if entries, err := cert.ReadIndex(issuingDir); err != nil || len(entries) != 1 || entries[0].Serial != resp["serial"] {
-		t.Fatalf("index.txt %+v, %v, want the issued certificate", entries, err)
+	if db, err := cert.LoadDatabase(issuingDir); err != nil || len(db.Certificates) != 1 || db.Certificates[0].Serial != resp["serial"] {
+		t.Fatalf("certificates %+v, %v, want the issued certificate", db, err)
 	}
 	if db, err := tokens.LoadTokens(issuingDir); err != nil || !slices.Equal(db.Tokens["deploy"].Certs, []string{resp["serial"]}) {
 		t.Fatalf("certs of the token: %v, want the issued certificate", err)
@@ -417,8 +417,8 @@ func TestAPISign(t *testing.T) {
 		`the token does not allow the type "user\nforged \x1b[31m"; choose a type it allows, "server", or the default, its first type` {
 		t.Errorf("type not allowed, with a line end and an escape: %v, want the type escaped", resp)
 	}
-	if entries, err := cert.ReadIndex(issuingDir); err != nil || len(entries) != 3 {
-		t.Fatalf("index.txt %+v, %v, want the three certificates issued", entries, err)
+	if db, err := cert.LoadDatabase(issuingDir); err != nil || len(db.Certificates) != 3 {
+		t.Fatalf("certificates %+v, %v, want the three certificates issued", db, err)
 	}
 
 	form, err := http.Get(server.URL + "/issuing-ca/sign")
@@ -836,8 +836,8 @@ func TestSetupCode(t *testing.T) {
 	}
 
 	// A certificate is stored only once the token is saved: a failed save leaves the code and
-	// index.txt as they were, and a certificate that cannot be stored leaves the code used.
-	index := filepath.Join(issuingDir, "index.txt")
+	// certificates-db.json as they were, and a certificate that cannot be stored leaves the code used.
+	index := filepath.Join(issuingDir, cert.DatabaseFile)
 	for _, failing := range []struct {
 		name, tmp string
 		usable    bool
@@ -858,7 +858,7 @@ func TestSetupCode(t *testing.T) {
 			t.Errorf("%s: signWithToken succeeded, want an error", failing.name)
 		}
 		if after, err := os.ReadFile(index); err != nil || !bytes.Equal(before, after) {
-			t.Errorf("%s: index.txt changed: %v", failing.name, err)
+			t.Errorf("%s: %s changed: %v", failing.name, cert.DatabaseFile, err)
 		}
 		if err := os.RemoveAll(failing.tmp); err != nil {
 			t.Fatal(err)
@@ -1374,8 +1374,8 @@ func TestAPISignStoresCertificates(t *testing.T) {
 		t.Errorf("showing the certificate signed: %d, want 200", status)
 	}
 
-	// The newest certificate of a name replaces the file of the one before it, which index.txt
-	// still lists, and the page shows both, the one before from its copy in newcerts.
+	// The newest certificate of a name replaces the file of the one before it, which
+	// certificates-db.json still lists, and the page shows both, the one before from its copy in newcerts.
 	status, second := sign("web.example.com", "web")
 	if status != http.StatusOK {
 		t.Fatalf("signing web.example.com again: %d, want 200", status)
@@ -1409,8 +1409,8 @@ func TestAPISignStoresCertificates(t *testing.T) {
 	if now, _ := os.ReadFile(filepath.Join(issuingDir, "ca_cert.pem")); !bytes.Equal(now, caCert) {
 		t.Error("ca_cert.pem changed after a request for the name ca")
 	}
-	if entries, err := cert.ReadIndex(issuingDir); err != nil || len(entries) != 2 {
-		t.Errorf("index.txt: %d entries, %v, want the 2 certificates signed", len(entries), err)
+	if db, err := cert.LoadDatabase(issuingDir); err != nil || len(db.Certificates) != 2 {
+		t.Errorf("certificates: %+v, %v, want the 2 certificates signed", db, err)
 	}
 }
 
@@ -1560,14 +1560,14 @@ func TestAPISignCA(t *testing.T) {
 		t.Errorf("a leaf of the new CA does not verify: %v", err)
 	}
 
-	// The certificate is stored under its sanitized name, listed in index.txt and in the token.
+	// The certificate is stored under its sanitized name, listed in certificates-db.json and in the
+	// token.
 	stored, err := simpleca.LoadCert(filepath.Join(subDir, "vpn_ca_1_cert.pem"))
 	if err != nil || !stored.Equal(crt) {
 		t.Errorf("vpn_ca_1_cert.pem: %v", err)
 	}
-	index, err := os.ReadFile(filepath.Join(subDir, "index.txt"))
-	if err != nil || !strings.Contains(string(index), cert.SerialHex(crt.SerialNumber)) {
-		t.Errorf("index.txt does not list the certificate: %v", err)
+	if certs, err := cert.LoadDatabase(subDir); err != nil || certs.Find(cert.SerialHex(crt.SerialNumber)) == nil {
+		t.Errorf("%s does not list the certificate: %v", cert.DatabaseFile, err)
 	}
 	db, err := tokens.LoadTokens(subDir)
 	if err != nil {

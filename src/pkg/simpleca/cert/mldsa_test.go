@@ -147,27 +147,5 @@ func TestMLDSAHierarchies(t *testing.T) {
 			}
 			continue
 		}
-		if c.issuing != "mldsa65" {
-			continue
-		}
-		key, err := mldsa.GenerateKey(mldsa.MLDSA65())
-		if err != nil {
-			t.Fatal(err)
-		}
-		csrPath := filepath.Join(t.TempDir(), "ossl.csr")
-		if err := os.WriteFile(csrPath, testCSR(t, "ossl.example.com", key), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		conf, err := WriteOpenSSLConf(issuingDir)
-		if err != nil {
-			t.Fatal(err)
-		}
-		out := filepath.Join(t.TempDir(), "ossl_cert.pem")
-		if b, err := exec.Command("openssl", "ca", "-batch", "-config", conf, "-in", csrPath, "-out", out).CombinedOutput(); err != nil {
-			t.Fatalf("%s: openssl ca: %v\n%s", name, err, b)
-		}
-		if crt, err := simpleca.LoadCert(out); err != nil || crt.SignatureAlgorithm != x509.MLDSA65 || crt.CheckSignatureFrom(issuing) != nil {
-			t.Errorf("%s: certificate of openssl ca: %v, want one signed with ML-DSA-65 by the issuing CA", name, err)
-		}
 	}
 }

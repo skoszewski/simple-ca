@@ -71,7 +71,7 @@ func TestRecreateKeepsExtensions(t *testing.T) {
 	for file, data := range map[string][]byte{
 		"ca_cert.pem": pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}),
 		"ca_key.pem":  pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER}),
-		indexFile:     nil,
+		DatabaseFile:  []byte(`{"certificates": []}`),
 	} {
 		if err := os.WriteFile(filepath.Join(dir, file), data, 0o600); err != nil {
 			t.Fatal(err)
@@ -156,13 +156,11 @@ func TestExternalCA(t *testing.T) {
 		t.Errorf("the subject is %s, want the CN given alone", crt.Subject)
 	}
 	verifyCert(t, filepath.Join(root, "ca_bundle.pem"), filepath.Join(dir, "ca_cert.pem"))
-	if entries, err := ReadIndex(root); err != nil || !slices.ContainsFunc(entries, func(e IndexEntry) bool {
-		return e.Serial == SerialHex(crt.SerialNumber)
-	}) {
-		t.Errorf("index.txt of the root CA does not record the certificate: %v", err)
+	if db, err := LoadDatabase(root); err != nil || db.Find(SerialHex(crt.SerialNumber)) == nil {
+		t.Errorf("%s of the root CA does not record the certificate: %v", DatabaseFile, err)
 	}
 
-	// The root CA and an issuing CA with an index.txt stay operable without their keys.
+	// The root CA and an issuing CA with a certificate database stay operable without their keys.
 	for _, d := range []string{root, filepath.Join(root, "sub")} {
 		if err := os.Remove(filepath.Join(d, "ca_key.pem")); err != nil {
 			t.Fatal(err)

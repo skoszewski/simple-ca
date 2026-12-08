@@ -140,30 +140,23 @@ func RecreateCA(caDir string, days, pathLen int, baseURL string) (*x509.Certific
 	}
 
 	// The certificates the CA has issued, and the CA certificates it has signed.
-	entries, err := ReadIndex(caDir)
+	db, err := LoadDatabase(caDir)
 	if err != nil {
 		return nil, err
 	}
 	var signed []*x509.Certificate
 	revoked := map[string]bool{}
-	for _, e := range entries {
-		status, err := EntryStatus(e, now)
-		if err != nil {
-			return nil, err
-		}
+	for _, r := range db.Certificates {
+		status := r.StatusAt(now)
 		if status != "valid" {
-			revoked[e.Serial] = status == "revoked"
+			revoked[r.Serial] = status == "revoked"
 			continue
 		}
-		expires, err := ParseIndexTime(e.Expires)
-		if err != nil {
-			return nil, err
-		}
-		if expires.After(notAfter) {
+		if r.Expires.After(notAfter) {
 			return nil, fmt.Errorf("the validity ends %s, before the certificate %s the CA has issued, which ends %s",
-				notAfter.UTC().Format(DisplayTimeFormat), e.Serial, expires.UTC().Format(DisplayTimeFormat))
+				notAfter.UTC().Format(DisplayTimeFormat), r.Serial, r.Expires.UTC().Format(DisplayTimeFormat))
 		}
-		crt, err := simpleca.LoadCert(filepath.Join(caDir, NewCertsDir, e.Serial+".pem"))
+		crt, err := simpleca.LoadCert(filepath.Join(caDir, NewCertsDir, r.Serial+".pem"))
 		if errors.Is(err, os.ErrNotExist) {
 			continue
 		}
@@ -241,7 +234,7 @@ func RecreateCA(caDir string, days, pathLen int, baseURL string) (*x509.Certific
 // without writing anything. The subject is the CN alone: cn, or the CN of the request when cn is
 // empty. pathLen is 0 when negative, and days of zero is the validity of the signer.
 //
-// A directory of name holding a key or an index.txt is an error, and so is one holding a
+// A directory of name holding a key or a DatabaseFile is an error, and so is one holding a
 // certificate, unless force.
 func SignCACSR(signerDir, name, cn string, csrData []byte, days, pathLen int, force bool) (*x509.Certificate, error) {
 	if err := CheckCAName(name); err != nil {
@@ -271,7 +264,7 @@ func SignCACSR(signerDir, name, cn string, csrData []byte, days, pathLen int, fo
 			continue
 		case err != nil:
 			return nil, err
-		case file == "ca_key.pem" || file == indexFile:
+		case file == "ca_key.pem" || file == DatabaseFile:
 			return nil, fmt.Errorf("%q holds a CA with a key or a database, which --csr never writes over", dir)
 		case !force:
 			return nil, fmt.Errorf("%q already exists; --force replaces the certificate of the external CA", path)
@@ -281,7 +274,7 @@ func SignCACSR(signerDir, name, cn string, csrData []byte, days, pathLen int, fo
 }
 
 // InstallCACert makes crt, a certificate the CA in signerDir signed, the certificate of the CA in
-// caDir, the same directory for a root CA. It records a certificate of another CA in index.txt of
+// caDir, the same directory for a root CA. It records a certificate of another CA in DatabaseFile of
 // the signer, keeps a copy of the certificate it replaces, as backupCA does, writes the CRL of a
 // CA with a key or else ca_cert.crt, and rebuilds ca_bundle.pem.
 func InstallCACert(caDir, signerDir string, crt *x509.Certificate) error {

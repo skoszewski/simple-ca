@@ -44,7 +44,7 @@ func TestConcurrentCRLs(t *testing.T) {
 	if err := MakeCA(caDir, "Test CA", 3650, "", "", "ec"); err != nil {
 		t.Fatal(err)
 	}
-	crlPath, numberPath := filepath.Join(caDir, "crl.pem"), filepath.Join(caDir, CRLNumberFile)
+	crlPath, numberPath := filepath.Join(caDir, "crl.pem"), filepath.Join(caDir, CRLDatabaseFile)
 	if runtime.GOOS != "windows" {
 		for _, path := range []string{crlPath, numberPath} {
 			if err := os.Chmod(path, 0o640); err != nil {
@@ -115,8 +115,14 @@ func TestConcurrentCRLs(t *testing.T) {
 	if number := readCRL(); number != runs+1 {
 		t.Errorf("CRL number %d after %d runs, want %d", number, runs, runs+1)
 	}
-	if b, err := os.ReadFile(numberPath); err != nil || string(b) != "16\n" {
-		t.Errorf("crlnumber %q, %v, want 16, hex of %d", b, err, runs+2)
+	if crls, err := LoadCRLDatabase(caDir); err != nil || len(crls.CRLs) != runs+1 || crls.Next().Int64() != runs+2 {
+		t.Errorf("%s: %+v, %v, want %d CRLs and the next number %d", CRLDatabaseFile, crls, err, runs+1, runs+2)
+	} else {
+		for i, c := range crls.CRLs {
+			if c.Number.Int64() != int64(i+1) {
+				t.Errorf("CRL %d recorded with the number %d", i+1, c.Number)
+			}
+		}
 	}
 	if runtime.GOOS != "windows" {
 		for _, path := range []string{crlPath, numberPath, derCRL} {
@@ -141,17 +147,17 @@ func TestConcurrentCRLs(t *testing.T) {
 		t.Errorf("ca_cert.crt is not the DER of the CA certificate: %v", err)
 	}
 
-	// index.txt is read under its lock: a CRL is not made while a writer of the database holds it.
+	// The certificate database is read under its lock: a CRL is not made while a writer holds it.
 	wait := simpleca.TokensLockWait
 	simpleca.TokensLockWait = 100 * time.Millisecond
 	defer func() { simpleca.TokensLockWait = wait }()
-	unlock, err := simpleca.LockFile(filepath.Join(caDir, indexFile))
+	unlock, err := simpleca.LockFile(filepath.Join(caDir, DatabaseFile))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer unlock()
 	if err := MakeCRL(caDir, 30); err == nil || !strings.Contains(err.Error(), "is locked by process") {
-		t.Errorf("MakeCRL while index.txt is locked: %v, want a lock error", err)
+		t.Errorf("MakeCRL while %s is locked: %v, want a lock error", DatabaseFile, err)
 	}
 }
 
@@ -287,26 +293,6 @@ func TestNewCerts(t *testing.T) {
 	}
 	if ids := simpleca.CAIDs(caDir); !slices.Equal(ids, []string{"", "servers"}) {
 		t.Errorf("CAs %q, want the root CA and servers", ids)
-	}
-
-	// openssl ca writes its certificate there too, and makes no use of the CA directory for it.
-	if err := os.RemoveAll(filepath.Join(issuingDir, NewCertsDir)); err != nil {
-		t.Fatal(err)
-	}
-	conf, err := WriteOpenSSLConf(issuingDir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	out := filepath.Join(t.TempDir(), "openssl_cert.pem")
-	if b, err := exec.Command("openssl", "ca", "-batch", "-config", conf, "-in", writeTestCSR(t), "-out", out).CombinedOutput(); err != nil {
-		t.Fatalf("openssl ca: %v\n%s", err, b)
-	}
-	crt, err := simpleca.LoadCert(out)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !simpleca.FileExists(filepath.Join(issuingDir, NewCertsDir, SerialHex(crt.SerialNumber)+".pem")) {
-		t.Errorf("openssl ca wrote no %s.pem to %s", SerialHex(crt.SerialNumber), NewCertsDir)
 	}
 }
 

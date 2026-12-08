@@ -1,5 +1,29 @@
 # Changelog
 
+## 1.34.0
+
+feature: a CA keeps its certificates in certificates-db.json and its CRLs in crl-db.json, in place
+of the index.txt and crlnumber of openssl ca, and simple-ca-convert converts an existing CA tree.
+
+- `certificates-db.json` holds a record of each certificate in the order of issue: serial, status
+  `valid` or `revoked`, expiry, revocation time and reason, subject, the subject key identifier as
+  `keyid` and the SHA-256 of the public key as `key_sha256`; the times are RFC 3339 in UTC.
+- `crl-db.json` holds a record of each CRL made: its number, `issued`, `next_update` and the number
+  of revoked certificates; the next CRL gets the highest number plus one.
+- The locks are `certificates-db.json.lock` and `crl-db.json.lock`; `ca create --force` keeps
+  `SERIAL-certificates-db.json` and `SERIAL-crl-db.json`.
+- simple-ca and simple-ca-lite refuse a CA tree in which a CA directory holds `index.txt` and no
+  `certificates-db.json`, and name the command that converts it.
+- `simple-ca-convert`, in `src/cmd/simple-ca-convert`, is run from the source with `go run
+  simple-ca-convert.go [--ca-dir DIR]` and needs no OpenSSL; it writes both JSON files of every CA
+  of the tree, renames `index.txt`, `index.txt.attr` and `crlnumber` to `NAME.converted` and removes
+  `openssl.cnf`. No package or archive holds it.
+- `ca create --write-conf` and `openssl.cnf` are removed; `cert revoke` records the reasons
+  `unspecified`, `keyCompromise`, `CACompromise`, `affiliationChanged`, `superseded` and
+  `cessationOfOperation`.
+- The new guide Converting an openssl ca directory describes `simple-ca-convert`, and Directory
+  layout describes both databases.
+
 ## 1.33.0
 
 feature: simple-ca-trust adds a root CA alone, verifies the issuing CAs against it, asks to confirm

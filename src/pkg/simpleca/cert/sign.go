@@ -75,7 +75,7 @@ func RequestCert(caDir string, csrData []byte, certType string, days int, ekus, 
 }
 
 // StoreCert writes cert, issued by the CA in caDir, to the file certOut and records it in
-// index.txt and NewCertsDir of that CA.
+// DatabaseFile and NewCertsDir of that CA.
 func StoreCert(caDir, certOut string, cert *x509.Certificate) error {
 	if err := writeCert(cert.Raw, certOut); err != nil {
 		return err
@@ -164,7 +164,7 @@ func leafKeyUsage(certType string, ku x509.KeyUsage, pub any) (x509.KeyUsage, er
 }
 
 // IssueLeaf signs a certificate of the type certType for the public key pub with the CA in caDir,
-// valid for days from now, and returns it without recording it in index.txt. The subject and the
+// valid for days from now, and returns it without recording it in DatabaseFile. The subject and the
 // extensions of tmpl are kept; the key usages and extended key usages are those of the type with
 // kus and ekus added, and the AIA and CRL Distribution Point URLs those of the CA.
 func IssueLeaf(caDir, certType string, days int, ekus, kus []string, tmpl *x509.Certificate, pub any) (*x509.Certificate, error) {
@@ -241,7 +241,7 @@ func IssueLeaf(caDir, certType string, days int, ekus, kus []string, tmpl *x509.
 
 // IssueCA signs a CA certificate of path length pathLen with the subject CN cn for the public key
 // pub with the CA in caDir, whose path length is longer, valid for days from now, or with days of
-// zero as long as that CA, and returns it without recording it in index.txt. Its key usages are
+// zero as long as that CA, and returns it without recording it in DatabaseFile. Its key usages are
 // keyCertSign and cRLSign, and the AIA and CRL Distribution Point URLs are those of the CA.
 func IssueCA(caDir, cn string, days, pathLen int, pub any) (*x509.Certificate, error) {
 	if err := simpleca.CheckOperable(caDir); err != nil {

@@ -75,8 +75,8 @@ func TestSign(t *testing.T) {
 		if simpleca.FileExists(certPath) {
 			t.Fatalf("signCSR answered %q wrote %s", answer, certPath)
 		}
-		if entries, err := cert.ReadIndex(issuingDir); err != nil || len(entries) != 0 {
-			t.Fatalf("signCSR answered %q recorded %+v, %v", answer, entries, err)
+		if db, err := cert.LoadDatabase(issuingDir); err != nil || len(db.Certificates) != 0 {
+			t.Fatalf("signCSR answered %q recorded %+v, %v", answer, db, err)
 		}
 	}
 	if _, err := signCSR(csrPath, issuingDir, "", "server", 30, []string{"codeSigning"}, nil, false, strings.NewReader("Yes\n")); err != nil {
@@ -110,15 +110,15 @@ func TestSign(t *testing.T) {
 	if days := crt.NotAfter.Sub(crt.NotBefore).Hours() / 24; days != 30 {
 		t.Fatalf("valid for %v days, want 30", days)
 	}
-	entries, err := cert.ReadIndex(issuingDir)
+	db, err := cert.LoadDatabase(issuingDir)
 	if err != nil {
-		t.Fatalf("readIndex: %v", err)
+		t.Fatalf("LoadDatabase: %v", err)
 	}
-	if len(entries) != 1 || entries[0].Serial != cert.SerialHex(crt.SerialNumber) {
-		t.Fatalf("index.txt entries %+v, want the signed certificate", entries)
+	if len(db.Certificates) != 1 || db.Certificates[0].Serial != cert.SerialHex(crt.SerialNumber) {
+		t.Fatalf("certificates %+v, want the signed certificate", db.Certificates)
 	}
 
-	// Signing again replaces the file, and index.txt lists both certificates.
+	// Signing again replaces the file, and the database lists both certificates.
 	again, err := signCSR(csrPath, issuingDir, "", "server", 30, nil, nil, true, nil)
 	if err != nil {
 		t.Fatalf("signing again: %v", err)
@@ -127,8 +127,8 @@ func TestSign(t *testing.T) {
 		replaced.SerialNumber.Cmp(crt.SerialNumber) == 0 {
 		t.Fatalf("%s after signing again: %v, want the new certificate", certPath, err)
 	}
-	if entries, err := cert.ReadIndex(issuingDir); err != nil || len(entries) != 2 {
-		t.Fatalf("index.txt after signing again: %+v, %v, want both certificates", entries, err)
+	if db, err := cert.LoadDatabase(issuingDir); err != nil || len(db.Certificates) != 2 {
+		t.Fatalf("certificates after signing again: %+v, %v, want both certificates", db, err)
 	}
 	if _, err := signCSR(certPath, issuingDir, t.TempDir(), "server", 30, nil, nil, true, nil); err == nil {
 		t.Fatal("signing a certificate file succeeded, want an error")

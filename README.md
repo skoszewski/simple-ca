@@ -55,7 +55,9 @@ command of its own;
 - [Usage](src/docs/usage.md) - the commands: CAs, certificates, signing requests, PFX bundles,
   revocation, CRLs and encrypted private keys.
 - [Directory layout](src/docs/directory-layout.md) - the files of a CA, their names, and the
-  certificate database shared with `openssl ca`.
+  certificate and CRL databases.
+- [Converting an openssl ca directory](src/docs/convert.md) - `simple-ca-convert`, which converts
+  the `index.txt` and `crlnumber` of a CA of an earlier version to the JSON databases.
 - [Configuration](src/docs/configuration.md) - `simple-ca.json`: publish URL, default validity
   periods, certificate types and ACME.
 - [serve](src/docs/serve.md) - the HTTP server of the CA certificates, CRLs and the index page.

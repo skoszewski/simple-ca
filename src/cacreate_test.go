@@ -134,7 +134,8 @@ func TestSubordinateAuthority(t *testing.T) {
 	refused("--force", "ca", "create", "--recreate", "--force", "--ca-dir", root)
 	refused("--yes needs", "ca", "create", "--yes", "--ca-dir", root, "Test Root CA")
 	refused("needs --issuing-ca", "ca", "create", "--csr", "x.csr", "--ca-dir", root)
-	refused("neither", "ca", "create", "--csr", "x.csr", "--issuing-ca", "k8s", "--write-conf", "--ca-dir", root)
+	refused("takes no --ca-url", "ca", "create", "--csr", "x.csr", "--issuing-ca", "k8s", "--ca-url", "http://pki.example.com",
+		"--ca-dir", root)
 	refused("keeps the subject", "ca", "create", "--recreate", "--ca-dir", root, "Other CA")
 	refused("not the type", "ca", "create", "--recreate", "--key-type", "rsa", "--ca-dir", root)
 	refused("before the", "ca", "create", "--recreate", "--days", "1", "--ca-dir", root)
@@ -178,8 +179,8 @@ func TestSubordinateAuthority(t *testing.T) {
 	if dockerNew.SerialNumber.Cmp(dockerOld.SerialNumber) == 0 || !dockerNew.NotAfter.Equal(renewed.NotAfter) {
 		t.Errorf("the new certificate of docker: serial %v, ends %v", dockerNew.SerialNumber, dockerNew.NotAfter)
 	}
-	if !strings.Contains(string(read(filepath.Join(root, "index.txt"))), cert.SerialHex(dockerNew.SerialNumber)) {
-		t.Error("index.txt of the root CA does not record the new certificate of docker")
+	if db, err := cert.LoadDatabase(root); err != nil || db.Find(cert.SerialHex(dockerNew.SerialNumber)) == nil {
+		t.Errorf("%s of the root CA does not record the new certificate of docker: %v", cert.DatabaseFile, err)
 	}
 	if err := verify(rootCertPath, client, filepath.Join(docker, "ca_cert.pem")); err != nil {
 		t.Fatalf("a certificate issued before the new certificate of its CA: %v", err)
@@ -208,7 +209,7 @@ func TestSubordinateAuthority(t *testing.T) {
 	if k8sCert.Subject.CommonName != "Kubernetes CA" || !k8sCert.IsCA || k8sCert.MaxPathLen != 0 || !k8sCert.MaxPathLenZero {
 		t.Fatalf("the certificate of k8s: %s, path length %d", k8sCert.Subject, k8sCert.MaxPathLen)
 	}
-	if simpleca.FileExists(filepath.Join(k8s, "ca_key.pem")) || simpleca.FileExists(filepath.Join(k8s, "index.txt")) {
+	if simpleca.FileExists(filepath.Join(k8s, "ca_key.pem")) || simpleca.FileExists(filepath.Join(k8s, cert.DatabaseFile)) {
 		t.Fatal("--csr made a key or a database")
 	}
 
@@ -349,25 +350,17 @@ func TestSubordinateAuthority(t *testing.T) {
 		bytes.Equal(read(filepath.Join(partners, "ca_key.pem")), partnersKey) {
 		t.Error("--force did not replace the key, keeping a copy")
 	}
-	for _, file := range []string{"ca_cert.pem", "index.txt", "crlnumber", "crl.pem"} {
+	for _, file := range []string{"ca_cert.pem", cert.DatabaseFile, cert.CRLDatabaseFile, "crl.pem"} {
 		if !simpleca.FileExists(prefix + file) {
 			t.Errorf("--force kept no copy of %s", file)
 		}
-	}
-
-	// --write-conf of a CA that exists writes openssl.cnf alone.
-	before := read(rootCertPath)
-	must("ca", "create", "--ca-dir", root, "--write-conf", "Test Root CA")
-	if !simpleca.FileExists(filepath.Join(root, "openssl.cnf")) || !bytes.Equal(read(rootCertPath), before) {
-		t.Error("--write-conf of an existing CA")
 	}
 }
 
 // TestCAExistingFiles checks that each file ca create would write stops it, leaving it as it is.
 func TestCAExistingFiles(t *testing.T) {
 	t.Setenv("SIMPLE_CA_DIR", "")
-	files := []string{"ca_cert.pem", "ca_key.pem", "ca_cert.crt", "index.txt", "index.txt.attr", "crlnumber", "crl.pem",
-		"crl.crl"}
+	files := []string{"ca_cert.pem", "ca_key.pem", "ca_cert.crt", cert.DatabaseFile, cert.CRLDatabaseFile, "crl.pem", "crl.crl"}
 	for _, issuing := range []string{"", "sub"} {
 		checked := files
 		if issuing == "" {

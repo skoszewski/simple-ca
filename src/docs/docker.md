@@ -72,7 +72,7 @@ is set; the later examples call it `simple-ca`.
 A new named volume is writable by the user 1000. A host directory mounted at `/data` must be
 writable by uid 1000, as a directory of the first user of an Ubuntu host is, or the container is
 run with `--user` of the owner of the directory. `serve` writes `acme.json`, `tokens-db.json`,
-`audit.log` and the files of the certificates it issues, such as `index.txt`, to the CA
+`audit.log` and the files of the certificates it issues, such as `certificates-db.json`, to the CA
 directories, so `/data` is mounted read-write. With
 `--tls-cert` and `--tls-key`, the certificate and the key are files of the volume or of another
 mount:

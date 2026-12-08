@@ -31,6 +31,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/skoszewski/simple-ca/src/pkg/simpleca/cert"
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca/cli"
 )
 
@@ -138,14 +139,13 @@ func TestCertificateFlow(t *testing.T) {
 		}
 	}
 
-	// The issued certificate is a valid entry of the index of the issuing CA.
-	index, err := os.ReadFile(filepath.Join(servers, "index.txt"))
+	// The issued certificate is a valid record of the certificate database of the issuing CA.
+	db, err := cert.LoadDatabase(servers)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if lines := strings.Split(strings.TrimSpace(string(index)), "\n"); len(lines) != 1 ||
-		!strings.HasPrefix(lines[0], "V\t") || !strings.HasSuffix(lines[0], "/CN=web.example.com") {
-		t.Errorf("index.txt of servers: %q, want one valid entry of web.example.com", index)
+	if len(db.Certificates) != 1 || db.Certificates[0].Status != "valid" || db.Certificates[0].Subject != "/CN=web.example.com" {
+		t.Errorf("certificates of servers: %+v, want one valid record of web.example.com", db.Certificates)
 	}
 
 	out, errOut, err := runCaptured(t, "cert", "list", "--ca-dir", servers)
@@ -161,12 +161,11 @@ func TestCertificateFlow(t *testing.T) {
 	if _, errOut, err := runCaptured(t, args...); err != nil {
 		t.Fatalf("%v: %v\n%s", args, err, errOut)
 	}
-	index, err = os.ReadFile(filepath.Join(servers, "index.txt"))
-	if err != nil {
+	if db, err = cert.LoadDatabase(servers); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(string(index), "R\t") || !strings.Contains(string(index), ",superseded") {
-		t.Errorf("index.txt of servers after cert revoke: %q, want a revoked entry", index)
+	if len(db.Certificates) != 1 || db.Certificates[0].Status != "revoked" || db.Certificates[0].Reason != "superseded" {
+		t.Errorf("certificates of servers after cert revoke: %+v, want a revoked record", db.Certificates)
 	}
 
 	out, errOut, err = runCaptured(t, "crl", "create", "--ca-dir", root, "--all")

@@ -23,8 +23,10 @@
 package simpleca
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -92,5 +94,48 @@ func TestFileExists(t *testing.T) {
 		if got := FileExists(path); got != want {
 			t.Errorf("FileExists(%s) = %v, want %v", path, got, want)
 		}
+	}
+}
+
+func TestCheckConverted(t *testing.T) {
+	write := func(path string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte("{}\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	root := newRoot(t, "ec")
+	issuing := newIssuing(t, root, "servers", "ec")
+	external := newIssuing(t, root, "external", "ec")
+	if err := os.Remove(filepath.Join(external.dir, "ca_key.pem")); err != nil {
+		t.Fatal(err)
+	}
+
+	// A root CA with index.txt of openssl ca alone is not converted, and names the root CA.
+	write(filepath.Join(root.dir, "index.txt"))
+	for _, dir := range []string{root.dir, issuing.dir} {
+		if err := CheckOperable(dir); !errors.Is(err, ErrNotConverted) || !strings.Contains(err.Error(), "--ca-dir "+strconv.Quote(root.dir)) {
+			t.Errorf("CheckOperable(%s) of an unconverted root CA: %v, want ErrNotConverted naming the root CA", dir, err)
+		}
+	}
+
+	// A converted root CA with an unconverted issuing CA fails for every CA of the tree.
+	write(filepath.Join(root.dir, CertificatesDBFile))
+	write(filepath.Join(issuing.dir, "index.txt"))
+	for _, dir := range []string{root.dir, issuing.dir} {
+		if err := CheckConverted(dir); !errors.Is(err, ErrNotConverted) || !strings.Contains(err.Error(), issuing.dir) {
+			t.Errorf("CheckConverted(%s) with an unconverted issuing CA: %v, want ErrNotConverted naming it", dir, err)
+		}
+	}
+
+	// A converted tree passes, and an external CA stays external.
+	write(filepath.Join(issuing.dir, CertificatesDBFile))
+	for _, dir := range []string{root.dir, issuing.dir} {
+		if err := CheckOperable(dir); err != nil {
+			t.Errorf("CheckOperable(%s) of a converted tree: %v", dir, err)
+		}
+	}
+	if err := CheckOperable(external.dir); err == nil || errors.Is(err, ErrNotConverted) || !strings.Contains(err.Error(), "external CA") {
+		t.Errorf("CheckOperable of an external CA: %v, want the external CA error", err)
 	}
 }

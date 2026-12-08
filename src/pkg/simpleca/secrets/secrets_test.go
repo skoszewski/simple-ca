@@ -81,12 +81,12 @@ func TestSecrets(t *testing.T) {
 	client := netip.MustParseAddr("10.1.2.3")
 	value := []byte("s3cret-value\n")
 
-	// A CA of its certificate alone has no secrets; with an index.txt it has them.
+	// A CA of its certificate alone has no secrets; with a certificate database it has them.
 	if _, err := Add(issuing, "db-password", value, time.Hour, nil, "admin"); err == nil ||
 		!strings.Contains(err.Error(), "external CA") {
 		t.Errorf("a secret of an external CA: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(issuing, "index.txt"), nil, 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(issuing, "certificates-db.json"), []byte(`{"certificates": []}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 

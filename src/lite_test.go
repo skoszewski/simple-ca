@@ -52,6 +52,8 @@ var randomParts = []struct {
 	re   *regexp.Regexp
 	with string
 }{
+	// A key hash comes first, as its runs of digits also match the serial.
+	{regexp.MustCompile(`\b[0-9a-f]{64}\b`), "KEYHASH"},
 	{regexp.MustCompile(`\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(\.\d+)?( UTC|Z)?`), "DATE"},
 	{regexp.MustCompile(`\b\d{12}Z`), "DATE"},
 	{regexp.MustCompile(`([0-9A-F]{2}:){15,}[0-9A-F]{2}`), "FINGERPRINT"},
@@ -212,7 +214,7 @@ func TestLiteParity(t *testing.T) {
 	}
 	steps := []step{
 		{line: "ca create --ca-dir ca --key-type ec --days 3650 --ca-url http://pki.example.com Root"},
-		{line: "ca create --ca-dir ca --issuing-ca servers --key-type ec --days 365 --write-conf Servers"},
+		{line: "ca create --ca-dir ca --issuing-ca servers --key-type ec --days 365 Servers"},
 		{line: "ca create --ca-dir ca --key-type ec Root", refused: true},
 		{line: "cert create --ca-dir ca/servers --key-type ec web.example.com 192.0.2.1"},
 		{line: "cert create --ca-dir ca/servers --key-type ec --type user alice@example.com"},
@@ -235,7 +237,7 @@ func TestLiteParity(t *testing.T) {
 		{line: "crl create --ca-dir ca/external", refused: true},
 		{line: "cert revoke --ca-dir ca/partners ca/external/ca_cert.pem"},
 		{line: "ca create --ca-dir ca --issuing-ca servers --key-type ec --days 365 --force Servers"},
-		{line: "ca create --ca-dir ca --issuing-ca pq --key-type mldsa65 --days 365 --write-conf PQ"},
+		{line: "ca create --ca-dir ca --issuing-ca pq --key-type mldsa65 --days 365 PQ"},
 		{line: "cert create --ca-dir ca/pq pq.example.com"},
 		{line: "cert create --ca-dir ca/pq --key-type ec mixed.example.com"},
 		{line: "cert pfx --ca-dir ca/pq --password secret ca/pq/pq_cert.pem"},

@@ -35,7 +35,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math/big"
 	"os"
 	"path/filepath"
 	"slices"
@@ -297,6 +296,9 @@ func ShowInfo(w io.Writer, caDir string) error {
 	if err != nil {
 		return err
 	}
+	if err := simpleca.CheckConverted(signingDir); err != nil {
+		return err
+	}
 	// An external CA has its certificate alone.
 	if simpleca.CheckOperable(signingDir) != nil {
 		tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
@@ -305,18 +307,14 @@ func ShowInfo(w io.Writer, caDir string) error {
 		WriteCertFields(tw, cert, time.Now())
 		return tw.Flush()
 	}
-	entries, err := ReadIndex(signingDir)
+	db, err := LoadDatabase(signingDir)
 	if err != nil {
 		return err
 	}
 	counts := map[string]int{}
 	now := time.Now()
-	for _, e := range entries {
-		status, err := EntryStatus(e, now)
-		if err != nil {
-			return err
-		}
-		counts[status]++
+	for _, r := range db.Certificates {
+		counts[r.StatusAt(now)]++
 	}
 
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
@@ -347,11 +345,11 @@ func ShowInfo(w io.Writer, caDir string) error {
 			len(crl.RevokedCertificateEntries), crl.ThisUpdate.UTC().Format(DisplayTimeFormat),
 			crl.NextUpdate.UTC().Format(DisplayTimeFormat))
 	}
-	if b, err := os.ReadFile(filepath.Join(signingDir, CRLNumberFile)); err == nil {
-		if next, ok := new(big.Int).SetString(strings.TrimSpace(string(b)), 16); ok {
-			fmt.Fprintf(tw, "Next CRL number:\t%s\n", next)
-		}
+	crls, err := LoadCRLDatabase(signingDir)
+	if err != nil {
+		return err
 	}
+	fmt.Fprintf(tw, "Next CRL number:\t%s\n", crls.Next())
 
 	if issuingCA == "" {
 		var names []string
@@ -370,8 +368,8 @@ func ShowInfo(w io.Writer, caDir string) error {
 	return tw.Flush()
 }
 
-// ListCerts writes the index.txt entries of the CA in caDir whose status is one of statuses, all
-// of them when statuses is empty, to w as a table.
+// ListCerts writes the certificates of DatabaseFile of the CA in caDir whose status is one of
+// statuses, all of them when statuses is empty, to w as a table in the order of issue.
 func ListCerts(w io.Writer, caDir string, statuses []string) error {
 	signingDir := caDir
 	if !DirExists(signingDir) {
@@ -380,7 +378,7 @@ func ListCerts(w io.Writer, caDir string, statuses []string) error {
 	if err := simpleca.CheckOperable(signingDir); err != nil {
 		return err
 	}
-	entries, err := ReadIndex(signingDir)
+	db, err := LoadDatabase(signingDir)
 	if err != nil {
 		return err
 	}
@@ -389,39 +387,24 @@ func ListCerts(w io.Writer, caDir string, statuses []string) error {
 	fmt.Fprintln(tw, "STATUS\tEXPIRES\tREVOKED\tREASON\tKEY\tSERIAL\tSUBJECT")
 	keys := KeyFiles(signingDir)
 	now := time.Now()
-	for _, e := range entries {
-		status, err := EntryStatus(e, now)
-		if err != nil {
-			return err
-		}
+	for _, r := range db.Certificates {
+		status := r.StatusAt(now)
 		if len(statuses) > 0 && !slices.Contains(statuses, status) {
 			continue
 		}
-		expires, err := ParseIndexTime(e.Expires)
-		if err != nil {
-			return fmt.Errorf("invalid expiry of serial %q: %w", e.Serial, err)
-		}
 		revoked, reason := "-", "-"
-		if e.Revoked != "" {
-			t, err := ParseIndexTime(e.Revoked)
-			if err != nil {
-				return fmt.Errorf("invalid revocation date of serial %q: %w", e.Serial, err)
-			}
-			revoked = t.UTC().Format(DisplayTimeFormat)
-			name, _, err := RevocationReason(e.Revoked)
-			if err != nil {
-				return fmt.Errorf("serial %q: %w", e.Serial, err)
-			}
-			if name != "" {
-				reason = name
-			}
+		if !r.Revoked.IsZero() {
+			revoked = r.Revoked.UTC().Format(DisplayTimeFormat)
+		}
+		if r.Reason != "" {
+			reason = r.Reason
 		}
 		key := "-"
-		if path, ok := keys[e.Serial]; ok {
+		if path, ok := keys[r.Serial]; ok {
 			key = KeyStatus(path)
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", status, expires.UTC().Format(DisplayTimeFormat), revoked, reason, key,
-			simpleca.Printable(e.Serial), simpleca.Printable(e.Subject))
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", status, r.Expires.UTC().Format(DisplayTimeFormat), revoked, reason, key,
+			simpleca.Printable(r.Serial), simpleca.Printable(r.Subject))
 	}
 	return tw.Flush()
 }

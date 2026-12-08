@@ -25,7 +25,6 @@ package cli
 import (
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca"
@@ -50,8 +49,8 @@ func TestMakeCRLAll(t *testing.T) {
 		t.Fatalf("crl create --all: %v", err)
 	}
 	for _, dir := range []string{caDir, filepath.Join(caDir, "servers"), filepath.Join(caDir, "users")} {
-		if b, err := os.ReadFile(filepath.Join(dir, cert.CRLNumberFile)); err != nil || strings.TrimSpace(string(b)) != "03" {
-			t.Fatalf("crlnumber of %s is %q, %v, want 03 after the second CRL", dir, b, err)
+		if crls, err := cert.LoadCRLDatabase(dir); err != nil || crls.Next().Int64() != 3 {
+			t.Fatalf("CRLs of %s: %+v, %v, want the next number 3 after the second CRL", dir, crls, err)
 		}
 	}
 	if simpleca.FileExists(filepath.Join(caDir, "other", "crl.pem")) {
@@ -60,7 +59,7 @@ func TestMakeCRLAll(t *testing.T) {
 	if err := run([]string{"crl", "create", "--ca-dir", filepath.Join(caDir, "servers")}); err != nil {
 		t.Fatalf("crl create: %v", err)
 	}
-	if b, err := os.ReadFile(filepath.Join(caDir, "users", cert.CRLNumberFile)); err != nil || strings.TrimSpace(string(b)) != "03" {
-		t.Fatalf("crl create without --all changed the crlnumber of another CA: %q, %v", b, err)
+	if crls, err := cert.LoadCRLDatabase(filepath.Join(caDir, "users")); err != nil || crls.Next().Int64() != 3 {
+		t.Fatalf("crl create without --all changed the CRLs of another CA: %+v, %v", crls, err)
 	}
 }

@@ -28,6 +28,7 @@ import (
 	"bytes"
 	"crypto/x509"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -74,12 +75,47 @@ func FileExists(path string) bool {
 	return err == nil && !info.IsDir()
 }
 
-// CheckOperable returns an error when caDir holds an external CA: a CA under the root CA with
-// neither ca_key.pem nor index.txt, of which simple-ca only shows and publishes the certificate.
-// It returns nil for the root CA, for any other CA and for a directory that holds no CA.
+// CertificatesDBFile is the certificate database of a CA directory.
+const CertificatesDBFile = "certificates-db.json"
+
+// ErrNotConverted is the error of a CA directory that still holds the index.txt of openssl ca.
+var ErrNotConverted = errors.New("the CA directory is not converted")
+
+// CheckConverted returns an error wrapping ErrNotConverted when caDir, or any CA of the tree of
+// its root CA, holds index.txt of openssl ca and no certificates-db.json.
+func CheckConverted(caDir string) error {
+	dirs := []string{caDir}
+	rootDir, _, err := LocateCA(caDir)
+	if err == nil {
+		dirs = append(dirs, rootDir)
+		entries, _ := os.ReadDir(rootDir)
+		for _, e := range entries {
+			if e.IsDir() && FileExists(filepath.Join(rootDir, e.Name(), "ca_cert.pem")) {
+				dirs = append(dirs, filepath.Join(rootDir, e.Name()))
+			}
+		}
+	} else {
+		rootDir = caDir
+	}
+	for _, dir := range dirs {
+		if FileExists(filepath.Join(dir, "index.txt")) && !FileExists(filepath.Join(dir, CertificatesDBFile)) {
+			return fmt.Errorf("%q holds index.txt of openssl ca and no %s: %w; convert it with go run simple-ca-convert.go --ca-dir %q in src/cmd/simple-ca-convert",
+				dir, CertificatesDBFile, ErrNotConverted, rootDir)
+		}
+	}
+	return nil
+}
+
+// CheckOperable returns an error when the tree of caDir is not converted (CheckConverted), or
+// when caDir holds an external CA: a CA under the root CA with neither ca_key.pem nor
+// certificates-db.json, of which simple-ca only shows and publishes the certificate. It returns
+// nil for the root CA, for any other CA and for a directory that holds no CA.
 func CheckOperable(caDir string) error {
+	if err := CheckConverted(caDir); err != nil {
+		return err
+	}
 	_, id, err := LocateCA(caDir)
-	if err != nil || id == "" || FileExists(filepath.Join(caDir, "ca_key.pem")) || FileExists(filepath.Join(caDir, "index.txt")) {
+	if err != nil || id == "" || FileExists(filepath.Join(caDir, "ca_key.pem")) || FileExists(filepath.Join(caDir, CertificatesDBFile)) {
 		return nil
 	}
 	return fmt.Errorf("%q holds the external CA %q, of which simple-ca only shows and publishes the certificate",

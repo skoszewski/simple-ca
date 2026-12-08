@@ -118,9 +118,9 @@ func TestACME(t *testing.T) {
 	if days := crt.NotAfter.Sub(crt.NotBefore).Hours() / 24; days != 90 {
 		t.Fatalf("the ACME certificate is valid for %v days, want the ACME default, 90, not days.cert", days)
 	}
-	entries, err := cert.ReadIndex(filepath.Join(caDir, "servers"))
-	if err != nil || len(entries) != 1 || entries[0].Serial != cert.SerialHex(crt.SerialNumber) {
-		t.Fatalf("index.txt of the issuing CA: %+v, %v, want the ACME certificate", entries, err)
+	db, err := cert.LoadDatabase(filepath.Join(caDir, "servers"))
+	if err != nil || len(db.Certificates) != 1 || db.Certificates[0].Serial != cert.SerialHex(crt.SerialNumber) {
+		t.Fatalf("certificates of the issuing CA: %+v, %v, want the ACME certificate", db, err)
 	}
 	if !simpleca.FileExists(filepath.Join(caDir, "servers", stateFile)) {
 		t.Fatalf("no %s in the issuing CA directory", stateFile)
@@ -136,9 +136,9 @@ func TestACME(t *testing.T) {
 	if err != nil {
 		t.Fatalf("lego certificates revoke: %v\n%s", err, out)
 	}
-	entries, err = cert.ReadIndex(filepath.Join(caDir, "servers"))
-	if err != nil || len(entries) != 1 || entries[0].Status != "R" || !strings.HasSuffix(entries[0].Revoked, ",superseded") {
-		t.Fatalf("index.txt after lego revoked: %+v, %v, want revoked, superseded", entries, err)
+	db, err = cert.LoadDatabase(filepath.Join(caDir, "servers"))
+	if err != nil || len(db.Certificates) != 1 || db.Certificates[0].Status != "revoked" || db.Certificates[0].Reason != "superseded" {
+		t.Fatalf("certificates after lego revoked: %+v, %v, want revoked, superseded", db, err)
 	}
 
 	client := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: rootPool(t, caDir)}}}

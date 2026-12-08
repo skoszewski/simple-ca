@@ -47,7 +47,7 @@ func setLockWait(t *testing.T, wait time.Duration) {
 }
 
 func TestStaleLockFile(t *testing.T) {
-	file := filepath.Join(t.TempDir(), "index.txt")
+	file := filepath.Join(t.TempDir(), CertificatesDBFile)
 	// A lock file as earlier versions left it behind, with the PID of a process that is gone.
 	if err := os.WriteFile(file+".lock", []byte("999999999\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -70,7 +70,7 @@ func TestStaleLockFile(t *testing.T) {
 }
 
 func TestLockExcludes(t *testing.T) {
-	file := filepath.Join(t.TempDir(), "index.txt")
+	file := filepath.Join(t.TempDir(), CertificatesDBFile)
 	setLockWait(t, time.Minute)
 	var wg sync.WaitGroup
 	var mu sync.Mutex
@@ -114,7 +114,7 @@ func TestLockHolder(t *testing.T) {
 }
 
 func TestLockOfKilledProcess(t *testing.T) {
-	file := filepath.Join(t.TempDir(), "index.txt")
+	file := filepath.Join(t.TempDir(), CertificatesDBFile)
 	holder := exec.Command(os.Args[0], "-test.run=^TestLockHolder$")
 	holder.Env = append(os.Environ(), lockHolderEnv+"="+file)
 	stdin, err := holder.StdinPipe()
@@ -153,7 +153,7 @@ func TestLockOfKilledProcess(t *testing.T) {
 
 func TestLockInMissingDirectory(t *testing.T) {
 	start := time.Now()
-	if _, err := LockFile(filepath.Join(t.TempDir(), "missing", "index.txt")); err == nil {
+	if _, err := LockFile(filepath.Join(t.TempDir(), "missing", CertificatesDBFile)); err == nil {
 		t.Fatal("LockFile in a missing directory succeeded")
 	}
 	if time.Since(start) >= TokensLockWait {

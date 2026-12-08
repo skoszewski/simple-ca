@@ -97,17 +97,21 @@ func setContext(root, caID string) error {
 	return nil
 }
 
-// isCADir reports whether dir holds an initialized CA: its certificate, its key and its index.txt,
-// not a copy of a CA certificate alone.
+// isCADir reports whether dir holds an initialized CA: its certificate, its key and its
+// certificates-db.json, not a copy of a CA certificate alone.
 func isCADir(dir string) bool {
 	return simpleca.FileExists(filepath.Join(dir, "ca_cert.pem")) && simpleca.FileExists(filepath.Join(dir, "ca_key.pem")) &&
-		simpleca.FileExists(filepath.Join(dir, "index.txt"))
+		simpleca.FileExists(filepath.Join(dir, simpleca.CertificatesDBFile))
 }
 
-// findCA returns the root CA directory and the issuing CA name of the initialized CA in dir.
+// findCA returns the root CA directory and the issuing CA name of the initialized CA in dir; a CA
+// tree that is not converted is the error of simpleca.CheckConverted.
 func findCA(dir string) (string, string, error) {
+	if err := simpleca.CheckConverted(dir); err != nil {
+		return "", "", err
+	}
 	if !isCADir(dir) {
-		return "", "", fmt.Errorf("%q is not a CA directory: it has no ca_cert.pem, ca_key.pem and index.txt", dir)
+		return "", "", fmt.Errorf("%q is not a CA directory: it has no ca_cert.pem, ca_key.pem and %s", dir, simpleca.CertificatesDBFile)
 	}
 	return simpleca.LocateCA(dir)
 }

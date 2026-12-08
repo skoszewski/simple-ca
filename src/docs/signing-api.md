@@ -452,7 +452,7 @@ The names in the request are checked by the name rules of the type, `names` in
 The certificate gets the subject and the SANs of the request, and the key usages, extended key
 usages, AIA and CRL Distribution Point URLs that `cert create` gives the type. It is stored in the CA directory as `NAME_cert.pem`, replacing the file of an earlier
 certificate of the name, as the [directory layout](directory-layout.md) describes, recorded in
-`index.txt`, and its serial number in the token's entry in `tokens-db.json`. The response is JSON:
+`certificates-db.json`, and its serial number in the token's entry in `tokens-db.json`. The response is JSON:
 
 ```json
 {
