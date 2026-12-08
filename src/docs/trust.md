@@ -32,7 +32,9 @@ when its `ca_cert.pem` is that of an issuing CA.
 name. It cannot be given with `--ca-dir`.
 
 On a machine without the CA, use a copy of `ca_bundle.pem` or of the root CA's `ca_cert.pem`,
-which `serve` publishes at `/ca_bundle.pem` and `/ca_cert.pem`. `add` prints the SHA-256
+which `serve` publishes at `/ca_bundle.pem` and `/ca_cert.pem`; iPhones and iPads install the
+trust of the CAs from the Apple configuration profile `serve` publishes at
+`/trust.mobileconfig`, see [serve](serve.md). `add` prints the SHA-256
 fingerprint of the root CA it adds; with `--fingerprint`, given the fingerprint
 `simple-ca ca show` prints on the CA's machine, or the Info dialog of the index page of `serve`
 shows, with or without its colons, it adds nothing unless the root CA has it:

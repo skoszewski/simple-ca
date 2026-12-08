@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.32.0
+
+feature: serve offers the CA bundle as an Apple configuration profile at /trust.mobileconfig, which
+installs the trust of the CAs on iPhones, iPads and Macs.
+
+- `/trust.mobileconfig` holds the certificates of `ca_bundle.pem`, the root CA as a root certificate
+  payload and each other CA as an intermediate one, as `application/x-apple-aspen-config`; the
+  profile is not signed.
+- Its identifiers and UUIDs come from the keys of the CAs, so every download is the same file and a
+  root CA reissued with the same key updates the installed profile.
+- The index page links it as Apple trust profile, next to the P7B and PEM bundle.
+
 ## 1.31.0
 
 feature: a CA with an ML-DSA-65 key signs its api tokens with ML-DSA-65, and refuses JWTs of token

@@ -246,7 +246,8 @@ func issuingCADir(rootDir string, r *http.Request) (string, bool) {
 
 // newServeMux returns the handler serving an index page at /, the files of servedFiles of the
 // root CA in rootDir at /NAME, those of each of its issuing CAs at /CA/NAME, and ca_bundle.pem of
-// the root CA, also as the PKCS#7 file ca_bundle.p7b. The files are read on each request. With
+// the root CA, also as the PKCS#7 file ca_bundle.p7b and the Apple configuration profile
+// trust.mobileconfig. The files are read on each request. With
 // acme.domains in simple-ca.json, it also serves the ACME server of each CA whose key is there.
 // The signing API and form take the client of a request from the X-Forwarded-For header of
 // trustedProxies. An executable built with serve-markdown's page assets shows the help of the
@@ -436,6 +437,9 @@ func newServeMux(rootDir string, docs, webui bool) *http.ServeMux {
 		}
 		w.Header().Set("Content-Type", "application/x-pkcs7-certificates")
 		w.Write(b)
+	})
+	mux.HandleFunc("GET /trust.mobileconfig", func(w http.ResponseWriter, r *http.Request) {
+		trustProfile(w, r, rootDir)
 	})
 	for name := range servedFiles {
 		mux.HandleFunc("GET /"+name, func(w http.ResponseWriter, r *http.Request) {

@@ -849,3 +849,27 @@ saved, so no value outlives its code. A secret is kept per CA, in its directory 
 manages the secrets of its own CA alone. The scope `secrets` opens the secret page, and `*` stands
 for it, as it does for the other pages: the holder of every scope of the pages is the operator who
 may hand out secrets.
+
+## The Apple trust profile is not signed
+
+`serve` offers the certificates of `ca_bundle.pem` as an Apple configuration profile at
+`/trust.mobileconfig`, a plain XML property list. A signed profile is a CMS SignedData whose
+signer the device shows as verified only when it already trusts its certificate, which is the
+trust the profile is there to add; signing it with a CA key would also need the key and its
+passphrase in the server, and an ML-DSA key cannot sign for Apple devices. Without a signature the
+profile is written with the standard library alone. The device shows it as unverified, and the
+user confirms the installation, and on an iPhone or iPad turns on full trust of the root CA, as
+for any root CA installed by hand.
+
+## The Apple trust profile takes its identifiers and UUIDs from the keys of the CAs
+
+Apple devices take a profile whose top-level `PayloadIdentifier` is that of an installed one as
+its update, and match its payloads by `PayloadUUID` on macOS and by `PayloadIdentifier` on iOS
+and iPadOS. The profile is therefore the same for every download and for every certificate of the
+same keys: the identifier is `simple-ca.` and the first 8 bytes, in hex, of the SHA-256 of the
+root CA's `SubjectPublicKeyInfo`, each payload adds `.root` or the directory name of its CA, and
+each UUID is an RFC 9562 version 8 UUID of the first 16 bytes of the SHA-256 of the key of its
+certificate, the top-level one of that hash with the prefix `simple-ca trust profile` and a line
+feed, so it differs from that of the root payload. A root CA reissued with the same key updates
+the installed profile, and one of a new key installs beside it, as a new trust anchor should. Two
+CAs of one key share a UUID, but not an identifier.

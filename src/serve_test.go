@@ -4,7 +4,10 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"crypto/x509"
+	"encoding/base64"
+	"encoding/hex"
 	"encoding/pem"
+	"encoding/xml"
 	"errors"
 	"io"
 	"io/fs"
@@ -15,6 +18,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -211,6 +215,90 @@ func TestServe(t *testing.T) {
 	if len(bundleCerts) < 2 || !slices.EqualFunc(p7bCerts, bundleCerts, bytes.Equal) {
 		t.Fatalf("ca_bundle.p7b holds %d certificates, want the %d of ca_bundle.pem", len(p7bCerts), len(bundleCerts))
 	}
+
+	// The Apple configuration profile holds the certificates of ca_bundle.pem, with identifiers and
+	// version 8 UUIDs from the hashes of their keys.
+	status, typ, body = get("GET", "/trust.mobileconfig")
+	if status != http.StatusOK || typ != "application/x-apple-aspen-config" {
+		t.Fatalf("GET /trust.mobileconfig: %d %s", status, typ)
+	}
+	if _, _, again := get("GET", "/trust.mobileconfig"); !bytes.Equal(again, body) {
+		t.Fatal("GET /trust.mobileconfig: a second request returned another profile")
+	}
+	if _, err := exec.LookPath("plutil"); err == nil {
+		profilePath := filepath.Join(t.TempDir(), "trust.mobileconfig")
+		if err := os.WriteFile(profilePath, body, 0o644); err != nil {
+			t.Fatalf("write %s: %v", profilePath, err)
+		}
+		if out, err := exec.Command("plutil", "-lint", profilePath).CombinedOutput(); err != nil {
+			t.Fatalf("plutil -lint: %v\n%s", err, out)
+		}
+	}
+	type plistNode struct {
+		XMLName xml.Name
+		Text    string      `xml:",chardata"`
+		Nodes   []plistNode `xml:",any"`
+	}
+	var plist plistNode
+	if err := xml.Unmarshal(body, &plist); err != nil || len(plist.Nodes) != 1 || plist.Nodes[0].XMLName.Local != "dict" {
+		t.Fatalf("trust.mobileconfig is no plist with a dict: %v", err)
+	}
+	dict := func(n plistNode) map[string]plistNode {
+		m := map[string]plistNode{}
+		for i := 0; i+1 < len(n.Nodes); i += 2 {
+			m[n.Nodes[i].Text] = n.Nodes[i+1]
+		}
+		return m
+	}
+	rootCert, err := x509.ParseCertificate(bundleCerts[0])
+	if err != nil {
+		t.Fatalf("parse the root CA: %v", err)
+	}
+	rootHash := sha256.Sum256(rootCert.RawSubjectPublicKeyInfo)
+	profileID := "simple-ca." + hex.EncodeToString(rootHash[:8])
+	uuidPattern := regexp.MustCompile(`^[0-9A-F]{8}-[0-9A-F]{4}-8[0-9A-F]{3}-[89AB][0-9A-F]{3}-[0-9A-F]{12}$`)
+	top := dict(plist.Nodes[0])
+	uuids := []string{top["PayloadUUID"].Text}
+	if top["PayloadType"].Text != "Configuration" || top["PayloadIdentifier"].Text != profileID ||
+		top["PayloadDisplayName"].Text != "Test CA" || top["PayloadVersion"].Text != "1" {
+		t.Fatalf("trust.mobileconfig: type %q, identifier %q, name %q, version %q", top["PayloadType"].Text,
+			top["PayloadIdentifier"].Text, top["PayloadDisplayName"].Text, top["PayloadVersion"].Text)
+	}
+	var profileCerts [][]byte
+	payloadNames := []string{"root", "issuing-ca", "short-ca"}
+	for i, n := range top["PayloadContent"].Nodes {
+		p := dict(n)
+		wantType, wantID := "com.apple.security.root", profileID+".root"
+		if i > 0 {
+			wantType = "com.apple.security.pkcs1"
+		}
+		if i < len(payloadNames) {
+			wantID = profileID + "." + payloadNames[i]
+		}
+		if p["PayloadType"].Text != wantType || p["PayloadIdentifier"].Text != wantID {
+			t.Fatalf("trust.mobileconfig payload %d: %q %q, want %q %q", i, p["PayloadType"].Text,
+				p["PayloadIdentifier"].Text, wantType, wantID)
+		}
+		der, err := base64.StdEncoding.DecodeString(p["PayloadContent"].Text)
+		if err != nil {
+			t.Fatalf("trust.mobileconfig payload %d: %v", i, err)
+		}
+		profileCerts = append(profileCerts, der)
+		uuids = append(uuids, p["PayloadUUID"].Text)
+	}
+	if !slices.EqualFunc(profileCerts, bundleCerts, bytes.Equal) {
+		t.Fatalf("trust.mobileconfig holds %d certificates, want the %d of ca_bundle.pem", len(profileCerts), len(bundleCerts))
+	}
+	for i, u := range uuids {
+		if !uuidPattern.MatchString(u) || slices.Index(uuids, u) != i {
+			t.Fatalf("trust.mobileconfig: UUID %q is no version 8 UUID or is not unique in %v", u, uuids)
+		}
+	}
+	rec := httptest.NewRecorder()
+	newServeMux(t.TempDir(), false, false).ServeHTTP(rec, httptest.NewRequest("GET", "/trust.mobileconfig", nil))
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("GET /trust.mobileconfig with no ca_bundle.pem: %d, want 404", rec.Code)
+	}
 	if status, _, _ := get("HEAD", "/ca_cert.pem"); status != http.StatusOK {
 		t.Fatalf("HEAD /ca_cert.pem: %d", status)
 	}
@@ -226,6 +314,7 @@ func TestServe(t *testing.T) {
 		{"GET", "/issuing-ca/../ca_key.pem", http.StatusNotFound},
 		{"GET", "/crl.pem", http.StatusOK},
 		{"POST", "/ca_cert.crt", http.StatusMethodNotAllowed},
+		{"POST", "/trust.mobileconfig", http.StatusMethodNotAllowed},
 		{"GET", "/acme/directory", http.StatusNotFound},
 		{"GET", "/issuing-ca/acme/directory", http.StatusNotFound},
 	} {

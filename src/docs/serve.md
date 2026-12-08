@@ -107,6 +107,7 @@ simple-ca serve --ca-dir /etc/simple-ca --trusted-proxy 127.0.0.1
 | `/crl.pem` | `crl.pem` of the root CA | `application/x-pem-file` |
 | `/ca_bundle.pem` | `ca_bundle.pem` | `application/x-pem-file` |
 | `/ca_bundle.p7b` | the certificates of `ca_bundle.pem`, as PKCS#7 | `application/x-pkcs7-certificates` |
+| `/trust.mobileconfig` | the certificates of `ca_bundle.pem`, as an Apple configuration profile | `application/x-apple-aspen-config` |
 | `/NAME/...` | the same four files of the issuing CA `NAME` | |
 | `/NAME`, `/NAME/` | a redirect (`302 Found`) to `/#NAME`, the index page with the dialog of the issuing CA `NAME` | |
 | `/acme/directory` | the ACME directory of the root CA, see [ACME](acme.md) | `application/json` |
@@ -161,8 +162,23 @@ and SHA-256 fingerprint, its current CRL, with
 its number, the count of revoked certificates and its next update, marked when overdue, the URLs
 of its ACME directory and signing API, and links to its certificate and CRL, in DER and PEM;
 `/#NAME` opens the dialog of the issuing CA `NAME`. The CA bundle is offered at the top of the
-page, above the CAs, as P7B, which Windows opens and imports with all its certificates, and as
-PEM.
+page, above the CAs, as P7B, which Windows opens and imports with all its certificates, as
+PEM, and as the Apple trust profile.
+
+The Apple trust profile, `/trust.mobileconfig`, installs the trust of the CAs on iPhones, iPads
+and Macs. It holds the root CA as a root certificate and each other certificate of
+`ca_bundle.pem` as an intermediate one. The profile is not signed, so the device shows it as
+unverified before it is installed:
+
+- On an iPhone or iPad, open the URL in Safari, install the downloaded profile in Settings >
+  General > VPN & Device Management, then turn on the root CA in Settings > General > About >
+  Certificate Trust Settings; until then it is not trusted for TLS.
+- On a Mac, open the downloaded file, then install the profile from the Downloaded section of
+  System Settings > General > Device Management.
+
+The identifiers and UUIDs of the profile come from the keys of the CAs, so every download is the
+same file, and a profile of a root CA reissued with the same key replaces the installed one; a new
+root key makes a new profile. Apple devices may not accept the certificates of ML-DSA keys.
 
 Every page of `serve` follows the light or dark theme of the browser, or the one chosen with the
 theme button below the page. Its icon shows the choice, a screen for the theme of the system, a
