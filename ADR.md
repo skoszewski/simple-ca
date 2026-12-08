@@ -214,8 +214,18 @@ them. The private key is the 32-byte seed in PKCS#8 (RFC 9881), which the own PB
 go-pkcs12 take like any other PKCS#8 key, so encrypted keys and PKCS#12 bundles need no code of
 their own.
 
-`cert create` makes a key of the type of its CA unless `--key-type` says otherwise, so an EC
-CA gives EC certificates without a flag. An ECDSA key cannot encipher keys (RFC 5480), so the
+Every key made for a certificate a CA signs has the type of the key of that CA unless a type is
+given, so an EC or ML-DSA PKI stays of its type without a flag: `ca create --issuing-ca` follows
+its root CA, and `cert create`, the dialog of the certificate page, the self-service page and
+`request-cert` follow the signing CA, each with `--key-type`, a picker or a `key_type` field to
+choose another. A root CA without a type is RSA 4096, the key every verifier accepts.
+`request-cert` reads the type from `ca_cert.pem` of the CA, which `serve` publishes, before it uses
+a setup code; with `--oidc`, the answer of `/api/oidc-token` names the CA of the certificate,
+`certificate_ca`, since the CA of the profile's certificate need not be the CA of its token. The
+names, the generation and the detection of the key types are the package `pkg/keytype`, which
+imports nothing of the CA, so the client programs share it with the CA instead of keeping a copy.
+
+An ECDSA key cannot encipher keys (RFC 5480), so the
 certificate of any EC key leaves out `keyEncipherment`, whatever its type or `--ku` names,
 also for requests signed by the API, the form and ACME.
 

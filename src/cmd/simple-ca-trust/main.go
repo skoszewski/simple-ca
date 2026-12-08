@@ -434,7 +434,7 @@ func parseCerts(path string, b []byte) ([]*x509.Certificate, error) {
 }
 
 // fileName returns the name cert is stored under in the trust store: simple-ca- and the first 16
-// hexadecimal digits of its SHA-256 fingerprint, with the .crt extension Debian requires.
+// hexadecimal digits of its SHA-256 fingerprint, with the .crt extension.
 func fileName(cert *x509.Certificate) string {
 	sum := sha256.Sum256(cert.Raw)
 	return "simple-ca-" + hex.EncodeToString(sum[:8]) + ".crt"

@@ -28,7 +28,9 @@ package client
 import (
 	"bytes"
 	"cmp"
+	"crypto/x509"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
@@ -112,8 +114,8 @@ func ReadConfig(path string) (Settings, string, error) {
 	return s, file, nil
 }
 
-// PendingFile is a file written beside its path, which Commit puts in place, so a reader never
-// sees a part of it and an existing file stays until then.
+// PendingFile is a file written beside its path, which Commit puts in place; an existing file
+// stays until then.
 type PendingFile struct {
 	tmp  *os.File
 	path string
@@ -121,7 +123,7 @@ type PendingFile struct {
 
 // CreateFile returns the pending file of path, of mode. An existing file is an error unless force
 // is set, a directory always. It is called before a step that cannot be repeated, such as the use
-// of a setup code, to find out that the file cannot be written.
+// of a setup code.
 func CreateFile(path string, mode os.FileMode, force bool) (*PendingFile, error) {
 	switch info, err := os.Lstat(path); {
 	case errors.Is(err, os.ErrNotExist):
@@ -270,6 +272,42 @@ func PostCA(caURL, path, bearer string, body []byte, result any) error {
 		return fmt.Errorf("%q has no issuing CA %s", srv, ca)
 	}
 	return err
+}
+
+// CACert returns the certificate of the CA at the CA URL caURL, from its ca_cert.pem; an answer
+// 404 of an issuing CA is the error that the server has no such issuing CA.
+func CACert(caURL string) (*x509.Certificate, error) {
+	srv, ca, err := weburl.CA(caURL)
+	if err != nil {
+		return nil, err
+	}
+	target := srv + "/ca_cert.pem"
+	if ca != "" {
+		target = srv + "/" + ca + "/ca_cert.pem"
+	}
+	resp, err := Client.Get(target)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	answer, err := io.ReadAll(io.LimitReader(resp.Body, MaxAnswer))
+	switch {
+	case err != nil:
+		return nil, err
+	case resp.StatusCode == http.StatusNotFound && ca != "":
+		return nil, fmt.Errorf("%q has no issuing CA %s", srv, ca)
+	case resp.StatusCode != http.StatusOK:
+		return nil, &StatusError{Target: target, Code: resp.StatusCode, Message: strings.TrimSpace(string(answer))}
+	}
+	block, _ := pem.Decode(answer)
+	if block == nil || block.Type != "CERTIFICATE" {
+		return nil, fmt.Errorf("%q: the answer is no PEM certificate", target)
+	}
+	crt, err := x509.ParseCertificate(block.Bytes)
+	if err != nil {
+		return nil, fmt.Errorf("%q: %w", target, err)
+	}
+	return crt, nil
 }
 
 // Exchange exchanges the setup code at /api/token-setup of the server of the CA at caURL, and

@@ -40,6 +40,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/skoszewski/simple-ca/src/pkg/keytype"
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca"
 )
 
@@ -251,15 +252,15 @@ var ErrCertExists = errors.New("the certificate and its key exist already")
 // ParseUsages. It returns the certificate issued, and an error wrapping ErrCertExists when the
 // certificate and its key exist.
 //
-// The key is of leafKeyType, one of KeyTypes, or of the key type of the CA key when it is empty; its
+// The key is of leafKeyType, one of keytype.Types, or of the key type of the CA key when it is empty; its
 // key usages are limited to those of its key type as leafKeyUsage limits them.
 func MakeCert(subjectName string, sans []string, caDir, certDir, certType string, days int, ekus, kus []string,
 	leafKeyType string) (*x509.Certificate, error) {
 	if days < 1 {
 		return nil, errors.New("the validity in days must be a positive integer")
 	}
-	if leafKeyType != "" && !slices.Contains(KeyTypes, leafKeyType) {
-		return nil, KeyTypeError("--key-type", leafKeyType)
+	if leafKeyType != "" && !slices.Contains(keytype.Types, leafKeyType) {
+		return nil, keytype.Error("--key-type", leafKeyType)
 	}
 	if !DirExists(caDir) {
 		return nil, fmt.Errorf("CA directory %q does not exist", caDir)
@@ -331,7 +332,7 @@ func MakeCert(subjectName string, sans []string, caDir, certDir, certType string
 	if err != nil {
 		return nil, err
 	}
-	key, err := NewKey(cmp.Or(leafKeyType, simpleca.KeyType(caKey.Public())))
+	key, err := keytype.New(cmp.Or(leafKeyType, keytype.Of(caKey.Public())))
 	if err != nil {
 		return nil, err
 	}

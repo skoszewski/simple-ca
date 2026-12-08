@@ -48,7 +48,7 @@ func setLockWait(t *testing.T, wait time.Duration) {
 
 func TestStaleLockFile(t *testing.T) {
 	file := filepath.Join(t.TempDir(), CertificatesDBFile)
-	// A lock file as earlier versions left it behind, with the PID of a process that is gone.
+	// A lock file left behind with the PID of a process that is gone.
 	if err := os.WriteFile(file+".lock", []byte("999999999\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}

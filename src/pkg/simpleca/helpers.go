@@ -132,7 +132,7 @@ var TokensLockWait = 10 * time.Second
 
 // LockFile locks the file for the commands and serve with a lock of the operating system on
 // FILE.lock, which it creates when missing and which holds the PID of the locker. The system
-// releases the lock when the process ends, so a FILE.lock left behind does not hold it. It waits up
+// releases the lock when the process ends; a FILE.lock left behind holds no lock. It waits up
 // to TokensLockWait for the lock, and returns the function that unlocks it and removes FILE.lock.
 func LockFile(file string) (func(), error) {
 	path := file + ".lock"
@@ -147,7 +147,7 @@ func LockFile(file string) (func(), error) {
 				return nil, fmt.Errorf("could not lock %q: %w", path, err)
 			}
 			if locked {
-				// The holder before may have removed the file opened here, which then locks nothing.
+				// The lock is taken only when the file opened here is still the one at path.
 				opened, openedErr := f.Stat()
 				named, namedErr := os.Stat(path)
 				if openedErr == nil && namedErr == nil && os.SameFile(opened, named) {
@@ -169,7 +169,7 @@ func LockFile(file string) (func(), error) {
 				return nil, err
 			}
 		case errors.Is(err, os.ErrNotExist):
-			// The lock file may go between two opens; its directory has to exist.
+			// A missing lock file is opened again while its directory exists.
 			if _, statErr := os.Stat(filepath.Dir(path)); statErr != nil {
 				return nil, err
 			}

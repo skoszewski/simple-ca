@@ -56,7 +56,7 @@ def works(*command):
 
 
 def step(message):
-    """Print what the build does next, on stderr, so that stdout keeps the files it writes."""
+    """Print what the build does next, on stderr."""
     print(message, file=sys.stderr, flush=True)
 
 

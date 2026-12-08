@@ -85,7 +85,7 @@ func main() {
 }
 
 // run converts every CA of the tree of --ca-dir that still holds index.txt. It reads and checks all
-// of them under their locks before it writes anything, so a CA it cannot convert leaves the whole
+// of them under their locks before it writes anything; a CA it cannot convert leaves the whole
 // tree as it was.
 func run(args []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("simple-ca-convert", flag.ContinueOnError)
@@ -143,7 +143,7 @@ Options:
 		return nil
 	}
 
-	// The locks of openssl ca's files, for an older simple-ca still running, and of the new ones.
+	// The locks of openssl ca's files and of the new ones.
 	for _, dir := range todo {
 		for _, name := range []string{crlNumberFile, indexFile, cert.CRLDatabaseFile, cert.DatabaseFile} {
 			unlock, err := simpleca.LockFile(filepath.Join(dir, name))
@@ -164,7 +164,7 @@ Options:
 		conversions = append(conversions, c)
 	}
 
-	// The second pass writes the JSON files first, so an interrupted run is completed by the next.
+	// The second pass writes the JSON files first; an interrupted run is completed by the next.
 	for _, c := range conversions {
 		if c.certs != nil {
 			model := filepath.Join(c.dir, indexFile)

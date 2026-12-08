@@ -339,7 +339,7 @@ func apiLinks(w http.ResponseWriter, r *http.Request, rootDir string, webui bool
 		if webui {
 			links = append(links, pageLink{"Tokens", tokensPath}, pageLink{"Certificates", certsPath},
 				pageLink{"Secrets", secretsPath},
-				// The audit log is always the last link; links of new pages go before it.
+				// The audit log is always the last link.
 				pageLink{"Audit log", auditPagePath})
 		}
 	}
@@ -436,7 +436,7 @@ func (s *webuiServer) tokenAPI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// The fields each request uses; the API takes no defaults, so those it needs are required.
+	// The fields each request uses.
 	fields := map[string][]string{
 		"/api/tokens": {"ca", "name", "valid", "scopes", "types", "domains", "ips", "clients", "localhost", "federate",
 			"otc", "otc_valid", "otc_networks"},

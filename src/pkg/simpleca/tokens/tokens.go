@@ -288,7 +288,7 @@ func Exists(caDir string) bool {
 	table, ca, err := tokensTable(caDir)
 	if err != nil || table == "" {
 		path := filepath.Join(caDir, TokensFile)
-		// A migrated file without its table counts, so that reading the tokens reports it.
+		// A migrated file without its table counts.
 		return simpleca.FileExists(path) || err != nil && simpleca.FileExists(path+".migrated")
 	}
 	ctx := context.Background()
@@ -704,8 +704,7 @@ func SignToken(caKey crypto.Signer, name string, tok *APIToken) (string, error) 
 }
 
 // Validity returns the validity a pending token gets at the exchange of its setup code, stored
-// as simpleca.ParseDuration reads it, or as Go writes a duration, such as 1h0m0s, by earlier
-// releases.
+// as simpleca.ParseDuration reads it, or as Go writes a duration, such as 1h0m0s.
 func (s *TokenSetup) Validity() (time.Duration, error) {
 	d, err := simpleca.ParseDuration(s.Valid)
 	if err != nil {

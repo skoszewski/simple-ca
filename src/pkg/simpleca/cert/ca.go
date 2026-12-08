@@ -36,6 +36,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/skoszewski/simple-ca/src/pkg/keytype"
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca"
 	"github.com/skoszewski/simple-ca/src/pkg/weburl"
 )
@@ -88,7 +89,7 @@ func backupCA(dir string, names ...string) error {
 	prefix := time.Now().UTC().Format("20060102150405")
 	if crt, err := simpleca.LoadCert(filepath.Join(dir, "ca_cert.pem")); err == nil {
 		prefix = SerialHex(crt.SerialNumber)
-		// A serial number of fewer than 14 digits is padded, so BackupCertRE matches the name.
+		// A serial number of fewer than 14 digits is padded with leading zeros to 14 digits.
 		for len(prefix) < 14 {
 			prefix = "0" + prefix
 		}
@@ -148,9 +149,10 @@ func CheckCAName(name string) error {
 }
 
 // CreateCA creates the root CA in caDir, or with issuingCA, a kebab-case name, an issuing CA in
-// caDir/issuingCA signed by the root CA in caDir, with a key of keyType, one of KeyTypes, its database
-// and an empty first CRL valid for days.crl of simple-ca.json, 30 days without it. An issuing CA
-// with days of zero is valid as long as its root CA.
+// caDir/issuingCA signed by the root CA in caDir, with a key of keyType, one of keytype.Types, its
+// database and an empty first CRL valid for days.crl of simple-ca.json, 30 days without it. An issuing CA
+// with days of zero is valid as long as its root CA. An empty keyType is rsa for a root CA and the
+// key type of the root CA for an issuing CA.
 //
 // pathLen is the path length of the CA certificate, its default when negative: 1 or 2 for the
 // root CA, 1 by default, and 0 or 1 for an issuing CA, 0 by default, 1 only under a root CA of
@@ -172,8 +174,8 @@ func CreateCA(caDir, caName string, days int, issuingCA, baseURL, keyType string
 	case issuingCA != "" && pathLen > 1:
 		return fmt.Errorf("--path-length %d of an issuing CA must be 0 or 1", pathLen)
 	}
-	if !slices.Contains(KeyTypes, keyType) {
-		return KeyTypeError("--key-type", keyType)
+	if keyType != "" && !slices.Contains(keytype.Types, keyType) {
+		return keytype.Error("--key-type", keyType)
 	}
 	if !DirExists(caDir) {
 		return fmt.Errorf("CA directory %q does not exist", caDir)
@@ -262,12 +264,14 @@ func CreateCA(caDir, caName string, days int, issuingCA, baseURL, keyType string
 		} else if err := CheckValidity(rootCert, now, days); err != nil {
 			return err
 		}
+		keyType = cmp.Or(keyType, keytype.Of(rootCert.PublicKey))
 		fmt.Printf("Generating issuing CA certificate %q and key...\n", caName)
 	} else {
+		keyType = cmp.Or(keyType, "rsa")
 		fmt.Printf("Generating root CA certificate %q and key...\n", caName)
 	}
 
-	key, err := NewKey(keyType)
+	key, err := keytype.New(keyType)
 	if err != nil {
 		return err
 	}

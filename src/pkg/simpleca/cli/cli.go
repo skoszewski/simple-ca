@@ -174,6 +174,5 @@ func ResolveCADir(flagVal string) string {
 	return cwd
 }
 
-// Input is what commands read as their standard input: empty in a script, whose lines
-// stdin holds.
+// Input is what commands read as their standard input, empty in a script.
 var Input io.Reader = os.Stdin

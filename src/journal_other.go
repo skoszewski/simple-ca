@@ -29,12 +29,12 @@ import (
 	"log/slog"
 )
 
-// journalConnected reports that stderr is not the systemd journal, which only Linux has.
+// journalConnected reports that stderr is not the systemd journal outside Linux.
 func journalConnected() bool {
 	return false
 }
 
-// sendJournal refuses the record: only Linux has the systemd journal.
+// sendJournal refuses the record outside Linux.
 func sendJournal(string, [][2]string, slog.Level) error {
 	return errors.New("the systemd journal exists on Linux alone")
 }

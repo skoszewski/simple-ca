@@ -96,8 +96,9 @@ No certificate is issued for longer than its CA: `ca create --issuing-ca`, `cert
 `cert sign`, the signing API, the certificate page and ACME refuse a validity that ends after the
 certificate of the CA that signs, naming the most days it allows.
 
-`--key-type` is the type of the CA key: `rsa`, RSA 4096, by default, `ec`, ECDSA P-256, or
-`mldsa65`, the post-quantum ML-DSA-65 (FIPS 204, RFC 9881). The CA key signs the certificates, the
+`--key-type` is the type of the CA key: `rsa`, RSA 4096, `ec`, ECDSA P-256, or `mldsa65`, the
+post-quantum ML-DSA-65 (FIPS 204, RFC 9881). Without it, a root CA has an RSA key and an issuing CA
+a key of the type of the key of its root CA. The CA key signs the certificates, the
 CRLs and the tokens of the CA, with `sha256WithRSAEncryption` and RS256 for an RSA key,
 `ecdsa-with-SHA256` and ES256 for an EC key, and ML-DSA-65 for an ML-DSA key. Each CA has its own:
 an issuing CA with an EC key under a root CA with an RSA key is signed with the RSA key of the
@@ -527,7 +528,7 @@ starting with the root CA:
   the same name replaced, is read from `newcerts/{serial}.pem`; one the CA directory holds no
   file of cannot be shown;
 - **Create a certificate**: a dialog of `cert create`, with the type, the subject and the other
-  names, the days, and the key usages and extended key usages added to those of the type; the
+  names, the key type, that of the CA key unless EC P-256, RSA 4096 or ML-DSA-65 is chosen, the days, and the key usages and extended key usages added to those of the type; the
   certificate and its key are written to the CA directory, and the dialog of **Download** follows;
 - **Download**: for a certificate whose key is in the CA directory, left of Revoke. It makes the
   PKCS#12 file of the certificate, as `cert pfx` does, protected with a new random password. A
@@ -564,7 +565,7 @@ simple-ca serve --ca-dir /etc/simple-ca --webui
 | `GET /certificates/api/cas` | | `title`, `user`, `user_ca`, `user_token`, the token signed in with, `cas`, the CAs the token opens, `types`, `names`, the name rules of each type, `reasons` and `defaults`, `days` and `crl_days` |
 | `GET /certificates/api/certs?ca=CA` | | `certs`, each with `serial`, `subject`, the attributes of its subject as type and value pairs, `status`, `expires`, `revoked`, `reason` and `has_key`, true when the CA directory holds the key of the certificate; `crl`, with `number`, `next_update` and `overdue`, or null |
 | `GET /certificates/api/certs/show?ca=CA&serial=SERIAL` | | `file`, the file holding the certificate, relative to the CA directory; `certificate`, its content, as `cert show` shows it: `subject` and `issuer`, as type and value pairs, `serial`, `not_before`, `not_after`, `validity` (`valid`, `not yet valid` or `expired`), `signature_algorithm`, `key` (`algorithm`, with `bits` or `curve`), `ca`, `path_length`, absent when unlimited, `key_usage`, `ext_key_usage`, `dns_names`, `ip_addresses`, `email_addresses`, `uris`, `registered_ids`, `subject_key_id`, `authority_key_id`, `ca_issuers`, `ocsp`, `crl_distribution_points` and `sha256_fingerprint`, the serial, the key IDs and the fingerprint in hex, a field the certificate does not have left out; `404 Not Found` when no file holds it |
-| `POST /certificates/api/certs` | `ca`, `type`, `subject`, `sans`, `days`, `ku`, `eku` | `201 Created`, `subject`, `serial` |
+| `POST /certificates/api/certs` | `ca`, `type`, `key_type`, optional, `rsa`, `ec` or `mldsa65`, the type of the CA key without it, `subject`, `sans`, `days`, `ku`, `eku` | `201 Created`, `subject`, `serial` |
 | `POST /certificates/api/certs/sign` | `ca`, `type`, `name`, `csr`, `days`, `ku`, `eku` | `201 Created`, `file`, the name of the certificate file |
 | `POST /certificates/api/certs/pfx` | `ca`, `serial` | `file`, the name of the PKCS#12 file; `password`, a new random password; `pfx`, the file, base64 encoded; `404 Not Found` when no certificate file with a key holds the certificate |
 | `POST /certificates/api/certs/revoke` | `ca`, `serial`, `reason` | `serial` |

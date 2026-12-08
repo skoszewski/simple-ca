@@ -26,8 +26,6 @@ package main
 
 import (
 	"cmp"
-	"crypto/ecdsa"
-	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/x509"
 	"crypto/x509/pkix"
@@ -45,6 +43,7 @@ import (
 	"strings"
 
 	"github.com/skoszewski/simple-ca/src/pkg/client"
+	"github.com/skoszewski/simple-ca/src/pkg/keytype"
 	"github.com/skoszewski/simple-ca/src/pkg/weburl"
 )
 
@@ -60,12 +59,13 @@ func run() error {
 		fmt.Fprint(flag.CommandLine.Output(), `Usage: SIMPLE_CA_TOKEN=TOKEN request-cert [options] CA_URL CN [DNS_NAME ...]
        request-cert --token-file FILE [options] CA_URL CN [DNS_NAME ...]
        request-cert --setup-code CODE [--token-file FILE] [options] CA_URL CN [DNS_NAME ...]
-       request-cert --oidc [--no-browser] [--type TYPE] [--name NAME] [--out-dir DIR] SERVE_URL
-       request-cert --oidc-device [--type TYPE] [--name NAME] [--out-dir DIR] SERVE_URL
+       request-cert --oidc [--no-browser] [--type TYPE] [--key-type TYPE] [--name NAME] [--out-dir DIR] SERVE_URL
+       request-cert --oidc-device [--type TYPE] [--key-type TYPE] [--name NAME] [--out-dir DIR] SERVE_URL
 
 Requests a certificate for CN and the DNS names from the signing API of simple-ca serve at CA_URL,
 with the token, or with the token the one-time setup code is exchanged for. An existing key, or
-the token file of --setup-code, is overwritten only with --force.
+the token file of --setup-code, is overwritten only with --force. The key is of the type of the
+key of the CA that signs the certificate, unless --key-type gives one.
 
 With --oidc or --oidc-device, signs in at the OIDC provider of serve at SERVE_URL and requests a
 user certificate of the signed-in person, named by the ID token, of a type of the profile of the
@@ -96,6 +96,8 @@ Options:
 	name := flag.String("name", "", "`name` of the certificate file of the CA directory, NAME_cert.pem\n"+
 		"(default: the CN, as the files written here); with --oidc or --oidc-device, the name of\n"+
 		"the files written here (default: the local part of the email address)")
+	keyType := flag.String("key-type", "", "`type` of the key: rsa (RSA 4096), ec (ECDSA P-256) or mldsa65 (ML-DSA-65)\n"+
+		"(default: the type of the key of the CA that signs the certificate)")
 	outDir := flag.String("out-dir", ".", "`directory` the key, the certificate and the chain are written to")
 	loopback := flag.Bool("oidc", false, "sign in at the OIDC provider of serve in the browser, which comes back\n"+
 		"to a port of 127.0.0.1")
@@ -130,6 +132,8 @@ Options:
 		return errors.New("give --oidc or --oidc-device, not both")
 	case *noBrowser && !*loopback:
 		return errors.New("--no-browser goes with --oidc")
+	case *keyType != "" && !slices.Contains(keytype.Types, *keyType):
+		return keytype.Error("--key-type", *keyType)
 	case signIn && len(given) > 0:
 		return fmt.Errorf("%s does not go with --oidc or --oidc-device", strings.Join(given, " and "))
 	case signIn && flag.NArg() != 1:
@@ -146,9 +150,11 @@ Options:
 		return fmt.Errorf("CA_URL: %w", err)
 	}
 
-	// The credential, the name of the files written here and the request: an ID token for a
-	// request of the public key alone, or a token for the CN and the DNS names.
+	// The credential, the name of the files written here, the URL of the CA that signs and the
+	// request: an ID token for a request of the public key alone, or a token for the CN and the DNS
+	// names.
 	var token, idToken, prefix, fileName string
+	caURL := flag.Arg(0)
 	request := &x509.CertificateRequest{}
 	code := strings.TrimSpace(*setupCode)
 	if signIn {
@@ -175,12 +181,22 @@ Options:
 		if err != nil {
 			return err
 		}
-		var exchanged struct{ Token string }
+		var exchanged struct {
+			Token         string
+			CertificateCA *string `json:"certificate_ca"`
+		}
 		if err := client.Post(srv+"/api/oidc-token", "application/json", "", body, &exchanged); err != nil {
 			return err
 		}
 		if token = exchanged.Token; token == "" {
 			return fmt.Errorf("%q gave no token for the sign-in", srv+"/api/oidc-token")
+		}
+		switch {
+		case *keyType != "":
+		case exchanged.CertificateCA == nil:
+			return fmt.Errorf("%q does not name the CA of the certificate; give --key-type", srv+"/api/oidc-token")
+		case *exchanged.CertificateCA != "":
+			caURL = srv + "/" + *exchanged.CertificateCA
 		}
 	} else {
 		token = os.Getenv("SIMPLE_CA_TOKEN")
@@ -217,6 +233,18 @@ Options:
 		}
 	}
 
+	// The key type is that of the CA key without --key-type.
+	if *keyType == "" {
+		caCert, err := client.CACert(caURL)
+		if err != nil {
+			return err
+		}
+		if *keyType = keytype.Of(caCert.PublicKey); *keyType == "" {
+			return fmt.Errorf("the key of the CA at %q is of none of the types %s; give --key-type",
+				caURL, strings.Join(keytype.Types, ", "))
+		}
+	}
+
 	prefix = filepath.Join(*outDir, prefix)
 	keyPath, certPath, chainPath := prefix+"_key.pem", prefix+"_cert.pem", prefix+"_chain.pem"
 	// The key file is made before the setup code is used and the request sent, readable by its
@@ -247,7 +275,7 @@ Options:
 		}
 	}
 
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	key, err := keytype.New(*keyType)
 	if err != nil {
 		return err
 	}

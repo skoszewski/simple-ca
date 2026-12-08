@@ -212,7 +212,7 @@ func MakeCRL(caDir string, days int) error {
 	if err != nil {
 		return err
 	}
-	// The CRL is recorded before it is written, so an interrupted run skips its number, not reuses it.
+	// The CRL is recorded before it is written.
 	crls.CRLs = append(crls.CRLs, NewCRLRecord(template))
 	if err := WriteCRLDatabase(signingDir, crls, ""); err != nil {
 		return err
@@ -221,13 +221,13 @@ func MakeCRL(caDir string, days int) error {
 	if err := simpleca.ReplaceFile(crlPath, pem.EncodeToMemory(&pem.Block{Type: "X509 CRL", Bytes: der}), 0o644, ""); err != nil {
 		return err
 	}
-	// The DER files the certificates name, for a web server that publishes the CA in place of serve.
+	// The DER files the certificates name.
 	for _, file := range []struct {
 		name, model string
 		data        []byte
 	}{{"crl.crl", crlPath, der}, {"ca_cert.crt", caCertPath, caCert.Raw}} {
 		path := filepath.Join(signingDir, file.name)
-		// A link to a PEM file is removed, so the DER does not overwrite its target.
+		// A link to a PEM file is removed.
 		if info, err := os.Lstat(path); err == nil && info.Mode()&os.ModeSymlink != 0 {
 			b, err := os.ReadFile(path)
 			if err != nil && !errors.Is(err, os.ErrNotExist) {

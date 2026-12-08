@@ -56,7 +56,7 @@ type oidcSettings struct {
 	DeviceAuthorizationEndpoint string   `json:"device_authorization_endpoint"`
 }
 
-// The waits of the sign-in, which the tests shorten: the longest wait for the browser to come
+// The waits of the sign-in: the longest wait for the browser to come
 // back, and the unit of the polling interval of the device authorization grant.
 var (
 	loopbackTimeout = 5 * time.Minute
@@ -108,7 +108,7 @@ func randomText() string {
 	return base64.RawURLEncoding.EncodeToString(b)
 }
 
-// idTokenClaims returns the claims of the ID token raw, unverified, which serve verifies.
+// idTokenClaims returns the claims of the ID token raw, unverified.
 func idTokenClaims(raw string) (map[string]any, error) {
 	parts := strings.Split(raw, ".")
 	if len(parts) != 3 {

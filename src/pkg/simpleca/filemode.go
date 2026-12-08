@@ -81,8 +81,8 @@ func WritePrivateFile(path string, data []byte) error {
 	return cmp.Or(err, f.Close())
 }
 
-// ReplaceFile writes data to the file at path through PATH.tmp, which then replaces it, so a reader
-// and an interrupted write find the old or the new content. The data is on the disk when it
+// ReplaceFile writes data to the file at path through PATH.tmp, which then replaces it. The data
+// is on the disk when it
 // returns, and so is the directory entry except on Windows. A new file gets mode whatever the
 // umask, or, when model names a file, the mode of that file and, when the account may give them,
 // its owner and group. An existing file, or the target of a symbolic link, keeps its mode, owner
@@ -144,7 +144,7 @@ func ReplaceFile(path string, data []byte, mode os.FileMode, model string) error
 	if err := cmp.Or(err, f.Sync(), f.Close()); err != nil {
 		return err
 	}
-	// Windows refuses to replace a file that a reader has open, so the rename is tried again.
+	// On Windows, a failed rename is tried again until TokensLockWait passes.
 	deadline := time.Now().Add(TokensLockWait)
 	for {
 		err := os.Rename(tmp, path)
@@ -156,7 +156,7 @@ func ReplaceFile(path string, data []byte, mode os.FileMode, model string) error
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	// Windows does not flush a directory.
+	// The directory is synced except on Windows.
 	if runtime.GOOS == "windows" {
 		return nil
 	}
@@ -168,7 +168,7 @@ func ReplaceFile(path string, data []byte, mode os.FileMode, model string) error
 		return err
 	}
 	defer dir.Close()
-	// A file system that cannot sync a directory says so with EINVAL or ENOTSUP.
+	// A sync of the directory failing with EINVAL or ENOTSUP is ignored.
 	if err := dir.Sync(); err != nil && !errors.Is(err, errors.ErrUnsupported) && !errors.Is(err, syscall.EINVAL) {
 		return err
 	}

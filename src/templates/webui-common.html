@@ -23,7 +23,7 @@
               {{- if ne . "Secrets"}}
               <a id="secrets-link" class="text-sm text-head-link hover:underline" href="/secrets/">Secrets</a>
               {{- end}}
-              {{- /* The audit log is always the last link; links of new pages go before it. */}}
+              {{- /* The audit log is always the last link. */}}
               {{- if ne . "Audit log"}}
               <a id="audit-link" class="text-sm text-head-link hover:underline" href="/audit/">Audit log</a>
               {{- end}}

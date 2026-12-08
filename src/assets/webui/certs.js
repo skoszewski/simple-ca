@@ -165,6 +165,8 @@ function openCert(sign) {
   fields.csr.required = sign;
   $("cert-type").replaceChildren(picker({ name: "type", labelledBy: "cert-type-label",
     choices: info.types.map((type) => [type, type]), value: info.types.includes("server") ? "server" : info.types[0] }));
+  $("cert-key-type").replaceChildren(picker({ name: "key_type", labelledBy: "cert-key-type-label",
+    choices: [["", "The type of the CA key"], ["ec", "EC P-256"], ["rsa", "RSA 4096"], ["mldsa65", "ML-DSA-65"]], value: "" }));
   fields.days.value = info.defaults.days;
   $("cert-dialog").showModal();
 }
@@ -180,7 +182,11 @@ $("cert-form").addEventListener("submit", async (event) => {
       const answer = await api("POST", "/api/certs/sign", { ...common, name: fields.name.value.trim(), csr: fields.csr.value });
       say(`Request signed; the certificate was written to ${answer.file} in the CA directory.`);
     } else {
-      const answer = await api("POST", "/api/certs", { ...common, subject: fields.subject.value.trim(), sans: list(fields.sans.value) });
+      const create = { ...common, subject: fields.subject.value.trim(), sans: list(fields.sans.value) };
+      if (fields.key_type.value) {
+        create.key_type = fields.key_type.value;
+      }
+      const answer = await api("POST", "/api/certs", create);
       say(`Certificate ${answer.subject} and its key were written to the CA directory.`);
       created = answer.serial;
     }

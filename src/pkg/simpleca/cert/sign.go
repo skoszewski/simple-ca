@@ -144,9 +144,9 @@ const signatureKeyUsages = x509.KeyUsageDigitalSignature | x509.KeyUsageContentC
 	x509.KeyUsageCertSign | x509.KeyUsageCRLSign
 
 // leafKeyUsage returns the key usages ku of a certificate of the type certType for the public key
-// pub: without keyEncipherment for an ECDSA key, which cannot encipher keys (RFC 5480), and with
-// only digitalSignature, contentCommitment, keyCertSign and cRLSign for an Ed25519 (RFC 8410) or
-// ML-DSA (RFC 9881) key. It fails when ku has usages and none of them is left for the key.
+// pub: without keyEncipherment for an ECDSA key (RFC 5480), and with only digitalSignature,
+// contentCommitment, keyCertSign and cRLSign for an Ed25519 (RFC 8410) or ML-DSA (RFC 9881) key.
+// It fails when ku has usages and none of them is left for the key.
 func leafKeyUsage(certType string, ku x509.KeyUsage, pub any) (x509.KeyUsage, error) {
 	kept, name := ku, ""
 	switch pub.(type) {

@@ -52,7 +52,7 @@ var randomParts = []struct {
 	re   *regexp.Regexp
 	with string
 }{
-	// A key hash comes first, as its runs of digits also match the serial.
+	// A key hash comes first, before the serial.
 	{regexp.MustCompile(`\b[0-9a-f]{64}\b`), "KEYHASH"},
 	{regexp.MustCompile(`\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(\.\d+)?( UTC|Z)?`), "DATE"},
 	{regexp.MustCompile(`\b\d{12}Z`), "DATE"},

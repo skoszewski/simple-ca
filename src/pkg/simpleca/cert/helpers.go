@@ -25,11 +25,7 @@ package cert
 import (
 	"cmp"
 	"crypto"
-	"crypto/ecdsa"
-	"crypto/elliptic"
-	"crypto/mldsa"
 	"crypto/rand"
-	"crypto/rsa"
 	"crypto/x509"
 	"encoding/pem"
 	"errors"
@@ -37,7 +33,6 @@ import (
 	"math/big"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca"
 )
@@ -52,28 +47,6 @@ func DirExists(path string) bool {
 func randomSerial() (*big.Int, error) {
 	limit := new(big.Int).Lsh(big.NewInt(1), 159)
 	return rand.Int(rand.Reader, limit)
-}
-
-// KeyTypes are the key types of --key-type: rsa, RSA 4096, ec, ECDSA P-256, and mldsa65, ML-DSA-65.
-var KeyTypes = []string{"rsa", "ec", "mldsa65"}
-
-// KeyTypeError returns the error of a key type keyType that is not one of KeyTypes, of the option
-// or field named what.
-func KeyTypeError(what, keyType string) error {
-	return fmt.Errorf("%s %q must be one of %s", what, keyType, strings.Join(KeyTypes, ", "))
-}
-
-// NewKey returns a new private key of keyType, one of KeyTypes.
-func NewKey(keyType string) (crypto.Signer, error) {
-	switch keyType {
-	case "rsa":
-		return rsa.GenerateKey(rand.Reader, 4096)
-	case "ec":
-		return ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	case "mldsa65":
-		return mldsa.GenerateKey(mldsa.MLDSA65())
-	}
-	return nil, KeyTypeError("key type", keyType)
 }
 
 // writeKey writes key to path as a PKCS#8 PEM file readable by the owner alone, encrypted with
@@ -95,7 +68,7 @@ func writeKey(key crypto.Signer, path string) error {
 			return err
 		}
 	}
-	// The key replaces the file at once, so an earlier file's mode is not kept.
+	// The key is written to a new file, which replaces the file at once.
 	tmp, err := os.CreateTemp(filepath.Dir(path), ".key-*")
 	if err != nil {
 		return err

@@ -132,8 +132,8 @@ function schedule(full = false) {
   }
 }
 
-// tick refreshes, unless a dialog or a chooser is open, whose input a refresh would lose, or the
-// login dialog asks for a token; then it waits another interval.
+// tick refreshes, unless a dialog or a chooser is open, or the login dialog asks for a token; then
+// it waits another interval.
 function tick() {
   if (document.querySelector("dialog[open], details[data-picker][open]")) {
     schedule(true);
@@ -208,7 +208,7 @@ async function load() {
   if (!info.cas.some((ca) => ca.id === caID)) {
     caID = info.cas[0].id;
   }
-  // The audit page shows the log of the server, so it has no CA to choose.
+  // The audit page shows the log of the server and has no CA chooser.
   if (pageScope !== "audit") {
     $("chooser-row").classList.replace("hidden", "flex");
   }
@@ -299,7 +299,7 @@ function searchable({ items, text, row, headings, filters, noun, label = (h) => 
     });
     const all = typeof headings === "function" ? headings(shown) : headings;
     const columns = hideable ? all.filter((h) => visible().includes(h)) : all;
-    // The picker is made again only when the columns offered change, so it stays open while used.
+    // The picker is made again only when the columns offered change.
     if (hideable && all.join("\n") !== offered) {
       offered = all.join("\n");
       columnPicker.replaceChildren(picker({ name: "columns", labelledBy: "filter-columns",

@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/skoszewski/simple-ca/src/pkg/keytype"
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca"
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca/cert"
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca/tokens"
@@ -182,5 +183,29 @@ func TestCertWebUI(t *testing.T) {
 	if status != http.StatusOK || certs[0].(map[string]any)["status"] != "revoked" || certs[0].(map[string]any)["reason"] != "superseded" ||
 		crl["number"] != "2" {
 		t.Errorf("GET /api/certs after revoking: %d %v, want the certificate revoked, superseded, and CRL number 2", status, answer)
+	}
+
+	// The key is of the type of the CA key, unless key_type gives one.
+	caCert, err := simpleca.LoadCert(filepath.Join(issuingDir, "ca_cert.pem"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	body = map[string]any{"ca": "issuing-ca", "type": "server", "key_type": "mldsa65", "subject": "pq.example.com", "days": 30}
+	if status, answer := call(key, "POST", "/api/certs", body); status != http.StatusCreated {
+		t.Fatalf("create with key_type mldsa65: %d %v, want 201", status, answer)
+	}
+	for name, want := range map[string]string{"web": keytype.Of(caCert.PublicKey), "pq": "mldsa65"} {
+		crt, err := simpleca.LoadCert(filepath.Join(issuingDir, name+"_cert.pem"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := keytype.Of(crt.PublicKey); got != want {
+			t.Errorf("%s_cert.pem of a %s key, want %s", name, got, want)
+		}
+	}
+	if status, answer := call(key, "POST", "/api/certs", map[string]any{"ca": "issuing-ca", "type": "server",
+		"key_type": "dsa", "subject": "dsa.example.com", "days": 30}); status != http.StatusBadRequest ||
+		!strings.Contains(fmt.Sprint(answer["error"]), `key_type "dsa"`) {
+		t.Errorf("create with key_type dsa: %d %v, want 400 with the error", status, answer)
 	}
 }

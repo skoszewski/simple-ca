@@ -239,7 +239,7 @@ func TestMLDSATokens(t *testing.T) {
 		t.Errorf("token jwks of an ML-DSA CA: %v\n%s, want it refused", err, out)
 	}
 
-	// JWTs of token types are refused, since their relying parties verify RS256 and ES256 alone.
+	// JWTs of token types are refused.
 	for _, args := range [][]string{
 		{"token", "create", "--ca-dir", pq, "--scope", "federate", "--federate-type", "azure", "build-01"},
 		{"token", "issue", "--ca-dir", pq, "--token-type", "azure", "build-01"},

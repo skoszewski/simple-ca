@@ -150,7 +150,7 @@ func NewServer() *Server {
 
 // state locks acme.json of the CA in caDir and reads it, dropping the orders and authorizations
 // that expired, and returns the state with the function releasing the lock; cert.IssueMu must be
-// held, since the lock is not taken twice by one process.
+// held.
 func (s *Server) state(caDir string) (*acmeState, func(), error) {
 	path := filepath.Join(caDir, stateFile)
 	unlock, err := simpleca.LockFile(path)
@@ -617,7 +617,7 @@ func (ca *acmeCA) newOrder(w http.ResponseWriter, req *acmeRequest) error {
 	defer unlock()
 	open := 0
 	for oid, o := range st.Orders {
-		// The status follows the authorizations, computed on a copy so that it is not saved.
+		// The status follows the authorizations, computed on a copy that is not saved.
 		current := *o
 		ca.orderObject(st, oid, &current)
 		if o.Account == req.account && current.Status != "valid" && current.Status != "invalid" {

@@ -37,8 +37,7 @@ import (
 )
 
 // inChild runs the test name again in a new process of the test binary with the passphrase of
-// the private keys in SIMPLE_CA_KEY_PASSWORD, and reports whether this is that process. The
-// passphrase, once read, stays for the process, and the other tests write unencrypted keys.
+// the private keys in SIMPLE_CA_KEY_PASSWORD, and reports whether this is that process.
 func inChild(t *testing.T, name string) bool {
 	t.Helper()
 	if os.Getenv("SIMPLE_CA_TEST_CHILD") == name {

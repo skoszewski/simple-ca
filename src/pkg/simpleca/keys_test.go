@@ -51,31 +51,6 @@ func samePublic(a, b crypto.Signer) bool {
 	return a.Public().(interface{ Equal(crypto.PublicKey) bool }).Equal(b.Public())
 }
 
-func TestKeyType(t *testing.T) {
-	if got := KeyType(newKey(t, "ec").Public()); got != "ec" {
-		t.Errorf("KeyType of an ECDSA key = %q, want ec", got)
-	}
-	if got := KeyType(newKey(t, "rsa").Public()); got != "rsa" {
-		t.Errorf("KeyType of an RSA key = %q, want rsa", got)
-	}
-	if got := KeyType(newKey(t, "mldsa65").Public()); got != "mldsa65" {
-		t.Errorf("KeyType of an ML-DSA-65 key = %q, want mldsa65", got)
-	}
-	mldsa44, err := mldsa.GenerateKey(mldsa.MLDSA44())
-	if err != nil {
-		t.Fatal(err)
-	}
-	edPub, _, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for name, pub := range map[string]crypto.PublicKey{"ML-DSA-44": mldsa44.Public(), "Ed25519": edPub} {
-		if got := KeyType(pub); got != "" {
-			t.Errorf("KeyType of an %s key = %q, want none", name, got)
-		}
-	}
-}
-
 func TestLoadKeyFormats(t *testing.T) {
 	dir := t.TempDir()
 	rsaKey := newKey(t, "rsa").(*rsa.PrivateKey)

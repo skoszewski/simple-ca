@@ -125,8 +125,7 @@ func auditPath(rootDir string) (string, error) {
 	return path, nil
 }
 
-// writeAuditFile appends line to the audit log of the root CA in rootDir, opened for it alone, so
-// a log moved by a rotation is not written further.
+// writeAuditFile appends line to the audit log of the root CA in rootDir, opened for it alone.
 func writeAuditFile(rootDir string, line []byte) error {
 	path, err := auditPath(rootDir)
 	if err != nil {

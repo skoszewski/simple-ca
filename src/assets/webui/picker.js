@@ -74,8 +74,8 @@ function picker({ name, id = "", labelledBy, choices, value, onchange = () => {}
         element("span", { className: "truncate", textContent: label })))));
   };
   show(value);
-  // A dialog clips what overflows it, so there the list is placed in the window, below the chooser,
-  // or above it where the room above is larger, and as tall as the room it has.
+  // In a dialog, the list is placed in the window, below the chooser, or above it where the room
+  // above is larger, and as tall as the room it has.
   chooser.addEventListener("toggle", () => {
     if (!chooser.open || !chooser.closest("dialog")) {
       return;

@@ -51,6 +51,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/skoszewski/simple-ca/src/pkg/keytype"
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca"
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca/cert"
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca/jose"
@@ -678,7 +679,8 @@ func (c *Client) signIn(w http.ResponseWriter, r *http.Request, oc simpleca.OIDC
 // APIToken answers POST /api/oidc-token: it exchanges an ID token for a token of its user's
 // profile. An ID token of the client of the pages gives the token of the profile; one of the
 // client of request-cert, of a profile that gives a certificate, gives the token NAME-cli of the
-// scope self-cert alone, valid for cliTokenValid, which replaces the one before it.
+// scope self-cert alone, valid for cliTokenValid, which replaces the one before it. The answer of a
+// profile that gives a certificate names the CA that signs it, certificate_ca.
 func (c *Client) APIToken(w http.ResponseWriter, r *http.Request) {
 	oc, ok := c.configured(w)
 	if !ok {
@@ -777,8 +779,11 @@ func (c *Client) APIToken(w http.ResponseWriter, r *http.Request) {
 	}
 	simpleca.Audit(dir, "token.oidc", "name", name, "user", user, "issuer", oc.Issuer, "client_id", s.token.clientID,
 		"profile", profile.Name, "action", action, "via", "oidc", "actor", user, "client", client.String())
-	Reply(w, http.StatusOK, map[string]any{"ca": profile.CA, "name": name, "token": jwt, "scopes": given.EffectiveScopes(),
-		"user": user})
+	answer := map[string]any{"ca": profile.CA, "name": name, "token": jwt, "scopes": given.EffectiveScopes(), "user": user}
+	if profile.givesCertificate() {
+		answer["certificate_ca"] = *profile.Certificate.CA
+	}
+	Reply(w, http.StatusOK, answer)
 }
 
 // certIdentity returns the email address of the email claim of the ID token, empty when it is no
@@ -824,8 +829,8 @@ func (c *Client) APISelfCert(w http.ResponseWriter, r *http.Request) {
 	case req.KeyType != "" && !req.Generate:
 		Fail(w, http.StatusBadRequest, "key_type needs generate")
 		return
-	case req.KeyType != "" && !slices.Contains(cert.KeyTypes, req.KeyType):
-		Fail(w, http.StatusBadRequest, cert.KeyTypeError("key_type", req.KeyType).Error())
+	case req.KeyType != "" && !slices.Contains(keytype.Types, req.KeyType):
+		Fail(w, http.StatusBadRequest, keytype.Error("key_type", req.KeyType).Error())
 		return
 	}
 	tokName, tokCA, tok, ok := Bearer(w, r, c.rootDir, tokens.SelfCert)
@@ -904,7 +909,7 @@ func (c *Client) APISelfCert(w http.ResponseWriter, r *http.Request) {
 	var key crypto.Signer
 	var pub any
 	if req.Generate {
-		if key, err = cert.NewKey(cmp.Or(req.KeyType, simpleca.KeyType(caCert.PublicKey))); err != nil {
+		if key, err = keytype.New(cmp.Or(req.KeyType, keytype.Of(caCert.PublicKey))); err != nil {
 			fail(err)
 			return
 		}

@@ -55,7 +55,7 @@ var settings = [][2]string{
 }
 
 // ConnString returns the keyword/value connection string of the SIMPLE_CA_DB_* variables getenv
-// gives, each value quoted; without SIMPLE_CA_DB_PASSFILE it names no passfile, so that
+// gives, each value quoted; without SIMPLE_CA_DB_PASSFILE it names an empty passfile, and
 // ~/.pgpass is not read.
 func ConnString(getenv func(string) string) string {
 	var parts []string

@@ -29,6 +29,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/skoszewski/simple-ca/src/pkg/keytype"
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca"
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca/cert"
 	"github.com/skoszewski/simple-ca/src/pkg/weburl"
@@ -57,8 +58,8 @@ func runCACreate(args []string) error {
 	fs.StringVar(&o.baseURL, "ca-url", "", "`URL` of serve for the AIA and CRL distribution point extensions, scheme and host\n"+
 		"only, such as http://pki.example.com")
 	caDir := fs.String("ca-dir", "", "`directory` of the root CA; with --csr of the signing CA, with --recreate of the CA")
-	fs.StringVar(&o.keyType, "key-type", "rsa", "`type` of the CA key: rsa (RSA 4096, RS256 tokens), ec (ECDSA P-256, ES256 tokens)\n"+
-		"or mldsa65 (ML-DSA-65)")
+	fs.StringVar(&o.keyType, "key-type", "", "`type` of the CA key: rsa (RSA 4096, RS256 tokens), ec (ECDSA P-256, ES256 tokens)\n"+
+		"or mldsa65 (ML-DSA-65) (default: rsa for a root CA, the type of the root CA key for an issuing CA)")
 	fs.IntVar(&o.pathLen, "path-length", 0, "path `length` of the CA certificate: 1 or 2 for the root CA, 1 by default; 0 or 1 for\n"+
 		"an issuing CA, 0 by default, 1 only under a CA of path length 2; --recreate keeps it by default")
 	recreate := fs.Bool("recreate", false, "sign a new certificate for the existing CA with the key it has")
@@ -121,7 +122,7 @@ func runCACreate(args []string) error {
 	if err != nil {
 		return err
 	}
-	simpleca.Audit(target, "ca.create", "subject", o.name, "days", validDays(crt), "key_type", o.keyType,
+	simpleca.Audit(target, "ca.create", "subject", o.name, "days", validDays(crt), "key_type", keytype.Of(crt.PublicKey),
 		"path_length", crt.MaxPathLen, "serial", cert.SerialHex(crt.SerialNumber), "via", "cli", "actor", simpleca.CLIActor())
 	return nil
 }
@@ -225,14 +226,14 @@ func signCA(o caOptions) error {
 	}
 	cert.AuditIssued(o.dir, crt, "ca", "via", "cli", "actor", simpleca.CLIActor())
 	simpleca.Audit(target, "ca.create", "subject", crt.Subject.CommonName, "days", validDays(crt),
-		"key_type", simpleca.KeyType(crt.PublicKey), "path_length", crt.MaxPathLen,
+		"key_type", keytype.Of(crt.PublicKey), "path_length", crt.MaxPathLen,
 		"serial", cert.SerialHex(crt.SerialNumber), "signer", signerID, "via", "cli", "actor", simpleca.CLIActor())
 	return nil
 }
 
 // checkKeyType returns an error when --key-type was given and is not the type of the key of crt.
 func checkKeyType(o caOptions, crt *x509.Certificate) error {
-	if o.given["key-type"] && o.keyType != simpleca.KeyType(crt.PublicKey) {
+	if o.given["key-type"] && o.keyType != keytype.Of(crt.PublicKey) {
 		return fmt.Errorf("--key-type %q is not the type of the key, %s", o.keyType, cert.KeyOf(crt))
 	}
 	return nil

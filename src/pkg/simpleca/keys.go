@@ -48,22 +48,6 @@ import (
 	"sync"
 )
 
-// KeyType returns the key type of the public key pub: rsa, ec, mldsa65 for an ML-DSA-65 key, or
-// an empty string for any other key.
-func KeyType(pub crypto.PublicKey) string {
-	switch k := pub.(type) {
-	case *rsa.PublicKey:
-		return "rsa"
-	case *ecdsa.PublicKey:
-		return "ec"
-	case *mldsa.PublicKey:
-		if k.Parameters() == mldsa.MLDSA65() {
-			return "mldsa65"
-		}
-	}
-	return ""
-}
-
 // ErrNoPassphrase is the error of KeyPassphrase when no source gives the passphrase.
 var ErrNoPassphrase = errors.New("no passphrase for private keys; set SIMPLE_CA_KEY_PASSWORD or SIMPLE_CA_KEY_PASSWORD_FILE")
 

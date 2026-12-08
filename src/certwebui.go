@@ -36,6 +36,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/skoszewski/simple-ca/src/pkg/keytype"
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca"
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca/cert"
 )
@@ -65,13 +66,15 @@ type webuiCRL struct {
 }
 
 // webuiCertRequest is the body of a request changing the certificates of the CA CA: to create a
-// certificate, its type, subject and SANs as cert create takes them; to sign a request, its type,
+// certificate, its type, key type, subject and SANs as cert create takes them, the key type of the
+// CA key without one; to sign a request, its type,
 // the request in PEM and the name of the certificate file; to revoke a certificate, its serial
 // number and the reason; the validity in days, and the key usages and extended key usages added to
 // those of the type.
 type webuiCertRequest struct {
 	CA      string   `json:"ca"`
 	Type    string   `json:"type"`
+	KeyType string   `json:"key_type"`
 	Subject string   `json:"subject"`
 	SANs    []string `json:"sans"`
 	CSR     string   `json:"csr"`
@@ -123,9 +126,9 @@ func (s *webuiServer) certAPI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// The fields each request uses; the API takes no defaults, so those it needs are required.
+	// The fields each request uses.
 	fields := map[string][]string{
-		"/api/certs":        {"ca", "type", "subject", "sans", "days", "ku", "eku"},
+		"/api/certs":        {"ca", "type", "key_type", "subject", "sans", "days", "ku", "eku"},
 		"/api/certs/sign":   {"ca", "type", "csr", "name", "days", "ku", "eku"},
 		"/api/certs/pfx":    {"ca", "serial"},
 		"/api/certs/revoke": {"ca", "serial", "reason"},
@@ -146,7 +149,11 @@ func (s *webuiServer) certAPI(w http.ResponseWriter, r *http.Request) {
 	}
 	switch r.URL.Path {
 	case "/api/certs":
-		crt, err := cert.MakeCert(strings.TrimSpace(req.Subject), req.SANs, dir, "", req.Type, req.Days, req.EKU, req.KU, "")
+		if req.KeyType != "" && !slices.Contains(keytype.Types, req.KeyType) {
+			webuiFail(w, http.StatusBadRequest, keytype.Error("key_type", req.KeyType).Error())
+			return
+		}
+		crt, err := cert.MakeCert(strings.TrimSpace(req.Subject), req.SANs, dir, "", req.Type, req.Days, req.EKU, req.KU, req.KeyType)
 		switch {
 		case errors.Is(err, cert.ErrCertExists):
 			webuiFail(w, http.StatusConflict, err.Error())

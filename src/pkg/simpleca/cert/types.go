@@ -175,7 +175,7 @@ var extKeyUsageOIDs = map[x509.ExtKeyUsage]string{
 }
 
 // EKUOIDs returns the OIDs of the extended key usages ekus, names of ExtKeyUsageNames or numeric
-// OIDs as ParseUsages takes them, each once, so that a name and its OID are the same usage.
+// OIDs as ParseUsages takes them, each once; a name and its OID are the same usage.
 func EKUOIDs(ekus []string) ([]string, error) {
 	_, known, others, err := ParseUsages(nil, ekus)
 	if err != nil {

@@ -326,7 +326,9 @@ There are three ways to get it, all with a token of `self-cert`.
 
 `request-cert` exchanges the ID token at `/api/oidc-token` for a token of its own, `NAME-cli`, of
 the scope `self-cert` alone, valid for 10 minutes and replaced at its next sign-in, so the token
-the browser holds is not touched. It then makes an EC P-256 key and requests the certificate at
+the browser holds is not touched. It then reads the certificate of the CA the profile signs the
+certificate with, `certificate_ca` of the answer, makes a key of the type of its key, or of
+`--key-type`, `rsa`, `ec` or `mldsa65`, and requests the certificate at
 `/api/self-cert` with that token, and writes `NAME_key.pem`, `NAME_cert.pem` and
 `NAME_chain.pem` to `--out-dir`, `NAME` being `--name`, else the local part of the email address
 of the ID token. `SERVE_URL` is the URL of `serve`, such as `https://pki.example.com:8443`; the
@@ -373,7 +375,9 @@ with.
 `POST /api/oidc-token` takes a JSON body of at most 64 KiB, `{"id_token": "eyJ..."}`, and
 answers as [/api/token-setup](signing-api.md#setup-code-exchange) does:
 `{"ca": "servers", "name": "alice-example-com", "token": "eyJ...", "scopes": ["sign", "self-cert"],
-"user": "alice@example.com"}`. An ID token of `cli_client_id`, of a profile that gives a
+"user": "alice@example.com"}`. The answer of a profile that gives a certificate also has
+`certificate_ca`, the CA that signs the certificate, `""` for the root CA. An ID token of
+`cli_client_id`, of a profile that gives a
 certificate, gives the token `alice-example-com-cli` of the scope `self-cert` alone, valid for 10
 minutes, which replaces the one before it without asking; it takes no `replace` or `reuse`.
 

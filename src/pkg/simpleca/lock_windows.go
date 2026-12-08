@@ -30,7 +30,7 @@ import (
 )
 
 // tryLockFile takes an exclusive LockFileEx lock of f without waiting, and reports whether it did.
-// The locked byte is past the content, which other processes so still read.
+// The locked byte is past the content.
 func tryLockFile(f *os.File) (bool, error) {
 	err := windows.LockFileEx(windows.Handle(f.Fd()), windows.LOCKFILE_EXCLUSIVE_LOCK|windows.LOCKFILE_FAIL_IMMEDIATELY,
 		0, 1, 0, &windows.Overlapped{OffsetHigh: 1})

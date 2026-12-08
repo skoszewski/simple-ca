@@ -199,8 +199,8 @@ func TestSelfCert(t *testing.T) {
 	// A profile of a certificate alone gives a token of the scope self-cert alone, which records
 	// the profile and the subject of the certificate.
 	bob, answer := tokenOf(idToken("bob", nil))
-	if scopesOf(answer) != "[self-cert]" || answer["ca"] != "" || answer["name"] != "bob" {
-		t.Errorf("sign-in of bob: %v, want the token bob of the scope self-cert", answer)
+	if scopesOf(answer) != "[self-cert]" || answer["ca"] != "" || answer["name"] != "bob" || answer["certificate_ca"] != "clients" {
+		t.Errorf("sign-in of bob: %v, want the token bob of the scope self-cert, of a certificate of clients", answer)
 	}
 	db, err := tokens.LoadTokens(rootDir)
 	if err != nil {
@@ -307,8 +307,9 @@ func TestSelfCert(t *testing.T) {
 	device := idToken("erin", cli)
 	status, answer = signIn(device, nil)
 	erinCLI := fmt.Sprint(answer["token"])
-	if status != http.StatusOK || answer["name"] != "erin-cli" || scopesOf(answer) != "[self-cert]" {
-		t.Errorf("sign-in of request-cert: %d %v, want erin-cli of the scope self-cert", status, answer)
+	if status != http.StatusOK || answer["name"] != "erin-cli" || scopesOf(answer) != "[self-cert]" ||
+		answer["certificate_ca"] != "clients" {
+		t.Errorf("sign-in of request-cert: %d %v, want erin-cli of the scope self-cert, of a certificate of clients", status, answer)
 	}
 	if db, _ := tokens.LoadTokens(rootDir); db.Tokens["erin-cli"] == nil ||
 		db.Tokens["erin-cli"].Expires.Sub(db.Tokens["erin-cli"].Issued) != 10*time.Minute {
@@ -341,7 +342,10 @@ func TestSelfCert(t *testing.T) {
 	}
 
 	// Refused requests of a certificate.
-	alice, _ := tokenOf(idToken("alice", nil))
+	alice, answer := tokenOf(idToken("alice", nil))
+	if _, ok := answer["certificate_ca"]; ok {
+		t.Errorf("sign-in of alice, of a profile without a certificate: %v, want no certificate_ca", answer)
+	}
 	nina, answer := tokenOf(idToken("nina", nil))
 	if scopesOf(answer) != "[certs]" {
 		t.Errorf("sign-in of nina, whose certificate has no ca: %v, want the scope certs alone", answer)

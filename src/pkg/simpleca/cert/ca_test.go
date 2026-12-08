@@ -32,6 +32,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/skoszewski/simple-ca/src/pkg/keytype"
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca"
 )
 
@@ -105,6 +106,50 @@ func TestTwoLevelCA(t *testing.T) {
 		"-password", "pass:s3cr3t").CombinedOutput()
 	if err != nil {
 		t.Fatalf("PFX verification failed:\n%s", out)
+	}
+}
+
+func TestCAKeyType(t *testing.T) {
+	// keyTypeOf returns the key type of the CA certificate in dir.
+	keyTypeOf := func(dir string) string {
+		t.Helper()
+		crt, err := simpleca.LoadCert(filepath.Join(dir, "ca_cert.pem"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return keytype.Of(crt.PublicKey)
+	}
+
+	// A root CA without a key type is RSA.
+	caDir := t.TempDir()
+	if err := MakeCA(caDir, "Root", 3650, "", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := keyTypeOf(caDir); got != "rsa" {
+		t.Errorf("root CA without a key type: %s, want rsa", got)
+	}
+
+	// An issuing CA without a key type has that of its root CA; a key type given wins.
+	for _, c := range []struct{ root, issuing, want string }{
+		{"ec", "", "ec"},
+		{"mldsa65", "", "mldsa65"},
+		{"ec", "rsa", "rsa"},
+	} {
+		caDir := t.TempDir()
+		if err := MakeCA(caDir, "Root", 3650, "", "", c.root); err != nil {
+			t.Fatal(err)
+		}
+		if err := MakeCA(caDir, "Issuing", 0, "issuing", "", c.issuing); err != nil {
+			t.Fatal(err)
+		}
+		if got := keyTypeOf(filepath.Join(caDir, "issuing")); got != c.want {
+			t.Errorf("issuing CA of key type %q under a %s root CA: %s, want %s", c.issuing, c.root, got, c.want)
+		}
+	}
+
+	// A key type that is not one of keytype.Types is refused.
+	if err := MakeCA(t.TempDir(), "Root", 3650, "", "", "dsa"); err == nil || !strings.Contains(err.Error(), `--key-type "dsa"`) {
+		t.Errorf("key type dsa: %v, want an error", err)
 	}
 }
 

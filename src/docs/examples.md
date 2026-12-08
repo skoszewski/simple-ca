@@ -14,9 +14,9 @@ the module, in `src/cmd/request-cert/`, and the others are in `examples/`:
 | `examples/request-cert.sh` | Bash | `openssl`, `curl` and `jq` |
 
 ```text
-SIMPLE_CA_TOKEN=TOKEN request-cert [--force] CA_URL CN [DNS_NAME ...]
-SIMPLE_CA_TOKEN_FILE=FILE request-cert [--force] CA_URL CN [DNS_NAME ...]
-[SIMPLE_CA_TOKEN_FILE=FILE] request-cert [--force] --setup-code CODE CA_URL CN [DNS_NAME ...]
+SIMPLE_CA_TOKEN=TOKEN request-cert [--force] [--key-type TYPE] CA_URL CN [DNS_NAME ...]
+SIMPLE_CA_TOKEN_FILE=FILE request-cert [--force] [--key-type TYPE] CA_URL CN [DNS_NAME ...]
+[SIMPLE_CA_TOKEN_FILE=FILE] request-cert [--force] [--key-type TYPE] --setup-code CODE CA_URL CN [DNS_NAME ...]
 ```
 
 - `CA_URL` is the URL of a CA, `https://pki.example.com` for the root CA or
@@ -41,10 +41,13 @@ SIMPLE_CA_TOKEN_FILE=FILE request-cert [--force] CA_URL CN [DNS_NAME ...]
 - `CN` is the CN of the certificate and its first DNS name; the `DNS_NAME`s are its other DNS
   names. All of them must be domains of the token or below them.
 
-The program makes an EC P-256 key and a certificate signing request, sends it, and writes, in the
-working directory:
+The program makes a key and a certificate signing request, sends it, and writes, in the working
+directory:
 
-- `CN_key.pem` - the key, PKCS#8, mode 0600;
+- `CN_key.pem` - the key, PKCS#8, mode 0600, of `--key-type`, `rsa` (RSA 4096), `ec` (ECDSA
+  P-256) or `mldsa65` (ML-DSA-65), or without it of the type of the key of the CA of `CA_URL`,
+  which the program reads from `CA_URL/ca_cert.pem` before it uses a setup code; an ML-DSA-65 key
+  of the programs that run `openssl` needs OpenSSL 3.5 or later;
 - `CN_cert.pem` - the certificate;
 - `CN_chain.pem` - the certificate and, from an issuing CA, the issuing CA certificate.
 
@@ -65,11 +68,13 @@ The Go `request-cert` also takes options, each of which replaces its environment
 SIMPLE_CA_TOKEN=TOKEN request-cert [options] CA_URL CN [DNS_NAME ...]
 request-cert --token-file FILE [options] CA_URL CN [DNS_NAME ...]
 request-cert --setup-code CODE [--token-file FILE] [options] CA_URL CN [DNS_NAME ...]
-request-cert --oidc [--no-browser] [--type TYPE] [--name NAME] [--out-dir DIR] SERVE_URL
-request-cert --oidc-device [--type TYPE] [--name NAME] [--out-dir DIR] SERVE_URL
+request-cert --oidc [--no-browser] [--type TYPE] [--key-type TYPE] [--name NAME] [--out-dir DIR] SERVE_URL
+request-cert --oidc-device [--type TYPE] [--key-type TYPE] [--name NAME] [--out-dir DIR] SERVE_URL
 ```
 
 - `--force` - overwrites the existing key and, with `--setup-code`, the existing token file.
+- `--key-type TYPE` - the type of the key, `rsa`, `ec` or `mldsa65`; without it, the type of the
+  key of the CA that signs the certificate, with `--oidc` the CA the profile names.
 - `--token-file FILE` - the file holding the token, or, with `--setup-code`, the file the token is
   written to, `SIMPLE_CA_TOKEN_FILE` by default. The token is read only from
   `SIMPLE_CA_TOKEN` or the file, never from the command line.

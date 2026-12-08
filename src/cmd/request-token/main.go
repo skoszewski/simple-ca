@@ -225,8 +225,7 @@ func runAPI(args []string) error {
 		return errors.New("no URL of the CA: give ca_url, SIMPLE_CA_URL or --ca-url")
 	}
 
-	// The token file is made before the exchange, so a code is not spent on a token that cannot be
-	// written.
+	// The token file is made before the exchange.
 	var file *client.PendingFile
 	if s.TokenFile != "" {
 		if file, err = client.CreateFile(s.TokenFile, 0o600, *force); err != nil {
@@ -461,8 +460,8 @@ func runGoogleCredConfig(args []string) error {
 		if err != nil {
 			return err
 		}
-		// Python's libraries take a backslash of the command as an escape, and split it at spaces
-		// outside double quotes.
+		// The paths of the command have forward slashes, and a path with a space is in double
+		// quotes.
 		paths := []string{filepath.ToSlash(program), filepath.ToSlash(config)}
 		for i, path := range paths {
 			if strings.Contains(path, " ") {

@@ -45,8 +45,7 @@ import (
 // trustProfile writes the certificates of ca_bundle.pem of the root CA in rootDir as an unsigned
 // Apple configuration profile: the first certificate as a com.apple.security.root payload and each
 // other one as a com.apple.security.pkcs1 payload. Its identifiers and UUIDs are derived from the
-// SHA-256 of the public keys of the certificates, so a certificate reissued with the same key keeps
-// them.
+// SHA-256 of the public keys of the certificates.
 func trustProfile(w http.ResponseWriter, r *http.Request, rootDir string) {
 	b, err := os.ReadFile(filepath.Join(rootDir, "ca_bundle.pem"))
 	if errors.Is(err, os.ErrNotExist) {

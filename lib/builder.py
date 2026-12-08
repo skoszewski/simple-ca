@@ -20,7 +20,7 @@ def apt(args):
 
 def build_repository(args, deb_dir, apt_dir):
     """Build the signed apt repository apt_dir of the Debian packages of the newest entry in deb_dir."""
-    # The destination is replaced, so it must be empty or hold a repository.
+    # The destination is empty or holds a repository, and is not the source directory.
     if apt_dir == deb_dir or (apt_dir.exists() and os.listdir(apt_dir) and not (apt_dir / "Release").exists()):
         fail(f"apt: {apt_dir} is not empty and holds no repository, or is the source directory")
     key_file = pathlib.Path(args.key).resolve()
@@ -52,7 +52,7 @@ def build_repository(args, deb_dir, apt_dir):
             if file is not None:
                 shutil.copyfile(file, secrets / name)
                 (secrets / name).chmod(0o600)
-        # The files are copied into a container and out of it, as no bind mount reaches a remote engine.
+        # The files are copied into a container and out of it.
         step(f"Signing the apt repository of {len(debs)} packages with docker...")
         container = run("docker", "create", "--tmpfs", "/tmp", BUILDER_IMAGE,
                         "sh", "-c", "cd /repo && exec sh /usr/local/bin/build-repo.sh", capture=True).strip()

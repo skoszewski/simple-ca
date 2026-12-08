@@ -39,15 +39,20 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/skoszewski/simple-ca/src/pkg/keytype"
 )
 
 // fakeOIDC is serve with the client of request-cert and its provider in one server: the last
 // authorization request, the grants of the token endpoint, the answers of the device grant still
-// to give, and the body of the certificate request.
+// to give, the CA of the certificate the token answer names and the certificate of that CA, and the
+// body of the certificate request.
 type fakeOIDC struct {
 	*httptest.Server
 	mu        sync.Mutex
 	settings  map[string]any
+	certCA    *string
+	caPEM     []byte
 	auth      url.Values
 	nonce     string
 	grants    []string
@@ -57,7 +62,7 @@ type fakeOIDC struct {
 	request   map[string]any
 }
 
-// idToken returns an unsigned JWT of claims, which request-cert reads without verifying it.
+// idToken returns an unsigned JWT of claims.
 func idToken(claims map[string]any) string {
 	payload, _ := json.Marshal(claims)
 	return "e30." + base64.RawURLEncoding.EncodeToString(payload) + ".c2ln"
@@ -65,7 +70,8 @@ func idToken(claims map[string]any) string {
 
 func newFakeOIDC(t *testing.T) *fakeOIDC {
 	t.Helper()
-	f := &fakeOIDC{}
+	people := "people"
+	f := &fakeOIDC{certCA: &people, caPEM: caCertPEM(t, "ec")}
 	f.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		defer f.mu.Unlock()
@@ -111,7 +117,14 @@ func newFakeOIDC(t *testing.T) *fakeOIDC {
 			var body map[string]string
 			json.NewDecoder(r.Body).Decode(&body)
 			f.exchanged = body["id_token"]
-			json.NewEncoder(w).Encode(map[string]any{"ca": "", "name": "alice-cli", "token": "tok-cli", "scopes": []string{"self-cert"}})
+			answer := map[string]any{"ca": "", "name": "alice-cli", "token": "tok-cli", "scopes": []string{"self-cert"}}
+			if f.certCA != nil {
+				answer["certificate_ca"] = *f.certCA
+			}
+			json.NewEncoder(w).Encode(answer)
+		case "/people/ca_cert.pem":
+			w.Header().Set("Content-Type", "application/x-pem-file")
+			w.Write(f.caPEM)
 		case "/api/self-cert":
 			f.bearer = r.Header.Get("Authorization")
 			if f.bearer != "Bearer tok-cli" {
@@ -159,7 +172,8 @@ func newFakeOIDC(t *testing.T) *fakeOIDC {
 }
 
 // checkRequest checks that the ID token was exchanged for the token, and that the certificate
-// request carries it as the bearer, with a CSR of a key alone.
+// request carries it as the bearer, with a CSR of a key alone of the type of the key of the CA of
+// the certificate, ec.
 func checkRequest(t *testing.T, f *fakeOIDC) {
 	t.Helper()
 	block, _ := pem.Decode([]byte(f.request["csr"].(string)))
@@ -171,6 +185,9 @@ func checkRequest(t *testing.T, f *fakeOIDC) {
 		f.exchanged == "" || f.bearer != "Bearer tok-cli" {
 		t.Errorf("certificate request: %v, subject %v, DNS names %v, ID token exchanged %t, bearer %q", err, csr.Subject,
 			csr.DNSNames, f.exchanged != "", f.bearer)
+	}
+	if got := keytype.Of(csr.PublicKey); got != "ec" {
+		t.Errorf("certificate request of a %s key, want ec, the type of the key of the CA people", got)
 	}
 }
 
@@ -266,5 +283,26 @@ func TestRequestCertOIDCRefused(t *testing.T) {
 	}
 	if err := runWith(t, "", "--oidc", "--out-dir", t.TempDir(), f.URL+"/nowhere/x"); err == nil || errors.Is(err, errUsage) {
 		t.Errorf("a SERVE_URL with a path: %v, want an error of the URL", err)
+	}
+
+	// A token answer that names no CA of the certificate needs --key-type, which makes the key.
+	f.certCA = nil
+	dir := t.TempDir()
+	if err := runWith(t, "", "--oidc", "--type", "user", "--out-dir", dir, f.URL); err == nil ||
+		!strings.Contains(err.Error(), "give --key-type") {
+		t.Errorf("no certificate_ca without --key-type: %v, want an error asking for --key-type", err)
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
+		t.Errorf("a request without the CA of the certificate left %v", entries)
+	}
+	if err := runWith(t, "", "--oidc", "--type", "user", "--key-type", "mldsa65", "--out-dir", dir, f.URL); err != nil {
+		t.Fatalf("no certificate_ca with --key-type mldsa65: %v", err)
+	}
+	b, err := os.ReadFile(filepath.Join(dir, "alice_smith_key.pem"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := pemKeyType(t, b); got != "mldsa65" {
+		t.Errorf("--key-type mldsa65 made a %s key", got)
 	}
 }

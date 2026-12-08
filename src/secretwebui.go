@@ -92,7 +92,7 @@ func (s *webuiServer) secretAPI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// The fields each request uses; the API takes no defaults, so those it needs are required.
+	// The fields each request uses.
 	fields := map[string][]string{
 		"/api/secrets":        {"ca", "name", "value", "valid", "networks"},
 		"/api/secrets/revoke": {"ca", "name"},

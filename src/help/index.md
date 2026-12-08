@@ -54,7 +54,8 @@ The first name is the CN of the certificate and its first DNS name; the names af
 other DNS names. The token must allow every one of them. It writes, in the working directory or
 the one `--out-dir` names:
 
-- `web.example.com_key.pem` - the key, an EC P-256 key, mode 0600;
+- `web.example.com_key.pem` - the key, of the type of the key of the CA, or of
+  `--key-type rsa|ec|mldsa65`, mode 0600;
 - `web.example.com_cert.pem` - the certificate;
 - `web.example.com_chain.pem` - the certificate and, from an issuing CA, the certificate of the
   issuing CA.

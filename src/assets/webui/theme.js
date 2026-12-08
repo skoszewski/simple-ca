@@ -1,6 +1,6 @@
-// The theme of the pages of serve, loaded in the head so the page is drawn in it at once: light,
-// dark, or that of the browser, as chosen with any button with data-theme-switch, which goes
-// through system, light and dark, and kept in localStorage.
+// The theme of the pages of serve, loaded in the head: light, dark, or that of the browser, as
+// chosen with any button with data-theme-switch, which goes through system, light and dark, and
+// kept in localStorage.
 const themeKey = "simple-ca-theme";
 const themeChoices = ["system", "light", "dark"];
 const darkScheme = matchMedia("(prefers-color-scheme: dark)");

@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.34.2
+
+fix: a key made for a certificate has the type of the key of the CA that signs it, also in
+request-cert, the example clients and for an issuing CA, and they and the certificate page offer the
+key type.
+
+- `ca create --issuing-ca` without `--key-type` makes a key of the type of the key of the root CA; a
+  root CA without it stays RSA 4096. The `ca.create` audit record names the type of the key made.
+- `request-cert` makes a key of the type of the key of the CA that signs the certificate, read from
+  `ca_cert.pem` of the CA URL, or of the new `--key-type rsa|ec|mldsa65`, in place of an EC P-256
+  key; with `--oidc` and `--oidc-device` it reads the CA of the certificate the token answer names.
+- `examples/request_cert.py`, `examples/request-cert.mjs` and `examples/request-cert.sh` make their
+  key the same way and take `--key-type`; an ML-DSA-65 key needs OpenSSL 3.5 or later. An issuing CA
+  the server does not have is the error `SERVER has no issuing CA NAME`, as with request-cert.
+- The answer of `POST /api/oidc-token` of a profile that gives a certificate has `certificate_ca`,
+  the CA that signs the certificate.
+- The dialog Create a certificate of the certificate page has a key type picker, the type of the CA
+  key by default, and `POST /certificates/api/certs` takes `key_type`.
+
 ## 1.34.1
 
 fix: the simple-ca package and release archives install simple-ca-convert, so a CA tree is converted

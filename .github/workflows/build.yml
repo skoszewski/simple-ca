@@ -145,14 +145,14 @@ jobs:
           - { arch: amd64, runner: ubuntu-latest }
           - { arch: arm64, runner: ubuntu-24.04-arm }
     steps:
-      # The whole history with its tags, so build.py finds the tag of the newest entry.
+      # The whole history with its tags.
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - uses: actions/setup-python@v7
         with:
           python-version: "3.x"
-      # A docker-container builder, which writes the package with --output type=local.
+      # A docker-container builder.
       - uses: docker/setup-buildx-action@v4
       # Builds the packages in Docker for the architecture of the runner.
       - name: Debian packages

@@ -31,7 +31,7 @@ override_dh_strip:
 
 override_dh_dwz:
 
-# The units need a CA in /etc/simple-ca, so they are neither enabled nor started.
+# The units are neither enabled nor started.
 override_dh_installsystemd:
 	dh_installsystemd --no-enable --no-start --name=simple-ca
 	dh_installsystemd --no-enable --no-start --name=simple-ca-crl
