@@ -5,7 +5,7 @@ import pathlib
 import shutil
 import sys
 
-from .context import BIN_DIR, CANDIDATE, ENV, HOST, HOST_ARCH, ROOT, run, scratch_dir, step
+from .context import BIN_DIR, DEV_VERSION, ENV, HOST, HOST_ARCH, ROOT, run, scratch_dir, step
 
 #: The project file of the Windows version, written for each build.
 CSPROJ = """<Project Sdk="Microsoft.NET.Sdk">
@@ -36,7 +36,7 @@ def build_trust(goos, goarch, out, version="", self_contained=False):
         if version:
             flags = ["-trimpath", "-ldflags", f"-X main.buildVersion={version}"]
         else:
-            flags = ["-ldflags", f"-X main.buildVersion={CANDIDATE}"] if CANDIDATE else []
+            flags = ["-ldflags", f"-X main.buildVersion={DEV_VERSION}"] if DEV_VERSION else []
         run("go", "build", *flags, "-o", out, "./cmd/simple-ca-trust", env={**ENV, "GOOS": goos, "GOARCH": goarch})
         return True
     if goos == "darwin" and goarch == "arm64" and HOST == "darwin":

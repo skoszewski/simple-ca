@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.35.1
+
+fix: the development builds of build.py build and trust report the version git describe names once
+the newest CHANGELOG.md entry is tagged, and the sources are gofmt clean for the release workflow.
+
+- After the newest entry is tagged, `./build.py build` and `trust` for `linux/*` give the Go
+  programs the version of `git describe --tags --dirty`, such as `v1.35.0` or `v1.35.0-2-g1a2b3c4`,
+  in place of `dev`.
+- The release workflow passes its gofmt check again; v1.35.0 was not released because of it.
+
 ## 1.35.0
 
 update: simple-ca keeps its tokens, secrets and OIDC profiles in their JSON files alone, the

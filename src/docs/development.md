@@ -162,9 +162,10 @@ names the command and its exit status.
 
 While the newest `CHANGELOG.md` entry is not tagged, `build`, and `trust` for `linux/*`, build
 the Go programs as its release candidate: `simple-ca --version` prints
-`simple-ca version v1.7.0-rc` for an open `1.7.0` entry. Once the entry is tagged, and without
-git, they report the version Go derives from the module, as a plain `go build` does; the release
-workflow builds with the tag. The Windows version of `simple-ca-trust` reports `dev`, or
+`simple-ca version v1.7.0-rc` for an open `1.7.0` entry. Once the entry is tagged, they are
+given the version `git describe --tags --dirty` names from the newest `v` tag, such as `v1.7.0`
+at the tag, `v1.7.0-2-g1a2b3c4` two commits later, with `-dirty` for uncommitted changes; without
+git they report `dev`. The release workflow builds with the tag. The Windows version of `simple-ca-trust` reports `dev`, or
 `$InformationalVersion`, and the macOS version the version in
 `trust/macos/Sources/simple-ca-trust/Version.swift`; the release workflow sets both to the tag.
 

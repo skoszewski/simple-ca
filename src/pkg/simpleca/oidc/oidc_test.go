@@ -44,7 +44,6 @@ import (
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca/cert"
 )
 
-
 func TestOIDCKeys(t *testing.T) {
 	rootDir := t.TempDir()
 

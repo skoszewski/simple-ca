@@ -2,7 +2,7 @@
 
 import shutil
 
-from .context import BIN_DIR, BUILD_DIR, CANDIDATE, ENV, HOST, ROOT, fail, run, step
+from .context import BIN_DIR, BUILD_DIR, DEV_VERSION, ENV, HOST, ROOT, fail, run, step
 
 #: The programs of build and their packages in src/.
 PROGRAMS = (("simple-ca", "."), ("request-cert", "./cmd/request-cert"), ("token-setup", "./cmd/token-setup"),
@@ -14,7 +14,7 @@ def _go_build(output, package):
     """Build the package to bin/output."""
     BIN_DIR.mkdir(parents=True, exist_ok=True)
     step(f"Building bin/{output}...")
-    flags = ["-ldflags", f"-X main.buildVersion={CANDIDATE}"] if CANDIDATE else []
+    flags = ["-ldflags", f"-X main.buildVersion={DEV_VERSION}"] if DEV_VERSION else []
     run("go", "build", *flags, "-o", BIN_DIR / output, package, env=ENV)
 
 

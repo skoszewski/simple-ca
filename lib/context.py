@@ -103,5 +103,18 @@ def _summary(lines):
 
 CHANGELOG_SUMMARY = _summary(CHANGELOG_ENTRY)
 
-#: The release candidate version of an untagged entry.
-CANDIDATE = f"v{CHANGELOG_VERSION}-rc" if CHANGELOG_VERSION and not tagged(CHANGELOG_VERSION) else ""
+def _dev_version():
+    """The version of a development build: the release candidate vVERSION-rc of an untagged entry, else
+    what git describe names from the newest v tag, empty without git or a tag."""
+    if CHANGELOG_VERSION and not tagged(CHANGELOG_VERSION):
+        return f"v{CHANGELOG_VERSION}-rc"
+    try:
+        result = subprocess.run(["git", "describe", "--tags", "--match", "v[0-9]*", "--dirty"], cwd=ROOT,
+                                capture_output=True, encoding="utf-8")
+    except OSError:
+        return ""
+    return result.stdout.strip() if result.returncode == 0 else ""
+
+
+#: The version the development builds of the Go programs are given.
+DEV_VERSION = _dev_version()
