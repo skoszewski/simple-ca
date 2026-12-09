@@ -13,11 +13,10 @@ The code has the form of a [setup code](signing-api.md#one-time-setup-codes),
 `K7QF-M2XA-JP4D-W5ZR`, 80 random bits, taken in any letter case, with or without the dashes. The
 server keeps only the SHA-256 of the code and the value encrypted with AES-256-GCM, under a key
 derived from the code with HKDF-SHA-256 and a random salt of the secret, bound to the name and
-the CA of the secret. Neither `secrets-db.json` nor the table of `database.secrets_db` discloses a
-value without its code.
+the CA of the secret. `secrets-db.json` discloses no value without its code.
 
 Each CA, the root CA and each issuing CA, keeps its own secrets, in `secrets-db.json` of its
-directory, mode `0600`, or in the table [`database.secrets_db`](database.md) names. A token of
+directory, mode `0600`. A token of
 the root CA manages the secrets of every CA, a token of an issuing CA those of its own CA. The
 scope `secrets` is a scope of [token create](signing-api.md#token-create-list-renew-revoke-and-purge)
 and of the token page, and `*` stands for it.

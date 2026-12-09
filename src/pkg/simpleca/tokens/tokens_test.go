@@ -414,25 +414,15 @@ func TestSaveKeepsFile(t *testing.T) {
 	}
 }
 
-// TestMigratedFile checks that the tokens of a migrated file, with no table named, are an error and
-// not an empty database, and so is a CA certificate that cannot be read.
-func TestMigratedFile(t *testing.T) {
+// TestUnreadableCA checks that the tokens of a CA whose certificate cannot be read are an error and
+// not an empty database.
+func TestUnreadableCA(t *testing.T) {
 	root := newRoot(t, "ec")
-	path := filepath.Join(root.dir, TokensFile)
-	if err := os.WriteFile(path+".migrated", []byte(`{"tokens": {}}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := LoadTokens(root.dir); err == nil || !strings.Contains(err.Error(), "was migrated") {
-		t.Errorf("LoadTokens of a migrated file: %v, want an error", err)
-	}
-	if !Exists(root.dir) {
-		t.Error("Exists of a migrated file is false, want true, so that reading reports it")
-	}
-	if err := os.Rename(path+".migrated", path); err != nil {
+	if err := os.WriteFile(filepath.Join(root.dir, TokensFile), []byte(`{"tokens": {}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := LoadTokens(root.dir); err != nil {
-		t.Errorf("LoadTokens of the file renamed back: %v", err)
+		t.Errorf("LoadTokens of an empty file: %v", err)
 	}
 	if err := os.WriteFile(filepath.Join(root.dir, "ca_cert.pem"), []byte("garbage"), 0o644); err != nil {
 		t.Fatal(err)

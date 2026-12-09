@@ -372,11 +372,9 @@ they are, and the files the programs write keep their own formats.
 ## The certificate and CRL databases are JSON, and openssl ca directories are converted by a program of their own
 
 A CA keeps its certificates in `certificates-db.json` and its CRLs in `crl-db.json`, in the shape
-of `tokens-db.json`: one object with one array of records. Each record stands alone, so it maps to
-a `jsonb` row of PostgreSQL, with views for its fields, without a parser of its own. The times are
-RFC 3339 in UTC, which JSON and SQL read as times, in one form for every year. The arrays keep the
-order of issue, which a map keyed by serial would lose; the serial is a field of its record and is
-checked to be unique when the file is read.
+of `tokens-db.json`: one object with one array of records. The times are RFC 3339 in UTC, in one
+form for every year. The arrays keep the order of issue, which a map keyed by serial would lose;
+the serial is a field of its record and is checked to be unique when the file is read.
 
 A certificate record holds the subject key identifier and the SHA-256 of the public key, so a
 certificate can be found by its key without its file, as a key that is used again or a request of
@@ -809,33 +807,6 @@ embeds, the systemd units and the Debian package sources, and nothing else, so n
 picks their files and every build reads the same directory. A module in a subdirectory has the
 path `github.com/skoszewski/simple-ca/src`.
 
-## The tokens and the OIDC profiles can live in PostgreSQL tables named in simple-ca.json
-
-A table replaces a JSON file only when the `database` section of the root CA's `simple-ca.json`
-names it, so an installation without a database keeps its files and a CA moves one object at a
-time. The table names carry no prefix: the database is usually named `simple_ca`, and `schema`
-keeps installations that share one database apart, so the SQL names its tables with the schema
-and never depends on `search_path`.
-
-A token is a row of its CA, its name and the token as `jsonb`, the document `tokens-db.json`
-holds for it, and the OIDC profiles are one row holding the document of `oidc-users.json`. The
-code that reads, checks and changes them stays the same for both stores, and a column of each
-field would have to follow every change of `APIToken`. Saving the tokens of a CA replaces its
-rows in one transaction, as writing the file replaces it.
-
-The lock of the tokens of a CA is a session advisory lock on a key of the table and the CA, held
-on a connection of its own, in place of `tokens-db.json.lock`; it waits as long as the file lock,
-and a process that ends releases it with its connection. A file left beside a named table fails
-the commands on those tokens, rather than being read as an empty table, so tokens are not lost
-before `database migrate` moves them. The reverse fails too: a `.migrated` file with no table named
-and no file beside it means the settings were removed after a migration, and an empty database
-there would hide every token, secret or profile.
-
-The connection is read from `SIMPLE_CA_DB_*` alone, each named as the `psql` variable without
-`PG`. They are given to pgx as a connection string, which overrides the environment and the
-service file, and the `PG*` variables of the process are removed before it is parsed, so a `PGHOST`
-or `~/.pgpass` meant for another program never directs simple-ca to another database.
-
 ## The CAs of another PKI are signed by an issuing CA of path length 1 with the scope sign-ca
 
 Another PKI, such as that of a VPN appliance, keeps its own issuing CAs, which sign its leaves,
@@ -886,13 +857,13 @@ every CA, as `/api/token-setup` does. Unlike a token, which the server signs ane
 a secret has to be stored until then, so its value is encrypted with AES-256-GCM under a key that
 HKDF-SHA-256 derives from the code and a random salt of the secret, with its CA and name as
 additional data. The store keeps the SHA-256 of the code to find the secret, and the ciphertext,
-so a copy of `secrets-db.json` or of its table discloses no value without its code, which the
+so a copy of `secrets-db.json` discloses no value without its code, which the
 server never stores. The 80 random bits of the code make an offline search of the store as
 infeasible as one of the token setup codes.
 
 The value is removed when it is shown, and an expired secret when its CA's secrets are next
-saved, so no value outlives its code. A secret is kept per CA, in its directory or the table of
-`database.secrets_db`, with the same lock and storage as its tokens, so a token of an issuing CA
+saved, so no value outlives its code. A secret is kept per CA, in its directory, with the same lock
+and storage as its tokens, so a token of an issuing CA
 manages the secrets of its own CA alone. The scope `secrets` opens the secret page, and `*` stands
 for it, as it does for the other pages: the holder of every scope of the pages is the operator who
 may hand out secrets.

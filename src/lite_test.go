@@ -193,7 +193,6 @@ func TestLiteParity(t *testing.T) {
 			t.Fatal(err)
 		}
 		files := map[string][]byte{"ca/simple-ca.json": []byte(`{"days": {"cert": 40, "crl": 7}, "audit": {"file": "records.log"},
-			"database": {"schema": "simple_ca", "tokens_db": "tokens", "secrets_db": "secrets"},
 			"context": {"values": {"days": ["30"]}}}`)}
 		maps.Copy(files, requests)
 		for file, data := range files {

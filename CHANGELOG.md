@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.35.0
+
+update: simple-ca keeps its tokens, secrets and OIDC profiles in their JSON files alone, the
+PostgreSQL tables, the database section of simple-ca.json and the database commands are removed, and
+the README shows the current index page of serve.
+
+- The tokens, the secrets and the OIDC profiles are kept in `tokens-db.json`, `secrets-db.json` and
+  `oidc-users.json` of the CA directories alone; simple-ca no longer connects to PostgreSQL, and the
+  `SIMPLE_CA_DB_*` variables are not read.
+- The commands `database setup` and `database migrate`, the `database.migrate` audit event and the
+  Database page of the documentation are removed.
+- The `database` section of `simple-ca.json` is no longer a setting, and a `simple-ca.json` that has
+  it is refused as one with an unknown setting. Before the upgrade, remove the section and bring the
+  data back to the files: rename each `tokens-db.json.migrated`, `secrets-db.json.migrated` and
+  `oidc-users.json.migrated` back to its name, or write the file from its table.
+- A `.migrated` file beside a missing one is no longer an error: the tokens, secrets or profiles of
+  that CA read as none.
+- `demo_ca.png` of the README shows the index page of serve as it is now, with the sign form links,
+  the Apple trust profile and the Login button.
+
 ## 1.34.3
 
 fix: the list of a chooser inside a card or another element that clips is shown whole, such as the

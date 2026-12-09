@@ -162,9 +162,8 @@ func TestSecrets(t *testing.T) {
 	}
 }
 
-// TestSaveAndMigrated checks that Save keeps the mode of secrets-db.json, and its content when it
-// fails, and that a migrated file with no table named is an error and not an empty database.
-func TestSaveAndMigrated(t *testing.T) {
+// TestSave checks that Save keeps the mode of secrets-db.json, and its content when it fails.
+func TestSave(t *testing.T) {
 	dir := t.TempDir()
 	newCA(t, dir, nil, nil)
 	path := filepath.Join(dir, SecretsFile)
@@ -193,13 +192,6 @@ func TestSaveAndMigrated(t *testing.T) {
 	}
 	if read, err := Load(dir); err != nil || len(read.Secrets) != 1 || read.Secrets["first"] == nil {
 		t.Errorf("the secrets after a failed Save: %+v, %v, want the old ones", read, err)
-	}
-
-	if err := os.Rename(path, path+".migrated"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Load(dir); err == nil || !strings.Contains(err.Error(), "was migrated") {
-		t.Errorf("Load of a migrated file: %v, want an error", err)
 	}
 }
 
