@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.34.3
+
+fix: the list of a chooser inside a card or another element that clips is shown whole, such as the
+key types of Get my certificate.
+
+- A chooser of the pages of serve inside an element that clips its overflow, such as the card of Get
+  my certificate and Sign a certificate request, opens its list in the window, below the chooser or
+  above it, as in a dialog; a scroll of the page or a resize of the window closes it.
+
 ## 1.34.2
 
 fix: a key made for a certificate has the type of the key of the CA that signs it, also in

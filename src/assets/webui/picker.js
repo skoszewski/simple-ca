@@ -74,12 +74,34 @@ function picker({ name, id = "", labelledBy, choices, value, onchange = () => {}
         element("span", { className: "truncate", textContent: label })))));
   };
   show(value);
-  // In a dialog, the list is placed in the window, below the chooser, or above it where the room
-  // above is larger, and as tall as the room it has.
+  // In a dialog or an element that clips its overflow, the list is placed in the window, below the
+  // chooser, or above it where the room above is larger, and as tall as the room it has; a scroll
+  // outside the list or a resize of the window closes it.
+  const clipped = () => {
+    for (let node = chooser.parentElement; node && node !== document.body; node = node.parentElement) {
+      const style = getComputedStyle(node);
+      if (node.tagName === "DIALOG" || style.overflowX !== "visible" || style.overflowY !== "visible") {
+        return true;
+      }
+    }
+    return false;
+  };
+  const close = (event) => {
+    if (event.type === "resize" || !list.contains(event.target)) {
+      chooser.open = false;
+    }
+  };
   chooser.addEventListener("toggle", () => {
-    if (!chooser.open || !chooser.closest("dialog")) {
+    if (!chooser.open) {
+      removeEventListener("scroll", close, true);
+      removeEventListener("resize", close);
       return;
     }
+    if (!clipped()) {
+      return;
+    }
+    addEventListener("scroll", close, true);
+    addEventListener("resize", close);
     const box = chooser.querySelector("summary").getBoundingClientRect();
     const below = innerHeight - box.bottom - 12;
     const above = box.top - 12;
