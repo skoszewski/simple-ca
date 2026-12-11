@@ -1,5 +1,29 @@
 # Changelog
 
+## 1.35.3
+
+fix: CHANGELOG.md entries are written by changelog.py and released by release.py, a release sets the
+version of the Claude Code plugin, and build.py install takes a target directory.
+
+- `./changelog.py --add-entry` and `--modify-entry` write the entries of `CHANGELOG.md`, in place of
+  the same options of `./release.py`, which releases the newest entry as before and leaves its
+  heading without a date.
+- A release that commits the entry sets the version in `claude/.claude-plugin/plugin.json` to the
+  version of the entry.
+- The README names the Claude Code plugin in `claude/` and the command that installs it from this
+  repository as its marketplace.
+- `./build.py install DIR` unpacks the newest archives of `dist/` for the host into `DIR`, created
+  when missing, in place of `bin/`.
+- The `simple-ca` skill of the plugin holds for every 1.35.x release and looks at `CHANGELOG.md`
+  only from 1.36.0 on, and it describes the `CERT` selection by serial and in a session, the
+  validity of an issuing CA, the copies of `ca create --force`, the hold of refused clients, the
+  `--force` of a token file, the URL of `token-setup`, the options of the Go `request-cert`, the
+  fields of `/api/self-cert`, `token describe --local` of an ML-DSA CA, the preparation of
+  `simple-ca-convert`, and the roles and issuer of `simple-ca-wif google` as simple-ca does.
+- `build.py`, `release.py`, `changelog.py` and `examples/request_cert.py` pass `check=False` to
+  every `subprocess.run` and check the exit status themselves, as before, and `build.py` writes no
+  `__pycache__`.
+
 ## 1.35.2
 
 fix: cert show, cert revoke and cert pfx select a certificate by the {name} of {name}_cert.pem, a

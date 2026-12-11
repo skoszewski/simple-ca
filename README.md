@@ -37,6 +37,16 @@ An executable installed with `go install` has no `/help/` page of `serve`; the r
 [systemd](src/docs/systemd.md#debian-package) describes it.
 It also builds `simple-ca-lite`, the package of `simple-ca-lite` alone.
 
+### Claude Code plugin
+
+The `claude/` directory holds a Claude Code plugin with the `simple-ca` skill, which gets, issues,
+inspects, renews and revokes certificates and tokens. This repository is its marketplace; install
+it in Claude Code with:
+
+```text
+/plugin install simple-ca --marketplace skoszewski/simple-ca
+```
+
 ## Quick start
 
 ```sh

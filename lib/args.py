@@ -59,7 +59,8 @@ def _parser():
     dist.add_argument("--download", action="store_true",
                       help="download the archives of every platform and the Debian packages of the release from "
                            "GitHub instead of building")
-    action(actions, "install", "unpack the newest archives of dist/ over bin/")
+    install = action(actions, "install", "unpack the newest archives of dist/ over bin/ or another directory")
+    install.add_argument("directory", nargs="?", metavar="DIR", help="the directory of the programs (default: bin/)")
     apt = action(actions, "apt", "build the signed apt repository with docker", context, key, passphrase)
     apt.add_argument("source", nargs="?", metavar="SOURCE", help="the directory of the packages (default: dist/)")
     apt.add_argument("dest", nargs="?", metavar="DEST", help="the directory of the repository (default: apt/)")

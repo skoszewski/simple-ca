@@ -65,7 +65,8 @@ def build_repository(args, deb_dir, apt_dir):
         written(apt_dir)
     finally:
         if container:
-            subprocess.run(["docker", "rm", "-f", container], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            subprocess.run(["docker", "rm", "-f", container], check=False, stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL)
         shutil.rmtree(scratch, ignore_errors=True)
 
 

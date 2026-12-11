@@ -35,8 +35,8 @@ def fail(message, status=1):
 def run(*command, env=None, capture=False, cwd=SRC):
     """Run a command, in src/ by default, and return its stdout when captured; a failure ends the build."""
     try:
-        result = subprocess.run(command, cwd=cwd, env=env, stdout=subprocess.PIPE if capture else None,
-                                encoding="utf-8")
+        result = subprocess.run(command, check=False, cwd=cwd, env=env,
+                                stdout=subprocess.PIPE if capture else None, encoding="utf-8")
     except OSError as error:
         fail(f"{command[0]}: {error.strerror}")
     if result.returncode != 0:
@@ -49,7 +49,7 @@ def run(*command, env=None, capture=False, cwd=SRC):
 def works(*command):
     """Whether a command runs."""
     try:
-        return subprocess.run(command, cwd=ROOT, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+        return subprocess.run(command, check=False, cwd=ROOT, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                               stderr=subprocess.DEVNULL).returncode == 0
     except OSError:
         return False
@@ -67,7 +67,8 @@ def written(name):
 
 def tagged(version):
     """Whether the version is tagged, as vVERSION."""
-    result = subprocess.run(["git", "tag", "--list", f"v{version}"], cwd=ROOT, capture_output=True, encoding="utf-8")
+    result = subprocess.run(["git", "tag", "--list", f"v{version}"], check=False, cwd=ROOT, capture_output=True,
+                            encoding="utf-8")
     return result.returncode == 0 and result.stdout.strip() != ""
 
 
@@ -109,8 +110,8 @@ def _dev_version():
     if CHANGELOG_VERSION and not tagged(CHANGELOG_VERSION):
         return f"v{CHANGELOG_VERSION}-rc"
     try:
-        result = subprocess.run(["git", "describe", "--tags", "--match", "v[0-9]*", "--dirty"], cwd=ROOT,
-                                capture_output=True, encoding="utf-8")
+        result = subprocess.run(["git", "describe", "--tags", "--match", "v[0-9]*", "--dirty"], check=False,
+                                cwd=ROOT, capture_output=True, encoding="utf-8")
     except OSError:
         return ""
     return result.stdout.strip() if result.returncode == 0 else ""

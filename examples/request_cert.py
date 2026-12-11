@@ -58,7 +58,8 @@ def ca_key_type(ca_url):
         sys.exit(f"{target}: {e.code} {e.read().decode(errors='replace').strip()}")
     except urllib.error.URLError as e:
         sys.exit(f"{target}: {e.reason}")
-    shown = subprocess.run(["openssl", "x509", "-noout", "-text"], input=pem, capture_output=True, text=True)
+    shown = subprocess.run(["openssl", "x509", "-noout", "-text"], check=False, input=pem, capture_output=True,
+                           text=True)
     if shown.returncode != 0:
         sys.exit(f"{target}: openssl x509 failed:\n{shown.stderr}")
     for line in shown.stdout.splitlines():
@@ -139,7 +140,8 @@ def main():
         sans = ",".join("DNS:" + n for n in dict.fromkeys([cn, *names]))
         made = subprocess.run(["openssl", "req", "-new", *NEW_KEY[key_type],
                                "-nodes", "-keyout", new_key, "-subj", "/CN=" + cn,
-                               "-addext", "subjectAltName=" + sans], capture_output=True, text=True)
+                               "-addext", "subjectAltName=" + sans], check=False, capture_output=True,
+                              text=True)
         if made.returncode != 0:
             sys.exit(f"openssl req failed:\n{made.stderr}")
 

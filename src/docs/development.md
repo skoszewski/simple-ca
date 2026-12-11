@@ -381,11 +381,13 @@ programs of each archive are packed from `.build/pack-<archive>/`, removed after
 
 ```sh
 ./build.py install            # unpack the newest archives of dist/ for the host over bin/
+./build.py install DIR        # the same, into DIR
 ```
 
 `./build.py install` unpacks, for the host, the newest `simple-ca-X.Y.Z-<goos>-<goarch>` archive
-and the newest `simple-ca-lite` one of `dist/` into `bin/`, overwriting the files there, and fails
-when `dist/` holds no archive for the host.
+and the newest `simple-ca-lite` one of `dist/` into `bin/`, or into `DIR` when given, which is
+created when missing, overwriting the files there, and fails when `dist/` holds no archive for the
+host.
 
 `--all` writes the archives of every platform of the workflow, `linux` and `windows` for `amd64`
 and `arm64`, and `darwin` for `arm64`, and `--dpkg` the Debian packages `X.Y.Z-1`, whether the
@@ -434,16 +436,16 @@ is the commit message of the release, its lines joined with single spaces, so it
 summary as the message; the newest entry not yet released collects the changes made since the
 last release.
 
-`./release.py` writes the entries:
+`./changelog.py` writes the entries:
 
 ```sh
 VERSION=1.4.1
 SUMMARY='fix: the export page saves the chosen date range.'
 ITEM='The date range of the export page is kept when the export starts.'
 
-./release.py --add-entry "$VERSION" --summary "$SUMMARY" --item "$ITEM"
-./release.py --modify-entry --summary "$SUMMARY" --item "$ITEM"
-./release.py --modify-entry --version "$VERSION" --summary "$SUMMARY" --item "$ITEM"
+./changelog.py --add-entry "$VERSION" --summary "$SUMMARY" --item "$ITEM"
+./changelog.py --modify-entry --summary "$SUMMARY" --item "$ITEM"
+./changelog.py --modify-entry --version "$VERSION" --summary "$SUMMARY" --item "$ITEM"
 ```
 
 `--add-entry` adds an entry above the newest one, which has to be released. `--modify-entry`
@@ -452,9 +454,11 @@ and `--version` gives it another version. `--item` is repeated for further chang
 with `-` is given as `--item=VALUE`, and `-n` prints the entry instead of writing it.
 
 `./release.py`, run on `dev`, releases the newest entry, without pushing anything: it commits
-everything with the entry's summary as the message and makes the lightweight tag `vx.y.z` of a
+everything with the entry's summary as the message, leaving the heading without a date, and makes the lightweight tag `vx.y.z` of a
 local release on `dev`. Releases made this way stay on the machine, tagged for the builds of a
-local instance; each next one needs a new entry, with a new version.
+local instance; each next one needs a new entry, with a new version. A release that commits the
+entry also sets the version in `claude/.claude-plugin/plugin.json`, the manifest of the Claude Code
+plugin, to the version of the entry.
 
 `./release.py --push` publishes the newest entry on the git remote `origin`:
 

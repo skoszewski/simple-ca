@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """Build, test, check and package simple-ca; the actions are the modules of lib/."""
 
+import sys
+
+sys.dont_write_bytecode = True
+
 from lib.args import parse_arguments
 from lib.assets import assets, ensure_markdown_assets
 from lib.builder import apt, setup

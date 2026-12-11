@@ -1,0 +1,14 @@
+{
+  "name": "simple-ca",
+  "description": "Claude Code plugins for simple-ca",
+  "owner": {
+    "name": "Sławomir Koszewski"
+  },
+  "plugins": [
+    {
+      "name": "simple-ca",
+      "source": "./claude",
+      "description": "Get, issue, inspect, renew and revoke simple-ca certificates and tokens, locally or through simple-ca serve."
+    }
+  ]
+}

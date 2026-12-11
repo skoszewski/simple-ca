@@ -1,0 +1,12 @@
+{
+  "name": "simple-ca",
+  "displayName": "Simple CA",
+  "version": "1.35.3",
+  "description": "Get, issue, inspect, renew and revoke simple-ca certificates and tokens, locally or through simple-ca serve.",
+  "author": {
+    "name": "Sławomir Koszewski"
+  },
+  "repository": "https://github.com/skoszewski/simple-ca",
+  "license": "MIT",
+  "keywords": ["certificates", "ca", "tls", "tokens", "acme"]
+}
