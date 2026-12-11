@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.35.2
+
+fix: cert show, cert revoke and cert pfx select a certificate by the {name} of {name}_cert.pem, a
+file name or a serial number, as cert list shows it, in simple-ca, its interactive session and
+simple-ca-lite.
+
+- The `CERT` argument of `cert show`, `cert revoke` and `cert pfx` is a certificate file, a file
+  name in the CA directory, the `{name}` of `{name}_cert.pem` in the CA directory, or a serial
+  number in hex of any letter case; a serial selects the `{name}_cert.pem` holding the certificate,
+  else its copy in `newcerts`.
+- `cert show` has the option `--ca-dir`, and in a session it selects the certificates of the active
+  context.
+- `cert pfx` of a certificate without `{name}_key.pem` beside its `{name}_cert.pem` fails with an
+  error naming the file.
+
 ## 1.35.1
 
 fix: the development builds of build.py build and trust report the version git describe names once

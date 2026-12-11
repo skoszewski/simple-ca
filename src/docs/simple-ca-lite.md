@@ -53,9 +53,9 @@ sudo dpkg -i "$DEB"
 | `cert create` | creates a key and a certificate signed by the CA |
 | `cert sign` | signs a certificate signing request |
 | `cert list` | lists the certificates the CA issued |
-| `cert show` | shows the certificates of a file |
-| `cert revoke` | marks a certificate revoked |
-| `cert pfx` | writes the PKCS#12 bundle of a certificate |
+| `cert show` | shows the certificates of a file, or of a certificate by name or serial |
+| `cert revoke` | marks a certificate revoked, given by file, name or serial |
+| `cert pfx` | writes the PKCS#12 bundle of a certificate, given by file, name or serial |
 | `crl create` | writes the CRL of the CA, or of every CA with `--all` |
 | `key encrypt` | encrypts the private keys of the CA, or of every CA with `--all` |
 | `key decrypt` | writes the private keys of the CA unencrypted |
@@ -96,17 +96,17 @@ A request signed without the question, and its certificate shown:
 ```sh
 CA_DIR=/tmp/ca/servers
 CSR=app.csr
-CERT=/tmp/ca/servers/app_cert.pem
+CERT=app
 
 simple-ca-lite cert sign --ca-dir "$CA_DIR" --force "$CSR"
-simple-ca-lite cert show "$CERT"
+simple-ca-lite cert show --ca-dir "$CA_DIR" "$CERT"
 ```
 
 A PKCS#12 bundle, a revocation and the CRL:
 
 ```sh
 CA_DIR=/tmp/ca/servers
-CERT=/tmp/ca/servers/web_cert.pem
+CERT=web
 PFX_PASSWORD=s3cr3t
 REASON=superseded
 

@@ -35,6 +35,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math/big"
 	"os"
 	"path/filepath"
 	"slices"
@@ -440,4 +441,33 @@ func CertFiles(dir string) map[string]string {
 		}
 	}
 	return files
+}
+
+// FindCert returns the file of the certificate sel selects: the file sel names, a file name in the
+// CA directory caDir, the NAME_cert.pem of caDir of the name sel, or, for a serial number in hex
+// of any letter case, the NAME_cert.pem of caDir holding it, else its copy in NewCertsDir.
+func FindCert(caDir, sel string) (string, error) {
+	if simpleca.FileExists(sel) {
+		return sel, nil
+	}
+	if !filepath.IsAbs(sel) {
+		if path := filepath.Join(caDir, sel); simpleca.FileExists(path) {
+			return path, nil
+		}
+	}
+	if name, err := CertFile(sel); err == nil {
+		if path := filepath.Join(caDir, name); simpleca.FileExists(path) {
+			return path, nil
+		}
+	}
+	if n, ok := new(big.Int).SetString(strings.TrimSpace(sel), 16); ok && n.Sign() > 0 {
+		serial := SerialHex(n)
+		if path, ok := CertFiles(caDir)[serial]; ok {
+			return path, nil
+		}
+		if path := filepath.Join(caDir, NewCertsDir, serial+".pem"); simpleca.FileExists(path) {
+			return path, nil
+		}
+	}
+	return "", fmt.Errorf("no certificate file, name or serial %q in %q", sel, caDir)
 }

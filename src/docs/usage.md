@@ -20,10 +20,10 @@ simple-ca cert create  [--ca-dir DIR] [--cert-dir DIR] [--days N] [--type server
                        CN|EMAIL [EMAIL|CN] [SAN ...]
 simple-ca cert sign    [--ca-dir DIR] [--cert-dir DIR] [--days N] [--type server|user|none]
                        [--ku USAGES] [--eku USAGE ...] [--force] CSR_FILE
-simple-ca cert pfx     [--ca-dir DIR] [--password PASS] [--force] CERT_PATH
-simple-ca cert revoke  [--ca-dir DIR] [--reason REASON] CERT_PATH
+simple-ca cert pfx     [--ca-dir DIR] [--password PASS] [--force] CERT
+simple-ca cert revoke  [--ca-dir DIR] [--reason REASON] CERT
 simple-ca cert list    [--ca-dir DIR] [--valid] [--revoked] [--expired]
-simple-ca cert show    CERT_FILE
+simple-ca cert show    [--ca-dir DIR] CERT
 
 simple-ca crl create   [--ca-dir DIR] [--days N] [--all]
 
@@ -331,9 +331,22 @@ simple-ca cert sign --ca-dir /tmp/ca/servers web.csr
 simple-ca cert sign --ca-dir /tmp/ca/servers --type user --cert-dir . --force alice.csr
 ```
 
+## Selecting a certificate
+
+`cert pfx`, `cert revoke` and `cert show` select the certificate `CERT`, the first of these that
+names a file:
+
+1. a path of a certificate file, or a file name in the working directory;
+2. a file name in the CA directory, such as `web_cert.pem`;
+3. `{name}`, for `{name}_cert.pem` in the CA directory, such as `web`, each run of characters
+   besides letters, digits, `-` and `_` taken as one `_`, as `cert create` names the file;
+4. a serial number in hex, in any letter case, as `cert list` shows it: the `{name}_cert.pem` of
+   the CA directory holding that certificate, else its copy in `newcerts`.
+
 ## cert pfx
 
-Creates `{name}.pfx` next to `CERT_PATH`, a leaf certificate, from the certificate, its key and
+Creates `{name}.pfx` next to `{name}_cert.pem`, the leaf certificate `CERT`, from the certificate,
+its key `{name}_key.pem` beside it, and
 the chain of the CA in the CA directory, which signed it: the root CA, and the issuing CA when
 the CA directory holds one. The password defaults to `changeit`. The bundle is encrypted with
 PBES2 (AES-256-CBC) and written with the [private mode](#file-modes-and-a-shared-ca). An existing
@@ -341,9 +354,9 @@ PBES2 (AES-256-CBC) and written with the [private mode](#file-modes-and-a-shared
 
 ## cert revoke and crl create
 
-`cert revoke` marks the certificate at `CERT_PATH` as revoked in `certificates-db.json` of the CA
-in the CA directory, which signed it. An issuing CA is revoked from the root CA directory, with its
-`ca_cert.pem` as `CERT_PATH`.
+`cert revoke` marks the certificate `CERT` as revoked in `certificates-db.json` of the CA in the
+CA directory, which signed it. An issuing CA is revoked from the root CA directory, with its
+`ca_cert.pem` or its serial number as `CERT`.
 
 `--reason` records why, in any letter case: `unspecified`, `keyCompromise`, `CACompromise`,
 `affiliationChanged`, `superseded` or `cessationOfOperation`. Without it, no reason is recorded.
@@ -366,8 +379,9 @@ there; a CA that fails does not stop the others, and the command then fails.
 fields of its certificate, how many of the certificates it issued are valid, revoked and expired,
 its current CRL and the number of the next one. For a root CA it also names the issuing CAs.
 
-`cert show CERT_FILE` shows the fields of any X.509 certificate in the file, which is PEM or DER.
-Every certificate of a PEM file is shown, so `cert show ca_bundle.pem` shows the whole chain.
+`cert show CERT` shows the fields of any X.509 certificate in the file `CERT` selects, which is
+PEM or DER. Every certificate of a PEM file is shown, so `cert show ca_bundle.pem` shows the whole
+chain.
 
 The fields of a certificate: subject and issuer in the one-line form of OpenSSL
 (`/CN=.../emailAddress=...`), serial, validity period and whether it is valid, expired or not yet
@@ -592,7 +606,7 @@ skipped.
 ```text
 simple-ca:root> context use servers
 simple-ca:servers> cert create web.example.com www.example.com days=30
-simple-ca:servers> cert pfx web_cert.pem password=secret
+simple-ca:servers> cert pfx web password=secret
 simple-ca:servers> exit
 ```
 
@@ -629,8 +643,9 @@ simple-ca:servers> exit
 Each CA of the hierarchy, the root CA and its issuing CAs, is a context, and the commands of a
 session work on the CA of the active one. The prompt names it, `simple-ca:root>` or
 `simple-ca:NAME>`. The directory of the active CA is the working directory of the session, so a
-relative path given to a command, such as the `CERT_PATH` of `cert pfx`, is a path in that
-directory.
+relative path given to a command is a path in that directory, and `cert pfx`, `cert revoke` and
+`cert show` select a certificate of that CA by its `{name}`, file name or serial number, as in
+[Selecting a certificate](#selecting-a-certificate).
 
 - **Start:** a session started in a root CA directory works on the root CA, and one started in an
   issuing CA directory on that issuing CA; the directory is `SIMPLE_CA_DIR`, else the working
@@ -698,12 +713,13 @@ export SIMPLE_CA_DIR=/tmp/ca/servers
 
 simple-ca cert create web.example.com www.example.com 192.168.1.1
 simple-ca cert create alice.example.com
-simple-ca cert pfx --password s3cr3t /tmp/ca/servers/web_cert.pem
+simple-ca cert pfx --password s3cr3t web
 
-simple-ca cert revoke /tmp/ca/servers/alice_cert.pem
+simple-ca cert revoke alice
 simple-ca crl create
 
 simple-ca ca show
+simple-ca cert show web
 simple-ca cert show /tmp/ca/servers/web_cert.pem
 simple-ca cert list --revoked
 simple-ca cert list --ca-dir /tmp/ca

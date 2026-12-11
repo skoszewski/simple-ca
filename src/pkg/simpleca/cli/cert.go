@@ -109,9 +109,9 @@ func runCertSign(args []string) error {
 
 // runCertPFX runs cert pfx.
 func runCertPFX(args []string) error {
-	fs := NewFlagSet("cert pfx", "CERT_PATH",
-		"Creates a PKCS#12 (PFX) bundle of the leaf certificate CERT_PATH, its key and the chain of the\n"+
-			"CA in --ca-dir. An encrypted certificate key needs its passphrase.")
+	fs := NewFlagSet("cert pfx", "CERT",
+		"Creates a PKCS#12 (PFX) bundle of the leaf certificate CERT, its key and the chain of the CA in\n"+
+			"--ca-dir. An encrypted certificate key needs its passphrase.\n"+certSelection)
 	caDir := fs.String("ca-dir", "", "`directory` of the CA that signed the certificate")
 	password := fs.String("password", "", "PFX `password` (default: changeit)")
 	force := fs.Bool("force", false, "overwrite the PFX file when it exists")
@@ -120,19 +120,31 @@ func runCertPFX(args []string) error {
 		return err
 	}
 	dir := ResolveCADir(*caDir)
-	if err := simpleca.ReadKeyPassphrase(strings.TrimSuffix(rest[0], "_cert.pem") + "_key.pem"); err != nil {
+	path, err := cert.FindCert(dir, rest[0])
+	if err != nil {
 		return err
 	}
-	if err := cert.MakePFX(rest[0], dir, *password, *force); err != nil {
+	keyPath := strings.TrimSuffix(path, "_cert.pem") + "_key.pem"
+	if !strings.HasSuffix(path, "_cert.pem") || !simpleca.FileExists(keyPath) {
+		return fmt.Errorf("the certificate %q has no NAME_key.pem beside its NAME_cert.pem", path)
+	}
+	if err := simpleca.ReadKeyPassphrase(keyPath); err != nil {
 		return err
 	}
-	simpleca.Audit(dir, "cert.pfx", "file", rest[0], "via", "cli", "actor", simpleca.CLIActor())
+	if err := cert.MakePFX(path, dir, *password, *force); err != nil {
+		return err
+	}
+	simpleca.Audit(dir, "cert.pfx", "file", path, "via", "cli", "actor", simpleca.CLIActor())
 	return nil
 }
 
+// certSelection describes the CERT argument of the cert commands that select an issued certificate.
+const certSelection = "CERT is a certificate file, a file name in --ca-dir, the NAME of NAME_cert.pem in --ca-dir,\n" +
+	"or the serial number of a certificate the CA issued."
+
 // runCertRevoke runs cert revoke.
 func runCertRevoke(args []string) error {
-	fs := NewFlagSet("cert revoke", "CERT_PATH", "Revokes the certificate CERT_PATH the CA in --ca-dir issued.")
+	fs := NewFlagSet("cert revoke", "CERT", "Revokes the certificate CERT the CA in --ca-dir issued.\n"+certSelection)
 	caDir := fs.String("ca-dir", "", "`directory` of the CA that signed the certificate")
 	reason := fs.String("reason", "", "revocation `reason`: unspecified, keyCompromise, CACompromise, affiliationChanged,\n"+
 		"superseded or cessationOfOperation (default: none)")
@@ -140,7 +152,12 @@ func runCertRevoke(args []string) error {
 	if err != nil {
 		return err
 	}
-	return cert.RevokeCert(rest[0], ResolveCADir(*caDir), *reason)
+	dir := ResolveCADir(*caDir)
+	path, err := cert.FindCert(dir, rest[0])
+	if err != nil {
+		return err
+	}
+	return cert.RevokeCert(path, dir, *reason)
 }
 
 // runCertList runs cert list.
@@ -170,10 +187,15 @@ func runCertList(args []string) error {
 
 // runCertShow runs cert show.
 func runCertShow(args []string) error {
-	fs := NewFlagSet("cert show", "CERT_FILE", "Shows the certificates in CERT_FILE, PEM or DER.")
+	fs := NewFlagSet("cert show", "CERT", "Shows the certificates in CERT, a PEM or DER file.\n"+certSelection)
+	caDir := fs.String("ca-dir", "", "CA `directory`, root or issuing CA")
 	rest, _, err := ParseArgs(fs, args, 1, 1)
 	if err != nil {
 		return err
 	}
-	return cert.ShowCert(os.Stdout, rest[0])
+	path, err := cert.FindCert(ResolveCADir(*caDir), rest[0])
+	if err != nil {
+		return err
+	}
+	return cert.ShowCert(os.Stdout, path)
 }

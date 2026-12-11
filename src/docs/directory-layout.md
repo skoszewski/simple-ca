@@ -96,7 +96,8 @@ Every directory of a CA with its key holds its database in two JSON files and a 
 - `crl-db.json` - one record per CRL the CA made, in the order they were made.
 - `newcerts` - a copy of every certificate `certificates-db.json` records, as `{serial}.pem`,
   without a key. The copies of the issuing CA certificates are in that of the root CA. A copy
-  serves `cert show` and `cert revoke` as any certificate file does. The name `newcerts` is refused
+  serves `cert show` and `cert revoke` as any certificate file does, and is the certificate a
+  serial number selects when no `{name}_cert.pem` holds it. The name `newcerts` is refused
   for an issuing CA.
 
 ```json

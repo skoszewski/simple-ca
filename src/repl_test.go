@@ -181,6 +181,8 @@ func TestRunScript(t *testing.T) {
 		{"context use servers\ncert create web.example.com days=30\n", nil},
 		{"cert pfx web_cert.pem password=secret\n", nil},
 		{"cert pfx web_cert.pem nosuch=1\n", cli.ErrUsage},
+		{"cert show web\ncert show web_cert.pem\ncert pfx web password=secret force=true\n", nil},
+		{"cert show nosuch\n", errReported},
 		{"cert create other.example.com ca-dir=.\n", errReported},
 		{"cert create other.example.com days = 30\n", errReported},
 		{"cert create other.example.com -days 30\n", errReported},
@@ -201,6 +203,21 @@ func TestRunScript(t *testing.T) {
 	}
 	if simpleca.FileExists(filepath.Join(caDir, "servers", "other_cert.pem")) {
 		t.Fatal("a refused cert create issued a certificate")
+	}
+	web, err := simpleca.LoadCert(filepath.Join(caDir, "servers", "web_cert.pem"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	serial := strings.ToLower(cert.SerialHex(web.SerialNumber))
+	if err := runScript(strings.NewReader("cert show " + serial + "\ncert revoke " + serial + "\n")); err != nil {
+		t.Fatalf("cert show and cert revoke of the serial %s: %v", serial, err)
+	}
+	db, err := cert.LoadDatabase(filepath.Join(caDir, "servers"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := db.Find(serial); r == nil || r.Status != "revoked" {
+		t.Fatalf("cert revoke of the serial %s did not revoke the certificate", serial)
 	}
 	if err := run([]string{"context", "list"}); !errors.Is(err, cli.ErrUsage) {
 		t.Fatalf("context on the command line = %v, want errUsage", err)
