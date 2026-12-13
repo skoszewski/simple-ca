@@ -1,0 +1,100 @@
+---
+title: launchd
+---
+
+`examples/launchd/` holds two launch agents for macOS 27 or later, `install.py` and
+`simple-ca-service.py`. A launch agent runs as the user who loads it, while that user is logged in, with the user's
+own `simple-ca`, wherever it is installed:
+
+- the CA in `~/Library/Application Support/simple-ca`;
+- the logs in `~/Library/Logs/simple-ca`;
+- the agents in `~/Library/LaunchAgents`.
+
+`io.github.skoszewski.simple-ca.plist` runs `serve`:
+
+- `serve --webui` on all interfaces, port 8080, with the
+  [token, certificate, audit and secret pages](serve.md);
+- started when the agent is loaded and at every login, and started again 5 seconds after it exits
+  with an error; an exit with status 0, as after `SIGTERM`, is not restarted;
+- 70 seconds between `SIGTERM` and `SIGKILL` when it is stopped, more than the 60 seconds
+  `serve` waits for its requests (see [Stopping serve](serve.md#stopping-serve));
+- its log, the records of `serve` on the standard error, in `serve.log` of the log directory.
+
+`io.github.skoszewski.simple-ca-crl.plist` runs `crl create --all`, for the root CA and its issuing
+CAs:
+
+- daily at 03:15, and on the next wake when the Mac sleeps then, several missed days making one run;
+- at every login, for a user who was logged out at 03:15;
+- its output in `crl.log` of the log directory.
+
+The CRL is renewed daily, well within `days.crl`, 30 days by default.
+
+## Installation
+
+```sh
+examples/launchd/install.py
+examples/launchd/simple-ca-service.py load
+```
+
+`install.py`, for each plist of `examples/launchd/`:
+
+- sets the executable to the full path of `simple-ca`, a link such as
+  `/opt/homebrew/bin/simple-ca` kept as it is;
+- sets `--ca-dir` and the log files to full paths, and `SIMPLE_CA_KEY_PASSWORD_FILE` with
+  `--key-password-file`;
+- writes the plist to `~/Library/LaunchAgents`, creating it and the log directory when missing.
+
+It stops before writing anything when `simple-ca` is not found, the CA directory has no
+`ca_cert.pem`, or the passphrase file is missing.
+
+| Option | Default | |
+| --- | --- | --- |
+| `--executable` | the one found on the `PATH` | the `simple-ca` executable the agents run |
+| `--ca-dir` | `~/Library/Application Support/simple-ca` | the CA directory, which holds `ca_cert.pem` |
+| `--log-dir` | `~/Library/Logs/simple-ca` | the directory of `serve.log` and `crl.log`, created when missing |
+| `--key-password-file` | | sets `SIMPLE_CA_KEY_PASSWORD_FILE`, see [Encrypted keys](#encrypted-keys) |
+| `--dest` | `~/Library/LaunchAgents` | the directory the agents are written to |
+
+Other settings, such as the port or the time of the CRLs, are changed in the plists of
+`examples/launchd/`, then `install.py` and `simple-ca-service.py load` are run again.
+
+## Managing the agents
+
+```text
+simple-ca-service.py load|unload [--dest DIR] [serve] [crl]
+```
+
+`load` loads the agents of `~/Library/LaunchAgents` with `launchctl bootstrap gui/UID`, unloading
+an agent loaded already first, and `unload` unloads them with `launchctl bootout`; without `serve`
+or `crl`, both. `bootout` sends `SIGTERM`, so `serve` finishes its requests and logs `serve.stop`.
+An agent stays unloaded until the next `load` or login.
+
+```sh
+LABEL=io.github.skoszewski.simple-ca
+
+launchctl print "gui/$(id -u)/$LABEL"         # its state, PID and last exit status
+launchctl kickstart -k "gui/$(id -u)/$LABEL"  # restart it
+tail -f "$HOME/Library/Logs/simple-ca/serve.log"
+```
+
+The CRL agent has the label `io.github.skoszewski.simple-ca-crl`; `kickstart` without `-k` makes
+the CRLs at once.
+
+## Encrypted keys
+
+With [encrypted private keys](usage.md#encrypted-private-keys), both agents need the passphrase,
+kept in a file readable by the user alone, outside the CA directory:
+
+```sh
+CA_DIR="$HOME/Library/Application Support/simple-ca"
+PASSWORD_FILE="$HOME/Library/Application Support/simple-ca-key-password"
+
+simple-ca key encrypt --ca-dir "$CA_DIR" --all
+install -m 600 /dev/null "$PASSWORD_FILE"
+vi "$PASSWORD_FILE"
+examples/launchd/install.py --key-password-file "$PASSWORD_FILE"
+examples/launchd/simple-ca-service.py load
+```
+
+`SIMPLE_CA_TLS_CERT` and `SIMPLE_CA_TLS_KEY`, added to `EnvironmentVariables` of the `serve` plist
+of `examples/launchd/`, serve it over HTTPS.

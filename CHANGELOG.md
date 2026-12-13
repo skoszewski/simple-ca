@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.37.2-2
+
+update: examples/launchd has the launch agents of simple-ca serve and of the daily CRLs for macOS 27
+or later with install.py, which installs them, and simple-ca-service.py, which loads and unloads
+them.
+
+- `examples/launchd/io.github.skoszewski.simple-ca.plist` runs `serve --webui` on port 8080 as the
+  user who loads it, restarted after a failure, with 70 seconds to stop and its log in
+  `~/Library/Logs/simple-ca/serve.log`.
+- `examples/launchd/io.github.skoszewski.simple-ca-crl.plist` runs `crl create --all` daily at
+  03:15, on the next wake when the Mac sleeps then, and at every login, with its output in
+  `~/Library/Logs/simple-ca/crl.log`.
+- `examples/launchd/install.py` writes both to `~/Library/LaunchAgents` with the full path of the
+  `simple-ca` found on the `PATH` or given with `--executable`, of the CA directory
+  `~/Library/Application Support/simple-ca` or `--ca-dir` and of the logs, and sets
+  `SIMPLE_CA_KEY_PASSWORD_FILE` with `--key-password-file`.
+- `examples/launchd/simple-ca-service.py load|unload [serve] [crl]` loads the agents with `launchctl
+  bootstrap`, loading again one loaded already, or unloads them with `launchctl bootout`.
+- The guide launchd describes the agents, both scripts and the passphrase of encrypted keys.
+
 ## 1.37.2
 
 fix: the site holds the guides always and the downloads and the apt repository with ./build.py
