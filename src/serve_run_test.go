@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -525,6 +526,27 @@ func TestRunServe(t *testing.T) {
 	if err := os.WriteFile(file, nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
+	// site makes in dir, a new directory without it, the pages of a site of the guides, with binaries
+	// its downloads/ and apt/ too, and returns dir.
+	site := func(dir string, binaries bool) string {
+		if dir == "" {
+			dir = t.TempDir()
+		}
+		dirs := []string{"docs"}
+		if binaries {
+			dirs = append(dirs, "downloads", "apt")
+		}
+		for _, sub := range dirs {
+			if err := os.MkdirAll(filepath.Join(dir, sub), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, sub, "index.html"), []byte("<p>page</p>"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return dir
+	}
+	empty := t.TempDir()
 	for _, c := range []struct {
 		args []string
 		want string
@@ -532,6 +554,7 @@ func TestRunServe(t *testing.T) {
 		{[]string{"--bogus"}, ""},
 		{[]string{"--tls-cert", "c.pem"}, "must be given together"},
 		{[]string{"--ca-dir", caDir, "--site", file}, "--site: " + strconv.Quote(file) + " is not a directory"},
+		{[]string{"--ca-dir", caDir, "--site", empty}, "--site: " + strconv.Quote(empty) + " is not a site of ./build.py site --serve"},
 		{[]string{"--ca-dir", caDir, "--site", "https://"}, `--site: "https://" is not an address`},
 		{[]string{"--ca-dir", caDir, "--site", "https://site.example.com/?q"}, "is not an address"},
 		{[]string{"--ca-dir", srvMakeCA(t, `{"serve": {"site": "missing"}}`)}, "serve.site of "},
@@ -552,7 +575,7 @@ func TestRunServe(t *testing.T) {
 
 	stderr := srvCaptureStderr(t)
 	srvServe(t, stderr, srvFreePort(t), "--ca-dir", filepath.Join(caDir, "servers"), "--address", "localhost", "--webui",
-		"--request-log", "--trusted-proxy", "10.0.0.0/8", "--site", t.TempDir())
+		"--request-log", "--trusted-proxy", "10.0.0.0/8", "--site", site("", true))
 	log.Print("a line of the log package")
 	srvWaitFor(t, stderr, "event=serve.start", "request_log=true", "page=index", "page=tokens", "page=certificates",
 		"page=audit", "page=help", "page=docs", "page=downloads", "page=apt", "event=serve.warning", "event=http.request",
@@ -569,18 +592,17 @@ func TestRunServe(t *testing.T) {
 	}
 
 	// serve.site of simple-ca.json gives the address of a site on another web server, which the pages
-	// link; a relative directory there is one of the CA directory.
+	// link, with its downloads when it has them; a relative directory there is one of the CA directory.
 	trustedProxies = nil
-	srvServe(t, stderr, srvFreePort(t), "--ca-dir", srvMakeCA(t, `{"serve": {"site": "https://site.example.com/sc"}}`))
-	srvWaitFor(t, stderr, "url=https://site.example.com/sc/docs/", "url=https://site.example.com/sc/downloads/",
-		"url=https://site.example.com/sc/apt/")
-	if siteURL != "https://site.example.com/sc/" || siteDir != "" {
-		t.Errorf("serve.site of an address: siteDir %q, siteURL %q", siteDir, siteURL)
+	remote := httptest.NewServer(http.FileServer(http.Dir(site("", true))))
+	defer remote.Close()
+	srvServe(t, stderr, srvFreePort(t), "--ca-dir", srvMakeCA(t, `{"serve": {"site": "`+remote.URL+`/"}}`))
+	srvWaitFor(t, stderr, "url="+remote.URL+"/docs/", "url="+remote.URL+"/downloads/", "url="+remote.URL+"/apt/")
+	if siteURL != remote.URL+"/" || siteDir != "" || !siteURLBinaries {
+		t.Errorf("serve.site of an address: siteDir %q, siteURL %q, binaries %v", siteDir, siteURL, siteURLBinaries)
 	}
 	relative := srvMakeCA(t, `{"serve": {"site": "site"}}`)
-	if err := os.Mkdir(filepath.Join(relative, "site"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	site(filepath.Join(relative, "site"), false)
 	srvServe(t, stderr, srvFreePort(t), "--ca-dir", relative)
 	if siteDir != filepath.Join(relative, "site") {
 		t.Errorf("serve.site of a relative directory: siteDir %q, want %q", siteDir, filepath.Join(relative, "site"))

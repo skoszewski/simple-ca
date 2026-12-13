@@ -117,12 +117,12 @@ container and readable by the user of the container, with `--site`:
 ```sh
 IMAGE=${SIMPLE_CA_REGISTRY:+$SIMPLE_CA_REGISTRY/}simple-ca
 
-./build.py site --serve
+./build.py site --serve --binaries
 docker run -d --rm --name simple-ca -p 8080:8080 -v simple-ca:/data \
   -v "$PWD/site:/srv/simple-ca/site:ro" "$IMAGE" serve --address 0.0.0.0 --site /srv/simple-ca/site
 ```
 
-The site needs the release archives and the apt repository of the version, see
+With `--binaries`, the site needs the release archives and the apt repository of the version, see
 [Development](development.md#site).
 
 ## Docker Compose

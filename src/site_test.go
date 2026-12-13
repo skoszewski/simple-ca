@@ -49,7 +49,7 @@ func TestServeSite(t *testing.T) {
 		}
 		return resp, string(body)
 	}
-	t.Cleanup(func() { siteDir, siteURL = "", "" })
+	t.Cleanup(func() { siteDir, siteURL, siteURLBinaries = "", "", false })
 
 	// With a site directory, its docs/, downloads/ and apt/ are served below their routes, the root
 	// page shows the introduction with the buttons, and the header links start with the guides.
@@ -99,9 +99,57 @@ func TestServeSite(t *testing.T) {
 		}
 	}
 
+	// A site of the guides alone, read on each request, serves no downloads or apt repository and
+	// shows no introduction; given them back, it shows them again.
+	binaries := t.TempDir()
+	for _, dir := range []string{"downloads", "apt"} {
+		if err := os.Rename(filepath.Join(site, dir), filepath.Join(binaries, dir)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, path := range []string{"/downloads/", "/downloads", "/apt/Packages", "/apt"} {
+		if resp, _ := get(server, path); resp.StatusCode != http.StatusNotFound {
+			t.Errorf("%s of a site of the guides alone: status %d, want 404", path, resp.StatusCode)
+		}
+	}
+	if _, body := get(server, "/"); strings.Contains(body, "minmax(0,33rem)") || strings.Contains(body, "creates and manages") {
+		t.Error("/ of a site of the guides alone shows the introduction")
+	}
+	if _, body := get(server, "/api/links"); !strings.Contains(body, `"href":"/docs/"`) {
+		t.Errorf("/api/links of a site of the guides alone: %s, want the guides", body)
+	}
+	for _, dir := range []string{"downloads", "apt"} {
+		if err := os.Rename(filepath.Join(binaries, dir), filepath.Join(site, dir)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, body := get(server, "/"); !strings.Contains(body, `href="/downloads/"`) {
+		t.Error("/ of a site given its downloads again: want the introduction with the buttons")
+	}
+
+	// checkSiteURL asks a site on another web server whether it has the downloads.
+	remote := http.NewServeMux()
+	remote.HandleFunc("GET /full/downloads/{$}", func(w http.ResponseWriter, r *http.Request) {})
+	remote.HandleFunc("GET /broken/downloads/{$}", func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "broken", http.StatusInternalServerError)
+	})
+	other := httptest.NewServer(remote)
+	defer other.Close()
+	siteDir = ""
+	for path, want := range map[string]struct {
+		binaries bool
+		err      string
+	}{"/full/": {true, ""}, "/guides/": {false, ""}, "/broken/": {false, "500 Internal Server Error"}} {
+		siteURL = other.URL + path
+		got, err := checkSiteURL()
+		if got != want.binaries || (want.err == "") != (err == nil) || (err != nil && !strings.Contains(err.Error(), want.err)) {
+			t.Errorf("checkSiteURL of %s: %v, %v, want %v, %q", path, got, err, want.binaries, want.err)
+		}
+	}
+
 	// With the address of a site on another web server, nothing more is served, and the footer of the
-	// pages links its guides, downloads and apt repository.
-	siteDir, siteURL = "", "https://site.example.com/simple-ca/"
+	// pages links its guides, and its downloads and apt repository when it has them.
+	siteURL, siteURLBinaries = "https://site.example.com/simple-ca/", true
 	linked := httptest.NewServer(newServeMux(caDir, false))
 	defer linked.Close()
 	for _, path := range []string{"/docs/", "/downloads/a.tar.gz", "/apt/Packages", siteThemePath} {
@@ -123,5 +171,12 @@ func TestServeSite(t *testing.T) {
 	}
 	if _, body := get(linked, "/api/links"); strings.Contains(body, "Documentation") {
 		t.Errorf("/api/links with a site address: %s, want no guides", body)
+	}
+	siteURLBinaries = false
+	for _, path := range []string{"/", "/sign", "/help/"} {
+		if _, body := get(linked, path); !strings.Contains(body, `href="https://site.example.com/simple-ca/docs/">Documentation</a>`) ||
+			strings.Contains(body, ">Downloads</a>") || strings.Contains(body, ">Apt</a>") {
+			t.Errorf("%s with the address of a site of the guides alone: want Documentation alone", path)
+		}
 	}
 }

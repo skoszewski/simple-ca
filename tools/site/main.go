@@ -674,7 +674,10 @@ func run(s *site, docsDir, siteDir string) error {
 	if s.serve {
 		return nil
 	}
-	return s.write(siteDir, "index.html", "index.html", struct{ Version, Root string }{s.version, ""})
+	return s.write(siteDir, "index.html", "index.html", struct {
+		Version, Root string
+		Downloads     bool
+	}{s.version, "", hasDownloads && hasApt})
 }
 
 func main() {

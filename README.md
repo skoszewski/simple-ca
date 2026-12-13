@@ -97,8 +97,9 @@ command of its own;
   `key` commands of `simple-ca` alone, in a program and a Debian package of their own.
 - [Development](docs/development.md) - building, testing and releasing.
 
-`./build.py site` writes the guides of `docs/` as web pages, with this list as their menu, beside
-the release archives and the apt repository, for a web server or for `simple-ca serve --site`; see
+`./build.py site` writes the guides of `docs/` as web pages, with this list as their menu, and
+with `--binaries` the release archives and the apt repository beside them, for a web server or
+for `simple-ca serve --site`; see
 [serve](docs/serve.md#site).
 
 ## Licence

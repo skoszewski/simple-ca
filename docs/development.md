@@ -57,9 +57,9 @@ Debian packages and publish them as a release (see [Release workflow](#release-w
 [Releasing](#releasing)). `./build.py docker build` builds the image, `./build.py docker push`
 puts it in a registry, and `./build.py site` writes the site.
 
-The site also needs the [builder image](#builder-image), built once with `./build.py setup`, and a
-[signing key](#signing-key) for its apt repository; a key without a passphrase omits
-`--passphrase-file`.
+The site with the binaries also needs the [builder image](#builder-image), built once with
+`./build.py setup`, and a [signing key](#signing-key) for its apt repository; a key without a
+passphrase omits `--passphrase-file`.
 
 ### Internal release of simple-ca
 
@@ -74,8 +74,9 @@ REGISTRY=registry.example.com
 ### Internal release of the site
 
 `dist` builds the archives of every platform and the Debian packages, `apt` the repository of
-the packages, and `site` takes both from `dist/` and `apt/` and writes the site to `site/`, with
-`--serve` for `simple-ca serve --site`. On macOS `dist` builds every platform; on another host it
+the packages, and `site --binaries` takes both from `dist/` and `apt/` and writes the site to
+`site/`, with `--serve` for `simple-ca serve --site`; `site` alone writes the guides alone and
+needs neither. On macOS `dist` builds every platform; on another host it
 skips the `simple-ca-trust` it cannot build (see [Internal releases](#internal-releases)).
 
 ```sh
@@ -85,14 +86,15 @@ export SIMPLE_CA_GPG_PASSPHRASE_FILE=$HOME/.config/simple-ca/apt-signing-key.pas
 ./release.py --no-tag
 ./build.py dist --all --dpkg
 ./build.py apt --key "$SIMPLE_CA_GPG_KEY_FILE" --passphrase-file "$SIMPLE_CA_GPG_PASSPHRASE_FILE"
-./build.py site
+./build.py site --binaries
 ```
 
-`./build.py publish` runs `dist --all --dpkg`, `apt`, `site` and `docker build` in turn, with
-their options: `--key` and `--passphrase-file` of `apt`, which also come from
-`SIMPLE_CA_GPG_KEY_FILE` and `SIMPLE_CA_GPG_PASSPHRASE_FILE`, `--serve` of `site`, and
-`--registry`, `--prune` and the platforms of `docker build`. `--download` has `dist` download
-every file of the GitHub release instead of building (see
+`./build.py publish` runs `site` and `docker build` in turn, with their options: `--serve` and
+`--binaries` of `site`, and `--registry`, `--prune` and the platforms of `docker build`. With
+`--binaries` it runs `dist --all --dpkg` and `apt` before them, with `--key` and
+`--passphrase-file` of `apt`, which also come from `SIMPLE_CA_GPG_KEY_FILE` and
+`SIMPLE_CA_GPG_PASSPHRASE_FILE`; without it, it needs no signing key. `--download`, which needs
+`--binaries`, has `dist` download every file of the GitHub release instead of building (see
 [Public release of the site](#public-release-of-the-site)). With `--push`, `publish` then runs
 `docker push`:
 
@@ -100,7 +102,7 @@ every file of the GitHub release instead of building (see
 REGISTRY=registry.example.com
 
 ./release.py --no-tag
-./build.py publish --registry "$REGISTRY" --push
+./build.py publish --registry "$REGISTRY" --push --binaries
 ```
 
 The archives of every platform are built on the host, and the Debian packages for the
@@ -129,7 +131,7 @@ export SIMPLE_CA_GPG_PASSPHRASE_FILE=$HOME/.config/simple-ca/apt-signing-key.pas
 
 ./release.py --push
 # wait until the release workflow has published the release on GitHub
-./build.py publish --registry "$REGISTRY" --push --download
+./build.py publish --registry "$REGISTRY" --push --binaries --download
 ```
 
 ## Programs
@@ -366,17 +368,19 @@ packages `X.Y.Z-N` of that release. It fails when the release has no such file.
 ## Site
 
 ```sh
-./build.py site               # write the site of a web server of its own to site/
-./build.py site --serve DEST  # write the site of simple-ca serve --site to DEST
+./build.py site                         # write the guides of a web server of its own to site/
+./build.py site --binaries              # the same with the downloads and the apt repository
+./build.py site --serve --binaries DEST # write the site of simple-ca serve --site to DEST
 ```
 
 `./build.py site` writes the [site](serve.md#site) to `DEST`, `site/` by default, replacing it; it
 refuses a `DEST` that holds anything but `index.html`, `assets`, `docs`, `downloads` and `apt`. It
-needs the release archives of the version of the newest `CHANGELOG.md` entry in `dist/`, from
+always writes the guides. With `--binaries` it also needs the release archives of the version of
+the newest `CHANGELOG.md` entry in `dist/`, from
 [`./build.py dist --all` or `dist --download`](#internal-releases), and the apt repository in
-`apt/`, from [`./build.py apt`](#apt-repository). It copies the archives to `DEST/downloads/` with
+`apt/`, from [`./build.py apt`](#apt-repository); it copies the archives to `DEST/downloads/` with
 a sum file for each, `NAME.sha256` holding the line `sha256sum` writes for it, and the repository
-to `DEST/apt/`, then writes the pages. Without `--serve`, every link of the pages is relative, the
+to `DEST/apt/`. Then it writes the pages. Without `--serve`, every link of the pages is relative, the
 landing page is `DEST/index.html`, and the scripts the pages load, Tailwind CSS and those of
 `src/assets/webui/`, are copied to `DEST/assets/`; with `--serve`, the links start at `/`, there is
 no landing page, and the pages link to the index page of `serve` as "All CAs".
@@ -386,7 +390,8 @@ module of `src/` does not depend on its Markdown library,
 [goldmark](https://github.com/yuin/goldmark). It compiles each guide of `docs/` to a page of
 `DEST/docs/`, as `docs/usage.md` to `docs/usage.html`, and writes the page of the first guide of
 the menu again as `docs/index.html`; it writes `downloads/index.html` from the sum files of
-`DEST/downloads/`, `apt/index.html` from `DEST/apt/Packages`, and the landing page. The pages take
+`DEST/downloads/`, `apt/index.html` from `DEST/apt/Packages`, when they are there, and the
+landing page, with the buttons of the downloads and the apt repository when the site has them. The pages take
 the theme and the footer of `src/templates/theme.html`, as the pages of `serve` do. The title of a
 guide is `title:` of its front matter. A link to another guide becomes a link to its page, and a
 relative link leaving `docs/` one to the file on GitHub. Each guide has the menu of the guides and

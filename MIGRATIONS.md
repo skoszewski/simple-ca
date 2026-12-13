@@ -17,7 +17,7 @@ write the site with `--serve`, copy it to the server, and start `serve` with `--
 `site` of the `serve` section of `simple-ca.json`:
 
 ```sh
-./build.py site --serve
+./build.py site --serve --binaries
 rsync -a --delete site/ "pki.example.com:/srv/simple-ca/site/"
 simple-ca serve --ca-dir /etc/simple-ca --site /srv/simple-ca/site
 ```

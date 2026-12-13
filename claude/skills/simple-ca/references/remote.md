@@ -231,7 +231,7 @@ a user certificate when the profile allows it:
 | `--address` | the address to listen on, `127.0.0.1` by default; `0.0.0.0` for all interfaces, so remote clients need that or a proxy |
 | `--port` | the port, 8080 by default |
 | `--tls-cert`, `--tls-key` | the certificate and key of HTTPS, else `SIMPLE_CA_TLS_CERT` and `SIMPLE_CA_TLS_KEY`; given together |
-| `--site DIR\|URL` | the guides, release archives and apt repository: a directory of `./build.py site --serve` served at `/docs/`, `/downloads/` and `/apt/`, or the address of the site on another web server, linked below the pages (also `serve.site` of `simple-ca.json`) |
+| `--site DIR\|URL` | the guides, and the release archives and apt repository when the site has them: a directory of `./build.py site --serve` served at `/docs/`, `/downloads/` and `/apt/`, or the address of the site on another web server, linked below the pages (also `serve.site` of `simple-ca.json`) |
 | `--request-log` | logs every request (also `serve.request_log` of `simple-ca.json`) |
 | `--trusted-proxy ADDRESS` | a reverse proxy whose forwarding headers are believed; repeatable |
 

@@ -113,8 +113,8 @@ writes it, and it can be written or edited by hand. A setting not described here
     the pages, the setup code exchange, the OIDC sign-in and ACME; `serve --trusted-proxy`
     replaces them;
   - `request_log` - `true` logs each request, `false` by default; `serve --request-log` sets it;
-  - `site` - the [site](serve.md#site) of the guides, the release archives and the apt
-    repository: a directory written by `./build.py site --serve`, absolute or relative to the root
+  - `site` - the [site](serve.md#site) of the guides, and of the release archives and the apt
+    repository when it has them: a directory written by `./build.py site --serve`, absolute or relative to the root
     CA directory, or the `http://` or `https://` address of the site on another web server;
     `serve --site` replaces it.
 - `tokens` - the defaults of [token create](signing-api.md#token-create-list-renew-revoke-and-purge);

@@ -315,8 +315,8 @@ cannot take, as `help` and `docs` are.
 
 ## The guides, downloads and apt repository are a site built apart from serve, and the help is a page of serve
 
-`./build.py site` writes the guides of `docs/`, the release archives and the apt repository as a
-directory of finished pages and files, which `tools/site` writes from the Markdown with goldmark.
+`./build.py site` writes the guides of `docs/`, and with `--binaries` the release archives and the
+apt repository, as a directory of finished pages and files, which `tools/site` writes from the Markdown with goldmark.
 The executable and the image carry none of it, so they do not grow with the archives and the
 repository of every release, and need no rebuild when a guide changes; one site serves every
 instance of a version. The tool is a Go module of its own, so the module of `src/` and its
@@ -324,7 +324,13 @@ executables gain no Markdown library. A guide is written once, in Markdown, whic
 as well. The menu of the pages is the documentation list of the README, so the order of the guides
 is kept in one place that GitHub shows as well, and the build fails on a guide missing from it.
 The tool checks every relative link and heading of the guides, and `./build.py check` runs it, so
-a page with a broken link is never built.
+a page with a broken link is never built. The guides need nothing but the checkout, while the
+archives and the repository need a release and a signing key, so a site of the guides alone is
+built and published without them.
+
+`serve` follows what the site holds rather than a setting of its own: in a directory it looks for
+`downloads/` and `apt/` on each request, and of an address it asks for the downloads page once at
+start, so a site with or without the binaries needs no change to `serve`.
 
 The site has two forms, chosen at build time rather than by a script of the pages: for a web
 server of its own, every link is relative and `index.html` describes simple-ca, so it works at any
@@ -333,8 +339,8 @@ index page of `serve`, and the index page of the root CA takes the description, 
 page of its own. The pages take the theme and the footer of `src/templates/theme.html`, the
 template of the pages of `serve`, so the two look alike. `serve` serves the directory as it is
 through `os.OpenRoot` and `http.FileServerFS`, so a link out of it is refused and a site copied
-over it is served at once. With `--site URL`, `serve` links the guides, the downloads and the apt
-repository of the other server below every page, as it cannot know which of its pages a reader
+over it is served at once. With `--site URL`, `serve` links the guides, and the downloads and the
+apt repository when the other server has them, below every page, as it cannot know which of its pages a reader
 starts on.
 
 The one page clients of an instance need, `/help/`, is an `html/template` page of `serve`, drawn

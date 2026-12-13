@@ -128,7 +128,7 @@ func runServeContext(ctx context.Context, args []string) error {
 	if !given["site"] {
 		siteValue, option = cfg.Serve.Site, fmt.Sprintf("serve.site of %q", cfg.Path)
 	}
-	siteDir, siteURL = "", ""
+	siteDir, siteURL, siteURLBinaries = "", "", false
 	switch {
 	case siteValue == "":
 	case strings.HasPrefix(siteValue, "http://") || strings.HasPrefix(siteValue, "https://"):
@@ -142,6 +142,9 @@ func runServeContext(ctx context.Context, args []string) error {
 		}
 		if info, err := os.Stat(siteValue); err != nil || !info.IsDir() {
 			return fmt.Errorf("%s: %q is not a directory", option, siteValue)
+		}
+		if _, err := os.Stat(filepath.Join(siteValue, "docs", "index.html")); err != nil {
+			return fmt.Errorf("%s: %q is not a site of ./build.py site --serve", option, siteValue)
 		}
 		siteDir = siteValue
 	}
@@ -192,10 +195,20 @@ func runServeContext(ctx context.Context, args []string) error {
 		for _, p := range pages {
 			slog.Info("serve.page", "page", p[0], "url", origin+p[1])
 		}
+		// The pages of the site, those of the downloads and the apt repository when it has them.
+		if siteURL != "" {
+			var err error
+			if siteURLBinaries, err = checkSiteURL(); err != nil {
+				slog.Warn("serve.warning", "message", "could not learn whether the site has the downloads", "error", err.Error())
+			}
+		}
+		binaries := siteHasBinaries() || siteURLBinaries
 		for _, p := range [][2]string{{"docs", docsPath}, {"downloads", downloadsPath}, {"apt", aptPath}} {
-			if siteDir != "" {
+			switch {
+			case p[1] != docsPath && !binaries:
+			case siteDir != "":
 				slog.Info("serve.page", "page", p[0], "url", origin+p[1])
-			} else if siteURL != "" {
+			case siteURL != "":
 				slog.Info("serve.page", "page", p[0], "url", siteLink(p[1]))
 			}
 		}

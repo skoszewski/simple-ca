@@ -183,6 +183,15 @@ func TestRun(t *testing.T) {
 			t.Errorf("run without downloads/ and apt/ wrote %s: %v", name, err)
 		}
 	}
+	// Its landing page, on a web server of its own, has the introduction without the buttons.
+	alone := t.TempDir()
+	if err := run(newSite(t, false), docs, alone); err != nil {
+		t.Fatalf("run without downloads/ and apt/, without --serve: %v", err)
+	}
+	if b, err := os.ReadFile(filepath.Join(alone, "index.html")); err != nil || !strings.Contains(string(b), "creates and manages") ||
+		strings.Contains(string(b), `href="downloads/"`) || strings.Contains(string(b), `href="apt/"`) {
+		t.Errorf("index.html without downloads/ and apt/: %v, want the introduction without the buttons:\n%s", err, b)
+	}
 	writeTree(t, out, map[string]string{"downloads/b.zip": "x", "downloads/b.zip.sha256": digest + "  c.zip\n"})
 	if err := run(newSite(t, true), docs, out); err == nil || !strings.Contains(err.Error(), "b.zip.sha256: not the SHA-256 line of b.zip") {
 		t.Errorf("run with a wrong sum file: %v", err)

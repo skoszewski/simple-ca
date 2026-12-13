@@ -1,5 +1,6 @@
-{{/* The landing page of a site on a web server of its own: the introduction of simple-ca with the
-     buttons of the downloads and the apt repository, the landing template of theme.html. */ -}}
+{{/* The landing page of a site on a web server of its own: the introduction of simple-ca, with the
+     buttons of the downloads and the apt repository when the site has them, the landing template of
+     theme.html. */ -}}
 <!doctype html>
 <html lang="en">
   <head>
@@ -19,7 +20,7 @@
             <a class="text-sm text-head-link hover:underline" href="{{.Root}}docs/">Documentation</a>
           </div>
         </div>
-        {{template "landing" .Root}}
+        {{template "landing" .}}
       </div>
       {{template "version"}}
     </div>

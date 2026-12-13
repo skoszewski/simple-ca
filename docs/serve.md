@@ -134,8 +134,8 @@ simple-ca serve --ca-dir /etc/simple-ca --trusted-proxy 127.0.0.1
 | `/self-cert` | "Get my certificate", the page of the user certificate of the OIDC user signed in | `text/html` |
 | `/help/` | the help of the signing API for its clients | `text/html` |
 | `/help` | a redirect (`307 Temporary Redirect`) to `/help/` | |
-| `/docs/`, `/downloads/`, `/apt/` | with `--site DIR`, the files of `DIR/docs/`, `DIR/downloads/` and `DIR/apt/`, see [Site](#site) | |
-| `/docs`, `/downloads`, `/apt` | with `--site DIR`, a redirect (`307 Temporary Redirect`) to the path with a slash | |
+| `/docs/`, `/downloads/`, `/apt/` | with `--site DIR`, the files of `DIR/docs/`, `DIR/downloads/` and `DIR/apt/`, the last two when the site has them, see [Site](#site) | |
+| `/docs`, `/downloads`, `/apt` | with `--site DIR`, a redirect (`307 Temporary Redirect`) to the path with a slash, `404 Not Found` for the last two when the site has no downloads | |
 
 An [external CA](usage.md#signing-the-ca-of-another-authority) is listed on the index page with
 the role External CA, and has its `/NAME` redirect, `ca_cert.pem` and `ca_cert.crt`; every other
@@ -224,7 +224,8 @@ once; a file it was writing then stays as it was, as
 ## Site
 
 The site of simple-ca is a directory of finished web pages and files, which `./build.py site` of a
-checkout writes, see [Development](development.md#site):
+checkout writes, see [Development](development.md#site): the guides always, and with `--binaries`
+the downloads and the apt repository:
 
 - `docs/`, the guides as HTML pages: each has the menu of the guides on its left, in the order of
   the documentation list of the README with the guide shown marked, and the outline of its sections
@@ -244,37 +245,42 @@ checkout writes, see [Development](development.md#site):
 `--site` takes the site, as a directory or as an address; without it, `site` of the `serve` section
 of [simple-ca.json](configuration.md) does, where a relative directory is one of the CA directory.
 
-- **A directory**, written by `./build.py site --serve`: `serve` serves its `docs/`,
-  `downloads/` and `apt/` at `/docs/`, `/downloads/` and `/apt/`, as they are, with the scripts
+- **A directory**, written by `./build.py site --serve`, which `serve` refuses without
+  `docs/index.html`: `serve` serves its `docs/`, `downloads/` and `apt/` at `/docs/`,
+  `/downloads/` and `/apt/`, as they are, with the scripts
   of its own pages; their pages take the colours of the `theme.json` of the root CA (see
   [Configuration](configuration.md#themejson)) from the stylesheet `/assets/theme.css`, which
   `serve` writes on each request. A symbolic link is followed only within the directory, and
   the files are read on each request, so a new site copied over the directory is served at once.
-  The index page of the root CA shows a short description of simple-ca with the buttons
-  "Downloads" and "Apt Repository" above the CA bundle, and the header of the index page
-  starts with "Documentation"; the pages of the guides link back to the index page as "All CAs".
+  The header of the index page starts with "Documentation", and the pages of the guides link
+  back to the index page as "All CAs". When the site has `downloads/` and `apt/`, the index page
+  of the root CA also shows a short description of simple-ca with the buttons "Downloads" and
+  "Apt Repository" above the CA bundle; `serve` looks for them on each request, so they show
+  once a site with them is copied over the directory.
 
   ```sh
-  ./build.py site --serve
+  ./build.py site --serve --binaries
   rsync -a --delete site/ "pki.example.com:/srv/simple-ca/site/"
   simple-ca serve --ca-dir /etc/simple-ca --site /srv/simple-ca/site
   ```
 
 - **An address**, `http://` or `https://`, of a site that `./build.py site` wrote for a web
-  server of its own: its `index.html` is the page of simple-ca with the description and the two
-  buttons, and every link of its pages is relative, so it works at any path of the server. `serve`
-  serves none of it, and every page of `serve` links to its guides, archives and repository below
-  the page as "Documentation", "Downloads" and "Apt", to `URL/docs/`, `URL/downloads/` and
-  `URL/apt/`.
+  server of its own: its `index.html` is the page of simple-ca with the description, and with
+  the downloads the two buttons, and every link of its pages is relative, so it works at any path
+  of the server. `serve` serves none of it, and every page of `serve` links to its guides below
+  the page as "Documentation", to `URL/docs/`. At start `serve` requests `URL/downloads/` once:
+  when it answers `200 OK`, the pages also link "Downloads" and "Apt", to `URL/downloads/` and
+  `URL/apt/`; an answer other than `200 OK` or `404 Not Found`, or no answer, is logged as a
+  `serve.warning`.
 
   ```sh
-  ./build.py site
+  ./build.py site --binaries
   rsync -a --delete site/ "www.example.com:/var/www/simple-ca/"
   simple-ca serve --ca-dir /etc/simple-ca --site https://www.example.com/simple-ca/
   ```
 
-The start log of `serve` names the pages of the site, `page=docs`, `page=downloads` and
-`page=apt`, with their URLs.
+The start log of `serve` names the pages of the site, `page=docs`, and `page=downloads` and
+`page=apt` when the site has them, with their URLs.
 
 A client checks an archive it downloaded with its sum file:
 

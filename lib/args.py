@@ -22,6 +22,8 @@ def _parser():
     prune = options("--prune", action="store_true", help="remove the older local versions of the images")
     serve = options("--serve", action="store_true",
                     help="the pages simple-ca serve --site serves: absolute links and no landing page")
+    binaries = options("--binaries", action="store_true",
+                       help="also the release archives of dist/ and the apt repository of apt/")
     key = options("--key", metavar="FILE", help="the signing key (default: SIMPLE_CA_GPG_KEY_FILE)")
     passphrase = options("--passphrase-file", metavar="FILE",
                          help="the passphrase of the key (default: SIMPLE_CA_GPG_PASSPHRASE_FILE)")
@@ -62,13 +64,13 @@ def _parser():
     apt.add_argument("source", nargs="?", metavar="SOURCE", help="the directory of the packages (default: dist/)")
     apt.add_argument("dest", nargs="?", metavar="DEST", help="the directory of the repository (default: apt/)")
     action(actions, "setup", "build the image simple-ca-builder of apt", context)
-    site = action(actions, "site", "write the guides, the release archives of dist/ and the apt repository of apt/ "
-                                   "as a web site", serve)
+    site = action(actions, "site", "write the guides, and with --binaries the release archives and the apt "
+                                   "repository, as a web site", serve, binaries)
     site.add_argument("dest", nargs="?", metavar="DEST", help="the directory of the site (default: site/)")
-    publish = action(actions, "publish", "run dist, apt, site and docker build in turn",
-                     key, passphrase, context, registry, prune, serve, platforms)
+    publish = action(actions, "publish", "run site and docker build in turn, with --binaries dist and apt first",
+                     key, passphrase, context, registry, prune, serve, binaries, platforms)
     publish.add_argument("--download", action="store_true",
-                         help="dist downloads the archives and the Debian packages of the release from GitHub "
+                         help="with --binaries, dist downloads the archives and the Debian packages of the release from GitHub "
                               "instead of building them for every platform")
     publish.add_argument("--push", action="store_true", help="also push the image")
     return parser
@@ -83,7 +85,7 @@ def parse_arguments(argv=None):
     # Every attribute an action reads, for the actions that do not take its option.
     for name, default in (("subcommand", ""), ("platform", None), ("self_contained", False), ("push", False),
                           ("prune", False), ("dpkg", False), ("all_platforms", False), ("registry", None),
-                          ("context", None), ("key", None), ("passphrase_file", None), ("serve", False),
+                          ("context", None), ("key", None), ("passphrase_file", None), ("serve", False), ("binaries", False),
                           ("download", False), ("source", None), ("dest", None), ("directory", None)):
         if not hasattr(args, name):
             setattr(args, name, default)
@@ -93,9 +95,11 @@ def parse_arguments(argv=None):
     if action == "publish":
         args.all_platforms = True
 
-    # publish runs dist, apt, site and docker build, and takes their options.
+    # publish runs site and docker build, with --binaries dist and apt first, and takes their options.
+    if action == "publish" and args.download and not args.binaries:
+        parser.error("--download needs --binaries")
     image_build = action == "publish" or args.subcommand == "build"
-    apt_build = action in ("apt", "publish")
+    apt_build = action == "apt" or (action == "publish" and args.binaries)
     image_push = args.subcommand == "push"
     if args.registry is None and (image_build or image_push):
         args.registry = os.environ.get("SIMPLE_CA_REGISTRY") or None

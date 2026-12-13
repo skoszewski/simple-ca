@@ -143,9 +143,9 @@
       </p>
 {{- end}}
 
-{{/* The introduction of simple-ca with the buttons of the downloads and the apt repository, centered and
-     each at most 33rem wide, the links below the address of the top of the site it is given; the root
-     page of serve --site and the landing page of a site of its own show it. */}}
+{{/* The introduction of simple-ca, with .Downloads the buttons of the downloads and the apt repository,
+     centered and each at most 33rem wide, linking below .Root, the address of the top of the site; the
+     root page of serve --site and the landing page of a site of its own show it. */}}
 {{define "landing" -}}
         <div class="space-y-5 px-6 py-5 text-sm">
           <p><code class="font-mono">simple-ca</code> creates and manages a simple certificate authority: a root
@@ -153,8 +153,9 @@
             executable using Go's native cryptography, and runs no other program.</p>
           <p><code class="font-mono">simple-ca serve</code> publishes the CA certificates and CRLs over HTTP,
             and is an ACME server and a certificate signing API for the CAs.</p>
+          {{- if .Downloads}}
           <div class="grid justify-center gap-4 sm:grid-cols-[repeat(2,minmax(0,33rem))]">
-            <a href="{{.}}downloads/"
+            <a href="{{.Root}}downloads/"
               class="group block rounded-xl border border-accent-line bg-accent px-5 py-4 hover:border-link">
               <span class="flex items-center gap-2 text-base font-semibold text-accent-title">
                 <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"
@@ -163,7 +164,7 @@
               <span class="mt-1 block text-accent-ink">The archives of the programs for Linux, macOS and
                 Windows, with their SHA-256 sums.</span>
             </a>
-            <a href="{{.}}apt/"
+            <a href="{{.Root}}apt/"
               class="group block rounded-xl border border-accent-line bg-accent px-5 py-4 hover:border-link">
               <span class="flex items-center gap-2 text-base font-semibold text-accent-title">
                 <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"
@@ -173,5 +174,6 @@
                 Debian and Ubuntu, with the commands that add it.</span>
             </a>
           </div>
+          {{- end}}
         </div>
 {{- end}}

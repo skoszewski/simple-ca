@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.37.2
+
+fix: the site holds the guides always and the downloads and the apt repository with ./build.py
+site --binaries, and simple-ca serve --site follows what the site holds.
+
+- `./build.py site` writes the guides alone, needing neither `dist/` nor `apt/`, and `--binaries`
+  adds the release archives and the apt repository; the landing page of a site of its own shows the
+  Downloads and Apt Repository buttons only with them.
+- `./build.py publish` runs `site` and `docker build`, and with `--binaries` `dist` and `apt` before
+  them, passing `--binaries` to `site`; the signing key is needed only with `--binaries`, and
+  `--download` needs it.
+- `simple-ca serve --site DIR` refuses a directory without `docs/index.html`, serves `/downloads/`
+  and `/apt/` and shows the introduction with the two buttons on the index page only when the site
+  has `downloads/` and `apt/`, looked for on each request.
+- `simple-ca serve --site URL` requests `URL/downloads/` once at start and links Downloads and Apt
+  below the pages only when it answers 200 OK, with a `serve.warning` when it cannot tell.
+
 ## 1.37.1
 
 fix: the pages of the guides, the downloads and the apt repository that simple-ca serve --site

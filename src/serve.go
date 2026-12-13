@@ -215,7 +215,7 @@ var pageFuncs = template.FuncMap{"json": func(v any) (string, error) {
 	return string(b), err
 }, "version": version, "tailwind": func() string { return tailwindPath }, "asset": func(name string) string { return "/assets/" + name },
 	"helpLink": func() string { return helpPath }, "docsLink": func() string { return siteLink(docsPath) },
-	"downloadsLink": func() string { return siteLink(downloadsPath) }, "aptLink": func() string { return siteLink(aptPath) }}
+	"downloadsLink": func() string { return siteBinariesLink(downloadsPath) }, "aptLink": func() string { return siteBinariesLink(aptPath) }}
 
 // pageTemplates are templateFiles parsed with pageFuncs, each named after its file.
 var pageTemplates = template.Must(template.New("").Funcs(pageFuncs).ParseFS(templateFiles, "templates/*.html"))
@@ -345,14 +345,19 @@ func newServeMux(rootDir string, webui bool) *serveMux {
 			}
 			cas = append(cas, ca)
 		}
+		// The introduction of simple-ca leads to the downloads and the apt repository of a site directory.
+		var intro *landing
+		if siteHasBinaries() {
+			intro = &landing{Root: "/", Downloads: true}
+		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		if err := pageTemplates.ExecuteTemplate(w, "index.html", struct {
-			Title string
-			WebUI bool
-			Site  bool
-			Theme template.CSS
-			CAs   []indexCA
-		}{title, webui, siteDir != "", pageTheme(rootDir), cas}); err != nil {
+			Title   string
+			WebUI   bool
+			Landing *landing
+			Theme   template.CSS
+			CAs     []indexCA
+		}{title, webui, intro, pageTheme(rootDir), cas}); err != nil {
 			slog.Error("serve.error", "path", r.URL.Path, "error", err.Error())
 		}
 	})
@@ -672,7 +677,13 @@ func newServeMux(rootDir string, webui bool) *serveMux {
 	if siteDir != "" {
 		for _, path := range []string{docsPath, downloadsPath, aptPath} {
 			top.Handle("GET "+path, siteHandler)
-			top.Handle("GET "+strings.TrimSuffix(path, "/"), http.RedirectHandler(path, http.StatusTemporaryRedirect))
+			top.HandleFunc("GET "+strings.TrimSuffix(path, "/"), func(w http.ResponseWriter, r *http.Request) {
+				if path != docsPath && !siteHasBinaries() {
+					http.NotFound(w, r)
+					return
+				}
+				http.Redirect(w, r, path, http.StatusTemporaryRedirect)
+			})
 		}
 		top.HandleFunc("GET "+siteThemePath, func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "text/css; charset=utf-8")

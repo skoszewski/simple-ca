@@ -25,9 +25,9 @@
           </div>
           {{- end}}
         </div>
-        {{- if .Site}}
+        {{- with .Landing}}
         <div class="border-b border-line">
-        {{template "landing" "/"}}
+        {{template "landing" .}}
         </div>
         {{- end}}
         <div class="flex flex-wrap items-center justify-between gap-3 border-b border-accent-line bg-accent px-6 py-4">

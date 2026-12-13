@@ -1,5 +1,5 @@
-"""The web pages of simple-ca, written by tools/site: the guides of docs/, the release archives of dist/ with
-their sum files and the apt repository of apt/, in site/ or another directory."""
+"""The web pages of simple-ca, written by tools/site: the guides of docs/, and with --binaries the release
+archives of dist/ with their sum files and the apt repository of apt/, in site/ or another directory."""
 
 import os
 import pathlib
@@ -38,29 +38,34 @@ def check_guides():
 
 
 def site(args):
-    """Write the site to DEST, site/ by default, replacing it: the release archives of the version in dist/
-    with their sum files in downloads/, the repository of apt/ in apt/ and the pages; with --serve the pages
-    of serve --site, else those of a web server of its own, with the scripts they load."""
+    """Write the site to DEST, site/ by default, replacing it: the pages of the guides, and with --binaries
+    the release archives of the version in dist/ with their sum files in downloads/ and the repository of
+    apt/ in apt/ with their pages; with --serve the pages of serve --site, else those of a web server of its
+    own, with the scripts they load."""
     dest = pathlib.Path(args.dest or ROOT / "site").resolve()
     if dest.exists() and (not dest.is_dir() or set(os.listdir(dest)) - SITE_ENTRIES):
         fail(f"site: {dest} holds files of no site; give a new or an empty directory")
     dist_dir, repo_dir = ROOT / "dist", ROOT / "apt"
-    pattern = re.compile(rf"simple-ca(-lite)?-{re.escape(UPSTREAM_VERSION)}-.*\.(tar\.gz|zip)")
-    archives = sorted(name for name in os.listdir(dist_dir) if pattern.fullmatch(name)) if dist_dir.is_dir() else []
-    if not archives:
-        fail(f"site: dist/ holds no release archives of {UPSTREAM_VERSION}; see ./build.py dist --all or "
-             f"./build.py dist --download")
-    missing = [name for name in ("Packages", "Release", "InRelease", "key.asc") if not (repo_dir / name).exists()]
-    if missing:
-        fail(f"site: apt/ has no {', '.join(missing)}; see ./build.py apt")
+    archives = []
+    if args.binaries:
+        pattern = re.compile(rf"simple-ca(-lite)?-{re.escape(UPSTREAM_VERSION)}-.*\.(tar\.gz|zip)")
+        archives = sorted(name for name in os.listdir(dist_dir) if pattern.fullmatch(name)) if dist_dir.is_dir() else []
+        if not archives:
+            fail(f"site: dist/ holds no release archives of {UPSTREAM_VERSION}; see ./build.py dist --all or "
+                 f"./build.py dist --download")
+        missing = [name for name in ("Packages", "Release", "InRelease", "key.asc") if not (repo_dir / name).exists()]
+        if missing:
+            fail(f"site: apt/ has no {', '.join(missing)}; see ./build.py apt")
 
     step(f"Writing the site to {dest}...")
     shutil.rmtree(dest, ignore_errors=True)
-    (dest / "downloads").mkdir(parents=True)
-    for name in archives:
-        shutil.copy(dist_dir / name, dest / "downloads" / name)
-    write_sums(dest / "downloads", "*")
-    shutil.copytree(repo_dir, dest / "apt")
+    dest.mkdir(parents=True)
+    if args.binaries:
+        (dest / "downloads").mkdir()
+        for name in archives:
+            shutil.copy(dist_dir / name, dest / "downloads" / name)
+        write_sums(dest / "downloads", "*")
+        shutil.copytree(repo_dir, dest / "apt")
     if not args.serve:
         for name in ASSETS:
             target = dest / "assets" / name
