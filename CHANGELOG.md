@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.36.0-2
+
+fix: the Debian packages build again, with their guides taken from docs/ of the repository.
+
+- The `simple-ca` and `simple-ca-lite` Debian packages install their guides, `systemd.md` and
+  `simple-ca-lite.md`, again; their build failed in 1.36.0, so 1.36.0 has no Debian packages and no
+  release.
+
 ## 1.36.0
 
 update: simple-ca keeps all of its files through simple-storage, with copy-on-write writes, locks

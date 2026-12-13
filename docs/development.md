@@ -227,6 +227,10 @@ engine, which may be a remote host of the docker context:
   `simple-ca-lite_<version>_<arch>.deb`, which installs `/usr/bin/simple-ca-lite` and its guide,
   and has no units and no system user.
 
+Each image takes its guide, `docs/systemd.md` or `docs/simple-ca-lite.md`, from the build context
+`guides`, the `docs/` of the repository, as `src/`, the build context of the programs, does not
+hold it.
+
 The version of both is `X.Y.Z-1` for the newest `CHANGELOG.md` entry `X.Y.Z`, and `X.Y.Z-N` for
 an entry `X.Y.Z-N`, whose programs are those of `vX.Y.Z`; while `vX.Y.Z` is not tagged it is
 `X.Y.Z~rc-N`, which dpkg orders before `X.Y.Z-N`. The `debian/changelog` of each directory, which

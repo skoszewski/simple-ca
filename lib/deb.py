@@ -34,7 +34,7 @@ def build_deb(directory, source, internal=False):
     step(f"Building the Debian package {source} {deb_version} with docker...")
     out = scratch_dir(f"deb-{source}")
     try:
-        run("docker", "buildx", "build", "-f", SRC / directory / "Dockerfile",
+        run("docker", "buildx", "build", "-f", SRC / directory / "Dockerfile", "--build-context", f"guides={ROOT / 'docs'}",
             "--build-arg", f"VERSION=v{upstream}{'-rc' if prerelease else ''}", "--output", f"type=local,dest={out}",
             SRC)
         (ROOT / "dist").mkdir(parents=True, exist_ok=True)
