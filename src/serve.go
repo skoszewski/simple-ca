@@ -199,7 +199,7 @@ func runHTTPServer(ctx context.Context, handler http.Handler, address string, po
 // audit.html and secrets.html, the tokens, the certificates, the audit log and the secrets of the
 // CAs, with the parts they share in webui-common.html; token-setup.html, the setup code page;
 // get-secret.html, the page showing a secret once; token-describe.html, the page describing a token;
-// downloads.html, the downloads page; apt.html, the apt page; help.html, the help page; oidc-callback.html, the page the OIDC provider sends the
+// help.html, the help page; oidc-callback.html, the page the OIDC provider sends the
 // browser back to; self-cert.html, the page of the user certificate of the OIDC user signed in; and theme.html, the colours all of them share and the version line below each
 // of them.
 //
@@ -207,34 +207,18 @@ func runHTTPServer(ctx context.Context, handler http.Handler, address string, po
 var templateFiles embed.FS
 
 // pageFuncs are the functions of the templates of the pages: json, which writes a value as JSON,
-// version, the version of simple-ca, tailwind, tailwindPath, helpLink, the route of the help page,
-// docsLink, the route of the guides, downloadsLink, the route of the downloads page, and aptLink,
-// the route of the apt page, each of the last three empty unless it is served.
+// version, the version of simple-ca, tailwind, tailwindPath, asset, the address of a file below
+// /assets/, helpLink, the route of the help page, and docsLink, downloadsLink and aptLink, the
+// addresses of the guides, the downloads and the apt repository of siteURL, each empty without it.
 var pageFuncs = template.FuncMap{"json": func(v any) (string, error) {
 	b, err := json.Marshal(v)
 	return string(b), err
-}, "version": version, "tailwind": func() string { return tailwindPath }, "helpLink": func() string { return helpPath }, "docsLink": func() string {
-	if !docsServed {
-		return ""
-	}
-	return docsPath
-}, "downloadsLink": func() string {
-	if downloadsDir == "" {
-		return ""
-	}
-	return downloadsPath
-}, "aptLink": func() string {
-	if packagesDir == "" {
-		return ""
-	}
-	return aptPath
-}}
+}, "version": version, "tailwind": func() string { return tailwindPath }, "asset": func(name string) string { return "/assets/" + name },
+	"helpLink": func() string { return helpPath }, "docsLink": func() string { return siteLink(docsPath) },
+	"downloadsLink": func() string { return siteLink(downloadsPath) }, "aptLink": func() string { return siteLink(aptPath) }}
 
 // pageTemplates are templateFiles parsed with pageFuncs, each named after its file.
 var pageTemplates = template.Must(template.New("").Funcs(pageFuncs).ParseFS(templateFiles, "templates/*.html"))
-
-// docsServed tells that serve serves the guides at docsPath.
-var docsServed bool
 
 // pageTheme returns the CSS of the colours of theme.json of the CA in caDir for its pages, empty
 // without the file, or when it does not read, which is logged.
@@ -277,14 +261,13 @@ func issuingCADir(rootDir string, r *http.Request) (string, bool) {
 // trust.mobileconfig. The files are read on each request. With
 // acme.domains in simple-ca.json, it also serves the ACME server of each CA whose key is there.
 // The signing API and form take the client of a request from the X-Forwarded-For header of
-// trustedProxies. It shows the help of the signing API at helpPath and, with docs, the guides of
-// docsSite at docsPath. With webui, it serves the token
+// trustedProxies. It shows the help of the signing API at helpPath and, with siteDir, the guides,
+// the downloads and the apt repository of the site at docsPath, downloadsPath and aptPath, with the
+// introduction of simple-ca on the root page. With webui, it serves the token
 // page at tokensPath and the certificate page at certsPath. The setup codes of the tokens are
 // exchanged for them at /api/token-setup and on the page /token-setup, and with oidc in
-// simple-ca.json, the ID tokens of the OIDC sign-in at /api/oidc-token, and their tokens of the scope self-cert at /api/self-cert. With downloadsDir, it
-// serves the downloads page at downloadsPath, and with packagesDir the apt repository at aptPath.
-func newServeMux(rootDir string, docs, webui bool) *serveMux {
-	docsServed = docs
+// simple-ca.json, the ID tokens of the OIDC sign-in at /api/oidc-token, and their tokens of the scope self-cert at /api/self-cert.
+func newServeMux(rootDir string, webui bool) *serveMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		var cas []indexCA
@@ -365,9 +348,10 @@ func newServeMux(rootDir string, docs, webui bool) *serveMux {
 		if err := pageTemplates.ExecuteTemplate(w, "index.html", struct {
 			Title string
 			WebUI bool
+			Site  bool
 			Theme template.CSS
 			CAs   []indexCA
-		}{title, webui, pageTheme(rootDir), cas}); err != nil {
+		}{title, webui, siteDir != "", pageTheme(rootDir), cas}); err != nil {
 			slog.Error("serve.error", "path", r.URL.Path, "error", err.Error())
 		}
 	})
@@ -684,29 +668,11 @@ func newServeMux(rootDir string, docs, webui bool) *serveMux {
 		helpPage(w, r, rootDir)
 	})
 	top.Handle("GET "+strings.TrimSuffix(helpPath, "/"), http.RedirectHandler(helpPath, http.StatusTemporaryRedirect))
-	if docs {
-		// serve checks the guides at its start; a page that does not parse here is logged.
-		pages, err := docsPages(docsSite)
-		if err != nil {
-			slog.Error("serve.error", "path", docsPath, "error", err.Error())
+	if siteDir != "" {
+		for _, path := range []string{docsPath, downloadsPath, aptPath} {
+			top.Handle("GET "+path, siteHandler)
+			top.Handle("GET "+strings.TrimSuffix(path, "/"), http.RedirectHandler(path, http.StatusTemporaryRedirect))
 		}
-		top.HandleFunc("GET "+docsPath+"{page...}", func(w http.ResponseWriter, r *http.Request) {
-			docsPage(w, r, rootDir, pages)
-		})
-		top.Handle("GET "+strings.TrimSuffix(docsPath, "/"), http.RedirectHandler(docsPath, http.StatusTemporaryRedirect))
-	}
-	if downloadsDir != "" {
-		top.HandleFunc("GET "+downloadsPath+"{$}", func(w http.ResponseWriter, r *http.Request) {
-			downloadsPage(w, r, rootDir)
-		})
-		top.HandleFunc("GET "+downloadsPath+"{file}", serveDownload)
-		top.Handle("GET "+strings.TrimSuffix(downloadsPath, "/"), http.RedirectHandler(downloadsPath, http.StatusTemporaryRedirect))
-	}
-	if packagesDir != "" {
-		top.Handle("GET "+aptPath, aptHandler)
-		top.HandleFunc("GET "+aptPath+"{$}", func(w http.ResponseWriter, r *http.Request) {
-			aptPage(w, r, rootDir)
-		})
 	}
 	if webui {
 		for path, scope := range map[string]string{tokensPath: "tokens", certsPath: "certs", auditPagePath: "audit",

@@ -10,7 +10,6 @@ import (
 	"encoding/xml"
 	"errors"
 	"io"
-	"io/fs"
 	"log"
 	"net/http"
 	"net/http/httptest"
@@ -22,7 +21,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"testing/fstest"
 	"time"
 
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca"
@@ -32,7 +30,7 @@ import (
 
 func TestServe(t *testing.T) {
 	caDir := t.TempDir()
-	server := httptest.NewServer(newServeMux(caDir, false, false))
+	server := httptest.NewServer(newServeMux(caDir, false))
 	defer server.Close()
 	log.SetOutput(io.Discard)
 	t.Cleanup(func() { log.SetOutput(os.Stderr) })
@@ -296,7 +294,7 @@ func TestServe(t *testing.T) {
 		}
 	}
 	rec := httptest.NewRecorder()
-	newServeMux(t.TempDir(), false, false).ServeHTTP(rec, httptest.NewRequest("GET", "/trust.mobileconfig", nil))
+	newServeMux(t.TempDir(), false).ServeHTTP(rec, httptest.NewRequest("GET", "/trust.mobileconfig", nil))
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("GET /trust.mobileconfig with no ca_bundle.pem: %d, want 404", rec.Code)
 	}
@@ -395,7 +393,7 @@ func TestHelpPage(t *testing.T) {
 
 	// The help is a page at /help/ with the origin of the request in its commands, linked from the
 	// index page and the form, and /help redirects to it.
-	without := httptest.NewServer(newServeMux(caDir, false, false))
+	without := httptest.NewServer(newServeMux(caDir, false))
 	defer without.Close()
 	status, page := get(without, "/help/")
 	for _, want := range []string{"SERVER=" + without.URL + "\n", "CA_URL=" + without.URL + "\n",
@@ -438,7 +436,7 @@ func TestHelpPage(t *testing.T) {
 		strings.Contains(body, "login.js") {
 		t.Error("the index page without webui: want the links box and no login dialog")
 	}
-	withWebUI := httptest.NewServer(newServeMux(caDir, false, true))
+	withWebUI := httptest.NewServer(newServeMux(caDir, true))
 	defer withWebUI.Close()
 	for _, path := range []string{tokensPath, certsPath} {
 		if status, body := get(withWebUI, path); status != http.StatusOK || !strings.Contains(body, `href="/">All CAs</a>`) ||
@@ -459,91 +457,15 @@ func TestHelpPage(t *testing.T) {
 		}
 	}
 
-	// The guides are served with --docs alone, from the pages of docsSite, and the pages link to them.
-	site := docsSite
-	t.Cleanup(func() { docsSite = site })
-	docsSite = fstest.MapFS{
-		"index.html": {Data: []byte(`<!doctype html><title>Guides - {{.Title}} - simple-ca</title>{{template "theme" .Theme}}` +
-			`<ul><li><a href="usage.html">Usage</a></li></ul>{{template "version"}}<script src="/assets/webui/copy.js"></script>`)},
-		"usage.html": {Data: []byte(`<!doctype html><title>Usage - {{.Title}} - simple-ca</title>{{template "theme" .Theme}}` +
-			`<h2 id="ca-create">ca create</h2><pre>{{"{{"}}.Name}}</pre>{{template "version"}}`)},
-		"workload-identity/google.html": {Data: []byte(`<title>Google</title><p>federation</p>`)},
-	}
-	if status, _ := get(without, "/docs/"); status != http.StatusNotFound {
-		t.Errorf("/docs/ without --docs: status %d, want 404", status)
+	// Without --site, the guides, the downloads and the apt repository are neither served nor linked.
+	for _, path := range []string{docsPath, downloadsPath, aptPath} {
+		if status, _ := get(without, path); status != http.StatusNotFound {
+			t.Errorf("%s without --site: status %d, want 404", path, status)
+		}
 	}
 	for _, path := range []string{"/", "/sign", "/help/"} {
-		if _, body := get(without, path); strings.Contains(body, `href="/docs/"`) {
-			t.Errorf("%s links to the guides without --docs", path)
-		}
-	}
-	withDocs := httptest.NewServer(newServeMux(caDir, true, false))
-	defer withDocs.Close()
-	for path, wants := range map[string][]string{
-		"/docs/":                              {"<title>Guides - Test CA - simple-ca</title>", `href="usage.html"`, "/assets/webui/copy.js"},
-		"/docs/usage.html":                    {"<title>Usage - Test CA - simple-ca</title>", `id="ca-create"`, "<pre>{{.Name}}</pre>"},
-		"/docs/workload-identity/google.html": {"<p>federation</p>"},
-		"/assets/webui/outline.js":            {"outlineMark"},
-	} {
-		status, body := get(withDocs, path)
-		for _, want := range wants {
-			if status != http.StatusOK || !strings.Contains(body, want) {
-				t.Errorf("%s with --docs: status %d, want 200 with %q", path, status, want)
-			}
-		}
-	}
-	for _, path := range []string{"/docs/missing.html", "/docs/usage.md", "/docs/usage"} {
-		if status, _ := get(withDocs, path); status != http.StatusNotFound {
-			t.Errorf("%s with --docs: status %d, want 404", path, status)
-		}
-	}
-	if resp, err := noRedirect.Get(withDocs.URL + "/docs"); err != nil || resp.StatusCode != http.StatusTemporaryRedirect ||
-		resp.Header.Get("Location") != docsPath {
-		t.Errorf("/docs: %v, want a redirect to %s", err, docsPath)
-	} else {
-		resp.Body.Close()
-	}
-	for _, path := range []string{"/", "/sign", "/help/", "/docs/"} {
-		if _, body := get(withDocs, path); !strings.Contains(body, `href="/docs/" target="_blank" rel="noopener">Documentation</a>`) {
-			t.Errorf("%s does not link to the guides with --docs", path)
-		}
-	}
-	docsSite = fstest.MapFS{"usage.html": {Data: []byte("<p>no index</p>")}}
-	if _, err := docsPages(docsSite); !errors.Is(err, errNoGuides) {
-		t.Errorf("docsPages without index.html: %v, want %v", err, errNoGuides)
-	}
-}
-
-// TestDocsEmbedded renders every page of the guides embedded by ./build.py docs, each with the menu of
-// the guides, when there are any.
-func TestDocsEmbedded(t *testing.T) {
-	if _, err := fs.Stat(docsSite, "index.html"); err != nil {
-		t.Skip("no guides embedded; ./build.py docs writes them")
-	}
-	pages, err := docsPages(docsSite)
-	if err != nil {
-		t.Fatalf("docsPages: %v", err)
-	}
-	caDir := t.TempDir()
-	if err := cert.MakeCA(caDir, "Test CA", 3650, "", "", "rsa"); err != nil {
-		t.Fatalf("makeCA: %v", err)
-	}
-	server := httptest.NewServer(newServeMux(caDir, true, false))
-	defer server.Close()
-	for name := range pages {
-		path := docsPath + name
-		if name == "index.html" {
-			path = docsPath
-		}
-		resp, err := http.Get(server.URL + path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		body, _ := io.ReadAll(resp.Body)
-		resp.Body.Close()
-		if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), `<nav aria-label="Guides"`) ||
-			!strings.Contains(string(body), `aria-current="page"`) {
-			t.Errorf("%s: status %d, want the page of the guide with the menu marking it", path, resp.StatusCode)
+		if _, body := get(without, path); strings.Contains(body, "Documentation") || strings.Contains(body, `href="/downloads/"`) {
+			t.Errorf("%s links to the site without --site", path)
 		}
 	}
 }

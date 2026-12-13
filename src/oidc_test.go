@@ -93,7 +93,7 @@ func TestOIDC(t *testing.T) {
 		return c
 	}
 
-	server := httptest.NewServer(newServeMux(rootDir, false, true))
+	server := httptest.NewServer(newServeMux(rootDir, true))
 	defer server.Close()
 	do := func(method, target, token string, body any) (int, map[string]any) {
 		t.Helper()

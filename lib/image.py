@@ -1,12 +1,8 @@
-"""The container images: simple-ca and simple-ca-full."""
+"""The container image simple-ca."""
 
 import os
-import re
-import shutil
 
-from .context import CHANGELOG_VERSION, ROOT, SRC, UPSTREAM_VERSION, fail, run, scratch_dir, step, works
-from .docs import docs
-from .sums import write_sums
+from .context import CHANGELOG_VERSION, SRC, UPSTREAM_VERSION, fail, run, step, works
 
 
 def docker(args):
@@ -36,85 +32,42 @@ def _image_version():
 
 
 def push_images(args, source):
-    """Push the local images of the version, those below the registry source, to the registry of
-    --registry, with simple-ca-full when --full is given."""
+    """Push the local image of the version, the one below the registry source, to the registry of
+    --registry."""
     version = _image_version()
-    local = _prefix_of(source)
-    target = _prefix_of(args.registry)
-    names = ["simple-ca"] if args.full_dirs is None else ["simple-ca", "simple-ca-full"]
-
-    # Every image is checked before the first push.
-    missing = [tag for tag in (f"{local}{name}:{version}" for name in names)
-               if not works("docker", "image", "inspect", tag)]
-    if missing:
-        fail(f"build.py: no local image {', '.join(missing)}; see ./build.py docker build")
-    for name in names:
-        for tag in _tags_of(target, name, version):
-            if tag != f"{local}{name}:{version}":
-                run("docker", "image", "tag", f"{local}{name}:{version}", tag)
-            step(f"Pushing the image {tag}...")
-            run("docker", "image", "push", tag)
+    local = f"{_prefix_of(source)}simple-ca:{version}"
+    if not works("docker", "image", "inspect", local):
+        fail(f"build.py: no local image {local}; see ./build.py docker build")
+    for tag in _tags_of(_prefix_of(args.registry), "simple-ca", version):
+        if tag != local:
+            run("docker", "image", "tag", local, tag)
+        step(f"Pushing the image {tag}...")
+        run("docker", "image", "push", tag)
 
 
 def build_images(args):
-    """Build the images with docker buildx, as the options of the command line say, with the guides."""
+    """Build the image with docker buildx, as the options of the command line say."""
     version = _image_version()
     prefix = _prefix_of(args.registry)
-    full = args.full_dirs is not None
-
-    # For simple-ca-full, the release archives and the apt repository are checked before any build.
-    dirs = args.full_dirs or []
-    downloads_dir = dirs[0] if dirs else ROOT / "dist"
-    repo_dir = dirs[1] if len(dirs) > 1 else ROOT / "apt"
-    archives = []
-    if full and downloads_dir.exists():
-        pattern = re.compile(rf"simple-ca(-lite)?-{re.escape(UPSTREAM_VERSION)}-.*\.(tar\.gz|zip)")
-        archives = sorted(name for name in os.listdir(downloads_dir) if pattern.fullmatch(name))
-    if full and not archives:
-        fail(f"simple-ca-full: {downloads_dir} holds no release archives of {UPSTREAM_VERSION}; see ./build.py dist")
-    missing = [name for name in ("Release", "InRelease", "key.asc") if full and not (repo_dir / name).exists()]
-    if missing:
-        fail(f"simple-ca-full: {repo_dir} has no {', '.join(missing)}; see ./build.py apt")
-
-    def build_image(dockerfile, context, tags, build_arg):
-        """Build the image of dockerfile in context with tags into the local image store."""
-        step(f"Building the image {tags[0]} with docker...")
-        platforms = ["--platform", args.platform] if args.platform else []
-        names = [word for tag in tags for word in ("-t", tag)]
-        run("docker", "buildx", "build", "--load", *platforms, "-f", dockerfile, "--build-arg", build_arg, *names,
-            context)
-
     tags = _tags_of(prefix, "simple-ca", version)
-    docs(args)
-    build_image(SRC / "Dockerfile", SRC, tags, f"VERSION=v{UPSTREAM_VERSION}")
+    step(f"Building the image {tags[0]} with docker...")
+    platforms = ["--platform", args.platform] if args.platform else []
+    names = [word for tag in tags for word in ("-t", tag)]
+    run("docker", "buildx", "build", "--load", *platforms, "-f", SRC / "Dockerfile", "--build-arg",
+        f"VERSION=v{UPSTREAM_VERSION}", *names, SRC)
 
-    # simple-ca-full: the image above with the archives, their sum files and the repository.
-    if full:
-        stage = scratch_dir("image-full")
-        try:
-            (stage / "downloads").mkdir()
-            for name in archives:
-                shutil.copy(downloads_dir / name, stage / "downloads" / name)
-            write_sums(stage / "downloads", "*")
-            shutil.copytree(repo_dir, stage / "apt")
-            shutil.copy(ROOT / "Dockerfile.full", stage / "Dockerfile.full")
-            build_image(stage / "Dockerfile.full", stage, _tags_of(prefix, "simple-ca-full", version),
-                        f"BASE={tags[0]}")
-        finally:
-            shutil.rmtree(stage, ignore_errors=True)
-
-    # With --prune, the older versions of both images are removed from the local image store.
+    # With --prune, the older versions of the image are removed from the local image store.
     if args.prune:
         # The tags of the local images as [repository, tag, id].
         listing = run("docker", "image", "ls", "--format", "{{.Repository}} {{.Tag}} {{.ID}}", capture=True)
         images = [line.split(" ") for line in listing.splitlines() if line]
-        for repo in (f"{prefix}simple-ca", f"{prefix}simple-ca-full"):
-            own = [image for image in images if image[0] == repo]
-            latest = next((image for image in own if image[1] == "latest"), None)
-            if not latest:
-                step(f"Pruning {repo}: no {repo}:latest, nothing removed")
-                continue
-            old = [f"{repo}:{tag}" for _, tag, image in own if image != latest[2] and tag != "<none>"]
-            step(f"Pruning {repo}: {'removing ' + ', '.join(old) if old else 'no older versions'}")
-            if old:
-                run("docker", "image", "rm", *old)
+        repo = f"{prefix}simple-ca"
+        own = [image for image in images if image[0] == repo]
+        latest = next((image for image in own if image[1] == "latest"), None)
+        if not latest:
+            step(f"Pruning {repo}: no {repo}:latest, nothing removed")
+            return
+        old = [f"{repo}:{tag}" for _, tag, image in own if image != latest[2] and tag != "<none>"]
+        step(f"Pruning {repo}: {'removing ' + ', '.join(old) if old else 'no older versions'}")
+        if old:
+            run("docker", "image", "rm", *old)

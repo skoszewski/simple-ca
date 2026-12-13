@@ -97,7 +97,7 @@ func TestAudit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	server := httptest.NewServer(newServeMux(rootDir, false, true))
+	server := httptest.NewServer(newServeMux(rootDir, true))
 	defer server.Close()
 	call := func(token, method, path string, body any) (int, map[string]any) {
 		t.Helper()

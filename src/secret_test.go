@@ -52,7 +52,7 @@ func TestSecretWebUI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	server := httptest.NewServer(newServeMux(caDir, false, true))
+	server := httptest.NewServer(newServeMux(caDir, true))
 	defer server.Close()
 	call := func(key, method, path string, body any) (int, map[string]any) {
 		t.Helper()
@@ -145,7 +145,7 @@ func TestSecretWebUI(t *testing.T) {
 
 func TestGetSecret(t *testing.T) {
 	caDir := secretCA(t)
-	server := httptest.NewServer(newServeMux(caDir, false, false))
+	server := httptest.NewServer(newServeMux(caDir, false))
 	defer server.Close()
 	get := func(body string) (int, map[string]any) {
 		t.Helper()

@@ -30,7 +30,7 @@ func tokServer(t *testing.T, root string) *httptest.Server {
 	t.Helper()
 	log.SetOutput(io.Discard)
 	t.Cleanup(func() { log.SetOutput(os.Stderr) })
-	srv := httptest.NewServer(newServeMux(root, false, false))
+	srv := httptest.NewServer(newServeMux(root, false))
 	t.Cleanup(srv.Close)
 	return srv
 }

@@ -34,7 +34,7 @@ func TestTokenWebUI(t *testing.T) {
 	if err != nil {
 		t.Fatalf("makeToken: %v", err)
 	}
-	server := httptest.NewServer(newServeMux(caDir, false, true))
+	server := httptest.NewServer(newServeMux(caDir, true))
 	prefix := "/tokens"
 	defer server.Close()
 	call := func(key, method, path string, body any) (int, map[string]any) {
@@ -208,7 +208,7 @@ func TestTokenWebUISignCA(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	server := httptest.NewServer(newServeMux(caDir, false, true))
+	server := httptest.NewServer(newServeMux(caDir, true))
 	defer server.Close()
 	call := func(method, path string, body any) (int, map[string]any) {
 		t.Helper()

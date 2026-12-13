@@ -55,7 +55,7 @@ simple-ca audit list   [--ca-dir DIR] [--event EVENT] [--ca NAME] [--actor ACTOR
                        [--since TIME] [--until TIME]
 
 simple-ca serve        [--ca-dir DIR] [--address ADDRESS] [--port PORT]
-                       [--tls-cert FILE --tls-key FILE] [--docs] [--webui]
+                       [--tls-cert FILE --tls-key FILE] [--site DIR|URL] [--webui]
                        [--trusted-proxy ADDRESS ...] [--request-log]
 simple-ca --version
 simple-ca

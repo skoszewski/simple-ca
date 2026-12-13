@@ -2,7 +2,6 @@
 
 import argparse
 import os
-import pathlib
 import re
 import sys
 
@@ -21,9 +20,8 @@ def _parser():
     context = options("--context", help="the Docker context of every docker and buildx command")
     registry = options("--registry", help="the registry of the image names (default: SIMPLE_CA_REGISTRY)")
     prune = options("--prune", action="store_true", help="remove the older local versions of the images")
-    full_help = ("also simple-ca-full, of the release archives and the apt repository, in up to two directories "
-                 "(default: dist/ and apt/)")
-    full = options("--full", nargs="*", metavar="DIR", help=full_help)
+    serve = options("--serve", action="store_true",
+                    help="the pages simple-ca serve --site serves: absolute links and no landing page")
     key = options("--key", metavar="FILE", help="the signing key (default: SIMPLE_CA_GPG_KEY_FILE)")
     passphrase = options("--passphrase-file", metavar="FILE",
                          help="the passphrase of the key (default: SIMPLE_CA_GPG_PASSPHRASE_FILE)")
@@ -42,17 +40,16 @@ def _parser():
                                      allow_abbrev=False)
 
     action(actions, "build", "build the programs to bin/", target)
-    action(actions, "docs", "write the pages of the guides of docs/ to src/docs/")
     trust = action(actions, "trust", "build simple-ca-trust", target)
     trust.add_argument("--self-contained", action="store_true", help="the Windows version carries the .NET runtime")
     action(actions, "test", "run the tests", target)
     action(actions, "check", "check the formatting, vet and run the tests", target)
     action(actions, "clean", "remove the build files", target)
 
-    docker = action(actions, "docker", "build or push the container images")
+    docker = action(actions, "docker", "build or push the container image")
     subcommands = docker.add_subparsers(dest="subcommand", metavar="build|push", required=True)
-    action(subcommands, "build", "build the images", context, registry, prune, full, platforms)
-    action(subcommands, "push", "push the built images", context, registry, full)
+    action(subcommands, "build", "build the image", context, registry, prune, platforms)
+    action(subcommands, "push", "push the built image", context, registry)
 
     action(actions, "deb", "build the Debian packages with docker", context)
     dist = action(actions, "dist", "write the release archives to dist/", every, dpkg, context)
@@ -65,18 +62,15 @@ def _parser():
     apt.add_argument("source", nargs="?", metavar="SOURCE", help="the directory of the packages (default: dist/)")
     apt.add_argument("dest", nargs="?", metavar="DEST", help="the directory of the repository (default: apt/)")
     action(actions, "setup", "build the image simple-ca-builder of apt", context)
-    sums = action(actions, "sums", "write the .sha256 files of a directory")
-    sums.add_argument("directory", nargs="?", metavar="DIR", help="the directory (default: dist/)")
-    sums.add_argument("pattern", nargs="?", metavar="GLOB", help='the files, such as "*.deb" (default: "*")')
-    publish = action(actions, "publish", "run dist, apt, sums and docker build in turn",
-                     every, key, passphrase, context, registry, prune, platforms)
-    source = publish.add_mutually_exclusive_group()
-    source.add_argument("--full", nargs="*", metavar="DIR",
-                        help=f"{full_help}; dist builds the archives of every platform")
-    source.add_argument("--download", nargs="*", metavar="DIR", dest="download_dirs",
-                        help="as --full, with the archives and the Debian packages dist downloads from GitHub")
-    publish.add_argument("--glob", help="the files sums writes the sum files of")
-    publish.add_argument("--push", action="store_true", help="also push the images")
+    site = action(actions, "site", "write the guides, the release archives of dist/ and the apt repository of apt/ "
+                                   "as a web site", serve)
+    site.add_argument("dest", nargs="?", metavar="DEST", help="the directory of the site (default: site/)")
+    publish = action(actions, "publish", "run dist, apt, site and docker build in turn",
+                     key, passphrase, context, registry, prune, serve, platforms)
+    publish.add_argument("--download", action="store_true",
+                         help="dist downloads the archives and the Debian packages of the release from GitHub "
+                              "instead of building them for every platform")
+    publish.add_argument("--push", action="store_true", help="also push the image")
     return parser
 
 
@@ -89,34 +83,17 @@ def parse_arguments(argv=None):
     # Every attribute an action reads, for the actions that do not take its option.
     for name, default in (("subcommand", ""), ("platform", None), ("self_contained", False), ("push", False),
                           ("prune", False), ("dpkg", False), ("all_platforms", False), ("registry", None),
-                          ("context", None), ("key", None), ("passphrase_file", None), ("glob", None),
-                          ("full", None), ("download", False), ("download_dirs", None), ("source", None),
-                          ("dest", None), ("directory", None), ("pattern", None)):
+                          ("context", None), ("key", None), ("passphrase_file", None), ("serve", False),
+                          ("download", False), ("source", None), ("dest", None), ("directory", None)):
         if not hasattr(args, name):
             setattr(args, name, default)
     action = args.action
 
-    # --download of publish has dist download the files, --full has it build them for every platform.
-    if args.download_dirs is not None:
-        args.download = True
-    if action == "publish" and args.full is not None:
+    # publish has dist build the files of every platform, unless it downloads them.
+    if action == "publish":
         args.all_platforms = True
 
-    # --full and --download take up to two directories right after them; the rest are the platforms.
-    args.full_dirs = None
-    given = args.full if args.full is not None else args.download_dirs
-    if given is not None:
-        dirs = 0
-        while dirs < min(2, len(given)) and os.path.isdir(given[dirs]):
-            dirs += 1
-        args.full_dirs = [pathlib.Path(name).resolve() for name in given[:dirs]]
-        rest = given[dirs:]
-        if len(rest) > 1 or (rest and (args.platform is not None or args.subcommand == "push")):
-            parser.error(f"unrecognized arguments: {' '.join(rest)}")
-        if rest:
-            args.platform = rest[0]
-
-    # publish runs dist, apt, sums and docker build, and takes their options.
+    # publish runs dist, apt, site and docker build, and takes their options.
     image_build = action == "publish" or args.subcommand == "build"
     apt_build = action in ("apt", "publish")
     image_push = args.subcommand == "push"
@@ -133,15 +110,12 @@ def parse_arguments(argv=None):
 
     for value, message in ((args.key, "--key needs a file"),
                            (args.passphrase_file, "--passphrase-file needs a file"),
-                           (args.glob, "--glob needs a glob"),
                            (args.registry, "--registry needs a registry"),
                            (args.context, "--context needs a Docker context")):
         if value == "":
             parser.error(message)
     if apt_build and args.key is None:
         parser.error(f"{action} needs the signing key: give --key FILE or export SIMPLE_CA_GPG_KEY_FILE")
-    if image_push and args.full_dirs:
-        parser.error("--full of docker push takes no directory")
     if image_push and args.registry is None:
         parser.error("docker push needs the registry: give --registry or export SIMPLE_CA_REGISTRY")
 

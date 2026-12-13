@@ -289,7 +289,7 @@ func TestSubordinateAuthority(t *testing.T) {
 		}
 	}
 
-	server := httptest.NewServer(newServeMux(root, false, true))
+	server := httptest.NewServer(newServeMux(root, true))
 	defer server.Close()
 	client404 := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	for _, c := range []struct {

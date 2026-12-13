@@ -3,9 +3,8 @@
 import fnmatch
 import hashlib
 import os
-import pathlib
 
-from .context import ROOT, fail, written
+from .context import written
 
 
 def write_sums(directory, pattern):
@@ -22,14 +21,3 @@ def write_sums(directory, pattern):
             sum_file.write_bytes(line)
             written(f"{name}.sha256")
 
-
-def write_directory_sums(directory, pattern):
-    """Write the sum files of an existing directory for pattern."""
-    if not directory.exists():
-        fail(f"sums: {directory} does not exist")
-    write_sums(directory, pattern)
-
-
-def sums(args):
-    """Write the sum files of DIR, dist/ by default, for GLOB, "*" by default."""
-    write_directory_sums(pathlib.Path(args.directory or ROOT / "dist").resolve(), args.pattern or "*")

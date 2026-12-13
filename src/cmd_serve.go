@@ -28,9 +28,11 @@ import (
 	"log"
 	"log/slog"
 	"net/netip"
+	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -68,9 +70,10 @@ func runServeContext(ctx context.Context, args []string) error {
 	port := fs.Int("port", 8080, "TCP `port` to listen on")
 	tlsCert := fs.String("tls-cert", "", "serve HTTPS with the certificate chain in this PEM `file` (default: $SIMPLE_CA_TLS_CERT)")
 	tlsKey := fs.String("tls-key", "", "private key of --tls-cert, a PEM `file` (default: $SIMPLE_CA_TLS_KEY)")
-	docs := fs.Bool("docs", false, "serve the guides of simple-ca at /docs/")
-	downloads := fs.String("downloads", "", "serve the files of this `directory` with a matching NAME.sha256 at /downloads/")
-	packages := fs.String("packages", "", "serve this apt repository `directory` at /apt/")
+	site := fs.String("site", "", "the `site` of the guides, the downloads and the apt repository: the directory ./build.py\n"+
+		"site --serve wrote, served at /docs/, /downloads/ and /apt/, or the http:// or https://\n"+
+		"address of the site on another web server, which the pages link (default: serve.site of\n"+
+		"simple-ca.json)")
 	logRequests := fs.Bool("request-log", false, "log each request (default: serve.request_log of simple-ca.json)")
 	webui := fs.Bool("webui", false, "serve the token page at /tokens/, the certificate page at /certificates/, the\n"+
 		"audit page at /audit/ and the secret page at /secrets/")
@@ -92,12 +95,6 @@ func runServeContext(ctx context.Context, args []string) error {
 	if *tlsCert, *tlsKey, err = resolveTLS(*tlsCert, *tlsKey); err != nil {
 		return err
 	}
-	for option, dir := range map[string]string{"--downloads": *downloads, "--packages": *packages} {
-		if info, err := os.Stat(dir); dir != "" && (err != nil || !info.IsDir()) {
-			return fmt.Errorf("%s: %q is not a directory", option, dir)
-		}
-	}
-	downloadsDir, packagesDir = *downloads, *packages
 	dir := cli.ResolveCADir(*caDir)
 	if err := simpleca.CheckOperable(dir); err != nil {
 		return err
@@ -126,12 +123,29 @@ func runServeContext(ctx context.Context, args []string) error {
 	if err := oidc.Check(rootDir, cfg); err != nil {
 		return err
 	}
-	if *docs {
-		if _, err := docsPages(docsSite); err != nil {
-			return fmt.Errorf("--docs: %w", err)
-		}
+	// The site is an address with a scheme, else a directory, one of serve.site relative to rootDir.
+	siteValue, option := *site, "--site"
+	if !given["site"] {
+		siteValue, option = cfg.Serve.Site, fmt.Sprintf("serve.site of %q", cfg.Path)
 	}
-	option := "--trusted-proxy"
+	siteDir, siteURL = "", ""
+	switch {
+	case siteValue == "":
+	case strings.HasPrefix(siteValue, "http://") || strings.HasPrefix(siteValue, "https://"):
+		if u, err := url.Parse(siteValue); err != nil || u.Host == "" || u.RawQuery != "" || u.Fragment != "" {
+			return fmt.Errorf("%s: %q is not an address such as https://simple-ca.example.org/", option, siteValue)
+		}
+		siteURL = strings.TrimSuffix(siteValue, "/") + "/"
+	default:
+		if !given["site"] && !filepath.IsAbs(siteValue) {
+			siteValue = filepath.Join(rootDir, siteValue)
+		}
+		if info, err := os.Stat(siteValue); err != nil || !info.IsDir() {
+			return fmt.Errorf("%s: %q is not a directory", option, siteValue)
+		}
+		siteDir = siteValue
+	}
+	option = "--trusted-proxy"
 	if !given["trusted-proxy"] {
 		proxies, option = cfg.Serve.TrustedProxies, fmt.Sprintf("serve.trusted_proxies of %q", cfg.Path)
 	}
@@ -163,7 +177,7 @@ func runServeContext(ctx context.Context, args []string) error {
 	log.SetFlags(0)
 	log.SetOutput(logWriter{})
 
-	mux := newServeMux(rootDir, *docs, *webui)
+	mux := newServeMux(rootDir, *webui)
 	var purging sync.WaitGroup
 	purge, endPurge := context.WithCancel(ctx)
 	defer endPurge()
@@ -175,17 +189,15 @@ func runServeContext(ctx context.Context, args []string) error {
 				[2]string{"secrets", secretsPath}, [2]string{"audit", auditPagePath})
 		}
 		pages = append(pages, [2]string{"help", helpPath})
-		if *docs {
-			pages = append(pages, [2]string{"docs", docsPath})
-		}
-		if downloadsDir != "" {
-			pages = append(pages, [2]string{"downloads", downloadsPath})
-		}
-		if packagesDir != "" {
-			pages = append(pages, [2]string{"apt", aptPath})
-		}
 		for _, p := range pages {
 			slog.Info("serve.page", "page", p[0], "url", origin+p[1])
+		}
+		for _, p := range [][2]string{{"docs", docsPath}, {"downloads", downloadsPath}, {"apt", aptPath}} {
+			if siteDir != "" {
+				slog.Info("serve.page", "page", p[0], "url", origin+p[1])
+			} else if siteURL != "" {
+				slog.Info("serve.page", "page", p[0], "url", siteLink(p[1]))
+			}
 		}
 		if *webui {
 			if ip, err := netip.ParseAddr(*address); *tlsCert == "" && (err != nil || !ip.IsLoopback()) {

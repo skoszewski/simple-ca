@@ -25,6 +25,11 @@
           </div>
           {{- end}}
         </div>
+        {{- if .Site}}
+        <div class="border-b border-line">
+        {{template "landing" "/"}}
+        </div>
+        {{- end}}
         <div class="flex flex-wrap items-center justify-between gap-3 border-b border-accent-line bg-accent px-6 py-4">
           <div>
             <h2 class="text-base font-semibold text-accent-title">CA bundle</h2>

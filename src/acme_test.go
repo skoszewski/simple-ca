@@ -25,7 +25,7 @@ func TestServeACME(t *testing.T) {
 	if err := cert.MakeCA(caDir, "Servers CA", 0, "servers", "", "rsa"); err != nil {
 		t.Fatalf("makeCA issuing: %v", err)
 	}
-	server := httptest.NewServer(newServeMux(caDir, false, false))
+	server := httptest.NewServer(newServeMux(caDir, false))
 	defer server.Close()
 
 	resp, err := http.Get(server.URL + "/")

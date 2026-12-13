@@ -40,7 +40,7 @@ func TestCRLCreateCAURL(t *testing.T) {
 	if err := os.WriteFile(tokenFile, []byte(serversCRL+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	server := httptest.NewServer(newServeMux(caDir, false, false))
+	server := httptest.NewServer(newServeMux(caDir, false))
 	defer server.Close()
 	t.Setenv("SIMPLE_CA_TOKEN_FILE", "")
 	number := func(dir string) int64 {

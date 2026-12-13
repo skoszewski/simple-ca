@@ -93,7 +93,7 @@ func TestAuthGuard(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	server := httptest.NewServer(newServeMux(rootDir, false, true))
+	server := httptest.NewServer(newServeMux(rootDir, true))
 	defer server.Close()
 	call := func(method, path, token, body string) *http.Response {
 		t.Helper()

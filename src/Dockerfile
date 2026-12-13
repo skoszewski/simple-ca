@@ -22,7 +22,6 @@ COPY cmd/simple-ca-wif ./cmd/simple-ca-wif
 COPY pkg ./pkg
 COPY assets ./assets
 COPY templates ./templates
-COPY docs ./docs
 ARG VERSION=""
 ENV CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH}
 RUN --mount=type=tmpfs,target=/tmp \

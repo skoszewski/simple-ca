@@ -1,0 +1,64 @@
+// MIT License
+//
+// Copyright (c) 2026 Slawomir Koszewski
+//
+// Permission is hereby granted, free of charge, to any person obtaining a copy
+// of this software and associated documentation files (the "Software"), to deal
+// in the Software without restriction, including without limitation the rights
+// to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+// copies of the Software, and to permit persons to whom the Software is
+// furnished to do so, subject to the following conditions:
+//
+// The above copyright notice and this permission notice shall be included in all
+// copies or substantial portions of the Software.
+//
+// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+// IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+// FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+// AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+// LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+// OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+// SOFTWARE.
+
+package main
+
+import (
+	"log/slog"
+	"net/http"
+	"os"
+	"strings"
+)
+
+// docsPath, downloadsPath and aptPath are the routes of the guides, the downloads and the apt
+// repository of serve --site with a directory.
+const (
+	docsPath      = "/docs/"
+	downloadsPath = "/downloads/"
+	aptPath       = "/apt/"
+)
+
+// siteDir is the directory of the site serve serves at docsPath, downloadsPath and aptPath, written
+// by ./build.py site --serve, and siteURL the address of the site on another web server, ending in
+// /, that the footer of the pages links; at most one of them is set.
+var siteDir, siteURL string
+
+// siteHandler serves the files and directories of siteDir, opened on each request, at their paths
+// below it, so that a request leaving siteDir, by .. or a symbolic link, is refused.
+var siteHandler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	root, err := os.OpenRoot(siteDir)
+	if err != nil {
+		slog.Error("serve.error", "path", r.URL.Path, "error", err.Error())
+		http.Error(w, "could not read the site", http.StatusInternalServerError)
+		return
+	}
+	defer root.Close()
+	http.FileServerFS(root.FS()).ServeHTTP(w, r)
+})
+
+// siteLink returns the address of the directory dir of siteURL, or nothing without siteURL.
+func siteLink(dir string) string {
+	if siteURL == "" {
+		return ""
+	}
+	return siteURL + strings.TrimPrefix(dir, "/")
+}

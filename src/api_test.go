@@ -303,7 +303,7 @@ func TestAPISign(t *testing.T) {
 	withIP := csr("ip", "-subj", "/CN=web.example.com", "-addext", "subjectAltName=IP:192.0.2.1")
 	withO := csr("org", "-subj", "/O=Example/CN=web.example.com")
 
-	server := httptest.NewServer(newServeMux(caDir, false, false))
+	server := httptest.NewServer(newServeMux(caDir, false))
 	defer server.Close()
 	post := func(path, token, contentType, body string) (int, map[string]string) {
 		t.Helper()
@@ -696,7 +696,7 @@ func TestSetupCodeRequests(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	server := httptest.NewServer(newServeMux(caDir, false, false))
+	server := httptest.NewServer(newServeMux(caDir, false))
 	defer server.Close()
 	start := make(chan struct{})
 	statuses := make(chan int, 8)
@@ -773,7 +773,7 @@ func TestSetupCode(t *testing.T) {
 	}
 
 	// The code is exchanged once, in any letter case and without dashes, for a JWT that signs.
-	server := httptest.NewServer(newServeMux(caDir, false, false))
+	server := httptest.NewServer(newServeMux(caDir, false))
 	defer server.Close()
 	exchange := func(code string) (int, map[string]any) {
 		t.Helper()
@@ -1052,7 +1052,7 @@ func TestTokenAccessAcrossCAs(t *testing.T) {
 		}
 	}
 
-	server := httptest.NewServer(newServeMux(rootDir, false, true))
+	server := httptest.NewServer(newServeMux(rootDir, true))
 	defer server.Close()
 	do := func(method, target, token, contentType, body string) (int, map[string]any) {
 		t.Helper()
@@ -1409,7 +1409,7 @@ func TestAPISignStoresCertificates(t *testing.T) {
 	if err != nil {
 		t.Fatalf("makeToken viewer: %v", err)
 	}
-	server := httptest.NewServer(newServeMux(caDir, false, true))
+	server := httptest.NewServer(newServeMux(caDir, true))
 	defer server.Close()
 
 	do := func(method, path, token string, body any) (int, map[string]any) {
@@ -1532,7 +1532,7 @@ func TestAPISignCA(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	server := httptest.NewServer(newServeMux(caDir, false, true))
+	server := httptest.NewServer(newServeMux(caDir, true))
 	defer server.Close()
 
 	do := func(path, token, body string) (int, map[string]any) {
@@ -1707,7 +1707,7 @@ func TestAPICRL(t *testing.T) {
 	webuiOnly := newToken(caDir, "webui-only", "tokens", "certs")
 	signer := newToken(caDir, "signer", "sign")
 
-	server := httptest.NewServer(newServeMux(caDir, false, false))
+	server := httptest.NewServer(newServeMux(caDir, false))
 	defer server.Close()
 	post := func(path, token, contentType, body string) (int, map[string]json.RawMessage) {
 		t.Helper()

@@ -114,15 +114,16 @@
       {{.}}
     </style>
     {{- end}}
-    <script src="/assets/webui/theme.js"></script>
-    <script src="/assets/webui/time.js"></script>
+    <script src="{{asset "webui/theme.js"}}"></script>
+    <script src="{{asset "webui/time.js"}}"></script>
     <script src="{{tailwind}}"></script>
 {{- end}}
 
 {{/* A time, in UTC, that time.js shows in the local time zone of the browser. */}}
 {{define "time"}}<time datetime="{{.UTC.Format "2006-01-02T15:04:05Z07:00"}}">{{.UTC.Format "2006-01-02 15:04:05 MST"}}</time>{{end}}
 
-{{/* The version of simple-ca, below the content of every page, with the switch of the theme. */}}
+{{/* The version of simple-ca, below the content of every page, with the links of the guides, the downloads
+     and the apt repository of a site on another web server, and the switch of the theme. */}}
 {{define "version" -}}
       <p class="mt-6 flex items-center justify-center gap-3 text-xs text-muted">
         <span>simple-ca {{version}}</span>
@@ -130,7 +131,7 @@
         <a class="hover:text-ink hover:underline" href="{{.}}">Signing help</a>
         {{- end}}
         {{- with docsLink}}
-        <a class="hover:text-ink hover:underline" href="{{.}}" target="_blank" rel="noopener">Documentation</a>
+        <a class="hover:text-ink hover:underline" href="{{.}}">Documentation</a>
         {{- end}}
         {{- with downloadsLink}}
         <a class="hover:text-ink hover:underline" href="{{.}}">Downloads</a>
@@ -140,4 +141,37 @@
         {{- end}}
         <button type="button" data-theme-switch aria-label="Theme" class="rounded-full border border-line p-1.5 hover:bg-subtle hover:text-ink"></button>
       </p>
+{{- end}}
+
+{{/* The introduction of simple-ca with the buttons of the downloads and the apt repository, centered and
+     each at most 33rem wide, the links below the address of the top of the site it is given; the root
+     page of serve --site and the landing page of a site of its own show it. */}}
+{{define "landing" -}}
+        <div class="space-y-5 px-6 py-5 text-sm">
+          <p><code class="font-mono">simple-ca</code> creates and manages a simple certificate authority: a root
+            CA, issuing CAs, server and user certificates, PKCS#12 bundles, revocation and CRLs. It is a single
+            executable using Go's native cryptography, and runs no other program.</p>
+          <p><code class="font-mono">simple-ca serve</code> publishes the CA certificates and CRLs over HTTP,
+            and is an ACME server and a certificate signing API for the CAs.</p>
+          <div class="grid justify-center gap-4 sm:grid-cols-[repeat(2,minmax(0,33rem))]">
+            <a href="{{.}}downloads/"
+              class="group block rounded-xl border border-accent-line bg-accent px-5 py-4 hover:border-link">
+              <span class="flex items-center gap-2 text-base font-semibold text-accent-title">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"
+                  stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>
+                Downloads</span>
+              <span class="mt-1 block text-accent-ink">The archives of the programs for Linux, macOS and
+                Windows, with their SHA-256 sums.</span>
+            </a>
+            <a href="{{.}}apt/"
+              class="group block rounded-xl border border-accent-line bg-accent px-5 py-4 hover:border-link">
+              <span class="flex items-center gap-2 text-base font-semibold text-accent-title">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"
+                  stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 8l-9-5-9 5 9 5 9-5zM3 8v8l9 5 9-5V8M12 13v8"/></svg>
+                Apt Repository</span>
+              <span class="mt-1 block text-accent-ink">The signed repository of the Debian packages for
+                Debian and Ubuntu, with the commands that add it.</span>
+            </a>
+          </div>
+        </div>
 {{- end}}

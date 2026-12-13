@@ -60,7 +60,8 @@ const (
 // of serve loads picker.js, oidc.js and sign.js, its setup code page picker.js, oidc.js and
 // setup.js, its secret page "Get a secret" picker.js and get-secret.js, its page "Describe a token" picker.js
 // and token-describe.js, its OIDC callback page oidc.js, its index page picker.js, with webui oidc.js and login.js, index.js and
-// copy.js, its downloads and apt pages copy.js, and its guides copy.js and outline.js.
+// copy.js, and the pages of ./build.py site copy.js and outline.js, which serve --site serves from
+// here.
 //
 //go:embed assets/webui/*.js
 var webuiScripts embed.FS
@@ -305,19 +306,16 @@ type pageLink struct {
 	Href  string `json:"href"`
 }
 
-// apiLinks answers GET /api/links with the links of the index page: those of the public pages to a
-// request without a bearer token, and with a valid token of the root CA or an issuing CA, used from
+// apiLinks answers GET /api/links with the links of the index page: those of the public pages, after
+// the guides of siteDir, to a request without a bearer token, and with a valid token of the root CA or an issuing CA, used from
 // a client it allows, also those of the pages of webui, with the name, the CA and the attributes of
 // the token, and with the scope self-cert the page of its user certificate. A token refused is answered as the
 // pages answer it.
 func apiLinks(w http.ResponseWriter, r *http.Request, rootDir string, webui bool) {
 	links := []pageLink{{"Set up a token", "/token-setup"}, {"Get a secret", "/get-secret"},
 		{"Describe a token", "/token-describe"}}
-	if downloadsDir != "" {
-		links = append(links, pageLink{"Downloads", downloadsPath})
-	}
-	if packagesDir != "" {
-		links = append(links, pageLink{"Apt", aptPath})
+	if siteDir != "" {
+		links = append([]pageLink{{"Documentation", docsPath}}, links...)
 	}
 	answer := struct {
 		User      string      `json:"user,omitempty"`

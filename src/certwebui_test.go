@@ -41,7 +41,7 @@ func TestCertWebUI(t *testing.T) {
 	if err != nil {
 		t.Fatalf("makeToken: %v", err)
 	}
-	server := httptest.NewServer(newServeMux(caDir, false, true))
+	server := httptest.NewServer(newServeMux(caDir, true))
 	prefix := "/certificates"
 	defer server.Close()
 	call := func(key, method, path string, body any) (int, map[string]any) {

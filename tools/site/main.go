@@ -1,17 +1,26 @@
-// Command docs-html compiles the guides of simple-ca, the Markdown files of a docs directory, to the
-// html/template pages that serve --docs serves at /docs/. Each page has the menu of the guides, in the
-// order of the list under "## Documentation" of README.md beside the docs directory, and the outline of
-// its own headings.
+// Command site writes the web pages of simple-ca to a site directory: the guides, the Markdown files
+// of a docs directory, to docs/; the page of the archives of downloads/ to downloads/index.html; the
+// page of the apt repository of apt/ to apt/index.html; and, for a web server of its own, the
+// landing page index.html. Each guide has the menu of the guides, in the order of the list under
+// "## Documentation" of README.md beside the docs directory, and the outline of its own headings.
+// The pages share the colours and the footer of the pages of serve, the templates of theme.html.
 //
-// Usage: docs-html DOCS_DIR OUT_DIR
+// With --serve, the pages are those simple-ca serve --site serves: their links are absolute and
+// there is no landing page, which is the root page of serve. Without it, every link is relative, so
+// the site works at any path of a web server.
+//
+// Usage: site [--serve] VERSION DOCS_DIR SITE_DIR THEME_HTML
 package main
 
 import (
 	"bytes"
 	"cmp"
+	"embed"
 	"errors"
+	"flag"
 	"fmt"
 	"html"
+	"html/template"
 	"io/fs"
 	"maps"
 	"os"
@@ -314,13 +323,15 @@ func readMenu(readme string, guides map[string]*guide) ([]menuEntry, error) {
 	return menu, nil
 }
 
-// menuLink returns the link of the menu to the guide name, marked as the page shown for current.
+// menuLink returns the link of the menu to the guide name from the page of the guide current, marked
+// as the page shown when it is that guide.
 func menuLink(name, label, current string) string {
+	href := strings.Repeat("../", strings.Count(current, "/")) + name + ".html"
 	if name == current {
-		return fmt.Sprintf(`<a aria-current="page" class="font-semibold text-ink" href="/docs/%s.html">%s</a>`, name,
+		return fmt.Sprintf(`<a aria-current="page" class="font-semibold text-ink" href="%s">%s</a>`, href,
 			html.EscapeString(label))
 	}
-	return fmt.Sprintf(`<a class="text-link hover:underline" href="/docs/%s.html">%s</a>`, name, html.EscapeString(label))
+	return fmt.Sprintf(`<a class="text-link hover:underline" href="%s">%s</a>`, href, html.EscapeString(label))
 }
 
 // menuList returns the menu of the guides as a list, the guide current marked; a guide with guides
@@ -364,21 +375,96 @@ func outlineList(g *guide) string {
 	return b.String()
 }
 
-// page returns the html/template page of the guide g with the menu of the guides beside it on the left
-// and its outline on the right, both staying in view while the guide scrolls, and both above it on a
-// narrow screen; outline.js marks the section in view in the outline; every {{ of the page is written
-// so that it is shown and not run.
-func page(g *guide, menu []menuEntry) string {
+// pageFiles are the templates of the pages besides the guides' own: guide.html, a guide with the
+// menu and its outline; downloads.html, the archives; apt.html, the apt repository; and index.html,
+// the landing page.
+//
+//go:embed templates/*.html
+var pageFiles embed.FS
+
+// site is a site being written: its mode, the version of simple-ca its pages name, and the
+// templates of theme.html beside pageFiles, parsed once for each root of the pages.
+type site struct {
+	serve     bool
+	version   string
+	theme     string
+	templates map[string]*template.Template
+}
+
+// root returns the address of the top of the site from the page at the path name below it: / with
+// --serve, else the relative path up to it, empty for a page at the top.
+func (s *site) root(name string) string {
+	if s.serve {
+		return "/"
+	}
+	return strings.Repeat("../", strings.Count(name, "/"))
+}
+
+// home returns the label of the link of the header back to the top of the site: the list of the CAs
+// of serve with --serve, else the landing page.
+func (s *site) home() string {
+	if s.serve {
+		return "All CAs"
+	}
+	return "Simple CA"
+}
+
+// write executes the template tmpl with data to the page at the path name below dir, with the
+// templates parsed for its root: asset and tailwind give the addresses of the scripts below
+// assets/ from there, version the version of the site, and helpLink, docsLink, downloadsLink and
+// aptLink nothing, so that the footer of theme.html shows the version and the theme switch alone.
+func (s *site) write(dir, name, tmpl string, data any) error {
+	root := s.root(name)
+	t := s.templates[root]
+	if t == nil {
+		empty := func() string { return "" }
+		var err error
+		t, err = template.New("").Funcs(template.FuncMap{
+			"asset":         func(name string) string { return root + "assets/" + name },
+			"tailwind":      func() string { return root + "assets/tailwindcss-browser-4.3.3.js" },
+			"version":       func() string { return s.version },
+			"helpLink":      empty,
+			"docsLink":      empty,
+			"downloadsLink": empty,
+			"aptLink":       empty,
+		}).Parse(s.theme)
+		if err == nil {
+			t, err = t.ParseFS(pageFiles, "templates/*.html")
+		}
+		if err != nil {
+			return err
+		}
+		s.templates[root] = t
+	}
+	var b bytes.Buffer
+	if err := t.ExecuteTemplate(&b, tmpl, data); err != nil {
+		return err
+	}
+	target := filepath.Join(dir, filepath.FromSlash(name))
+	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(target, b.Bytes(), 0o644)
+}
+
+// guidePage is the data of guide.html: the title of the guide, the version and the link back to the
+// top of the site, the address of the top, the menu and the outline of the guide, and its content,
+// which on a narrow screen starts with the menu and the outline.
+type guidePage struct {
+	Title, Version, Home, Root string
+	Nav, Outline, Content      template.HTML
+}
+
+// newGuidePage returns the data of the page of the guide g, at the path name below the site.
+func (s *site) newGuidePage(g *guide, menu []menuEntry, name string) guidePage {
 	nav := menuList(menu, g.name)
 	outline := outlineList(g)
-	title := html.EscapeString(g.title)
 	narrow := `<details class="rounded-lg border border-line px-4 py-2 lg:hidden">
 <summary class="cursor-pointer font-semibold">Guides</summary>
 <nav aria-label="Guides" class="mt-2">
 ` + nav + `</nav>
 </details>
 `
-	wide := ""
 	if outline != "" {
 		narrow += `<details class="rounded-lg border border-line px-4 py-2 xl:hidden">
 <summary class="cursor-pointer font-semibold">On this page</summary>
@@ -386,58 +472,98 @@ func page(g *guide, menu []menuEntry) string {
 ` + outline + `</nav>
 </details>
 `
-		wide = `        <aside class="hidden w-64 shrink-0 border-l border-line px-4 py-5 text-sm xl:block">
-          <nav aria-label="On this page" class="sticky top-4 max-h-[calc(100vh-2rem)] overflow-y-auto">
-<p class="mb-2 font-semibold">On this page</p>
-` + outline + `          </nav>
-        </aside>
-`
 	}
-	content := strings.ReplaceAll(narrow+g.body, "{{", `{{"{{"}}`)
-	nav = strings.ReplaceAll(nav, "{{", `{{"{{"}}`)
-	wide = strings.ReplaceAll(wide, "{{", `{{"{{"}}`)
-	return `<!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>` + title + ` - {{.Title}} - simple-ca</title>
-    {{template "theme" .Theme}}
-  </head>
-  <body class="min-h-screen bg-page text-ink">
-    <div class="mx-auto max-w-5xl px-4 py-10 sm:py-16 xl:w-11/12 xl:max-w-[160rem] 2xl:w-5/6">
-      <div class="overflow-clip rounded-2xl border border-line bg-card shadow-lg">
-        <div class="bg-head px-6 py-4 text-head-ink">
-          <h1 class="text-xl font-semibold">` + title + `</h1>
-          <p class="mt-1 text-sm text-head-muted">{{.Title}}, served by simple-ca</p>
-          <div class="mt-2 flex flex-wrap gap-4">
-            <a class="text-sm text-head-link hover:underline" href="/">All CAs</a>
-          </div>
-        </div>
-        <div class="lg:flex">
-        <aside class="hidden w-64 shrink-0 border-r border-line px-4 py-5 text-sm lg:block">
-          <nav aria-label="Guides" class="sticky top-4 max-h-[calc(100vh-2rem)] overflow-y-auto">
-<p class="mb-2 font-semibold">Guides</p>
-` + nav + `          </nav>
-        </aside>
-        <main class="min-w-0 flex-1 space-y-4 px-6 py-5 text-sm">
-` + content + `        </main>
-` + wide + `        </div>
-      </div>
-      {{template "version"}}
-    </div>
-    <script src="/assets/webui/copy.js"></script>
-    <script src="/assets/webui/outline.js"></script>
-  </body>
-</html>
-`
+	return guidePage{g.title, s.version, s.home(), s.root(name), template.HTML(nav), template.HTML(outline),
+		template.HTML(narrow + g.body)}
 }
 
-// run compiles the guides of docsDir and writes their pages to outDir, and the page of the first guide of
-// the menu again as index.html, after checking that every relative link points to a file, guide or
-// heading that exists and that the menu of README.md beside docsDir lists every guide; it writes
-// nothing when one check fails.
-func run(docsDir, outDir string) error {
+// download is a file of the downloads page: its name, its size and its SHA-256.
+type download struct {
+	Name, Size, SHA256 string
+}
+
+// sizeText returns size in bytes as B, KiB, MiB or GiB, with one decimal above B.
+func sizeText(size int64) string {
+	text := fmt.Sprintf("%d B", size)
+	for i, unit := range []string{"KiB", "MiB", "GiB"} {
+		if size < 1<<(10*(i+1)) {
+			break
+		}
+		text = fmt.Sprintf("%.1f %s", float64(size)/float64(int64(1)<<(10*(i+1))), unit)
+	}
+	return text
+}
+
+// readDownloads returns the files of dir that have a NAME.sha256 beside them, by name, with the
+// SHA-256 of that file; it fails when a sum file is not the line sha256sum writes for its file.
+func readDownloads(dir string) ([]download, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	var files []download
+	for _, e := range entries {
+		name := e.Name()
+		if !e.Type().IsRegular() || strings.HasPrefix(name, ".") || strings.HasSuffix(name, ".sha256") {
+			continue
+		}
+		sum, err := os.ReadFile(filepath.Join(dir, name+".sha256"))
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		fields := strings.Fields(string(sum))
+		if len(fields) != 2 || len(fields[0]) != 64 || strings.TrimPrefix(fields[1], "*") != name {
+			return nil, fmt.Errorf("%s.sha256: not the SHA-256 line of %s", filepath.Join(dir, name), name)
+		}
+		info, err := e.Info()
+		if err != nil {
+			return nil, err
+		}
+		files = append(files, download{name, sizeText(info.Size()), fields[0]})
+	}
+	return files, nil
+}
+
+// readPackages returns the names of the packages of the apt index file, sorted, each once.
+func readPackages(index string) ([]string, error) {
+	content, err := os.ReadFile(index)
+	if err != nil {
+		return nil, err
+	}
+	var packages []string
+	for line := range strings.Lines(string(content)) {
+		if name, ok := strings.CutPrefix(strings.TrimSpace(line), "Package: "); ok && !slices.Contains(packages, name) {
+			packages = append(packages, name)
+		}
+	}
+	slices.Sort(packages)
+	return packages, nil
+}
+
+// aptCommands returns the commands adding the repository below $BASE_URL/apt and installing
+// packages, after the line setting BASE_URL, which the page writes.
+func aptCommands(packages []string) string {
+	commands := "sudo install -d -m 0755 /etc/apt/keyrings\n" +
+		"sudo curl -fsSL -o /etc/apt/keyrings/simple-ca.asc \"$BASE_URL/apt/key.asc\"\n" +
+		"echo \"deb [signed-by=/etc/apt/keyrings/simple-ca.asc] $BASE_URL/apt ./\" |\n" +
+		"  sudo tee /etc/apt/sources.list.d/simple-ca.list\n" +
+		"sudo apt-get update\n"
+	if len(packages) > 0 {
+		commands += "sudo apt-get install " + strings.Join(packages, " ") + "\n"
+	}
+	return commands
+}
+
+// run compiles the guides of docsDir and writes the pages of the site to siteDir: the guides to
+// docs/, replacing it, with the page of the first guide of the menu again as docs/index.html; the
+// downloads page when siteDir has downloads/, the apt page when it has apt/Packages, and the landing
+// page without --serve. It checks first that every relative link of the guides points to a file,
+// guide or heading that exists, that the menu of README.md beside docsDir lists every guide, and
+// that the sum files of downloads/ are sound, and writes nothing when one check fails.
+func run(s *site, docsDir, siteDir string) error {
 	root := filepath.Dir(filepath.Clean(docsDir))
 	guides := map[string]*guide{}
 	err := filepath.WalkDir(docsDir, func(p string, d fs.DirEntry, err error) error {
@@ -493,38 +619,70 @@ func run(docsDir, outDir string) error {
 	if len(menu) == 0 {
 		return errors.New("the list under \"## Documentation\" of README.md links no guide")
 	}
-
-	if err := os.MkdirAll(outDir, 0o755); err != nil {
+	files, err := readDownloads(filepath.Join(siteDir, "downloads"))
+	hasDownloads := !errors.Is(err, fs.ErrNotExist)
+	if err != nil && hasDownloads {
 		return err
 	}
-	err = filepath.WalkDir(outDir, func(p string, d fs.DirEntry, err error) error {
-		if err == nil && !d.IsDir() && filepath.Ext(p) == ".html" {
-			err = os.Remove(p)
-		}
+	packages, err := readPackages(filepath.Join(siteDir, "apt", "Packages"))
+	hasApt := !errors.Is(err, fs.ErrNotExist)
+	if err != nil && hasApt {
 		return err
-	})
-	if err != nil {
+	}
+
+	if err := os.RemoveAll(filepath.Join(siteDir, "docs")); err != nil {
 		return err
 	}
 	for name, g := range guides {
-		target := filepath.Join(outDir, filepath.FromSlash(name)+".html")
-		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-			return err
-		}
-		if err := os.WriteFile(target, []byte(page(g, menu)), 0o644); err != nil {
+		page := "docs/" + name + ".html"
+		if err := s.write(siteDir, page, "guide.html", s.newGuidePage(g, menu, page)); err != nil {
 			return err
 		}
 	}
-	return os.WriteFile(filepath.Join(outDir, "index.html"), []byte(page(guides[menu[0].name], menu)), 0o644)
+	if err := s.write(siteDir, "docs/index.html", "guide.html", s.newGuidePage(guides[menu[0].name], menu, "docs/index.html")); err != nil {
+		return err
+	}
+	if hasDownloads {
+		err := s.write(siteDir, "downloads/index.html", "downloads.html", struct {
+			Version, Home, Root string
+			Files               []download
+		}{s.version, s.home(), s.root("downloads/index.html"), files})
+		if err != nil {
+			return err
+		}
+	}
+	if hasApt {
+		err := s.write(siteDir, "apt/index.html", "apt.html", struct {
+			Version, Home, Root, Commands string
+			Packages                      []string
+		}{s.version, s.home(), s.root("apt/index.html"), aptCommands(packages), packages})
+		if err != nil {
+			return err
+		}
+	}
+	if s.serve {
+		return nil
+	}
+	return s.write(siteDir, "index.html", "index.html", struct{ Version, Root string }{s.version, ""})
 }
 
 func main() {
-	if len(os.Args) != 3 {
-		fmt.Fprintln(os.Stderr, "usage: docs-html DOCS_DIR OUT_DIR")
+	serve := flag.Bool("serve", false, "write the pages simple-ca serve --site serves, with absolute links and no landing page")
+	flag.Usage = func() {
+		fmt.Fprintln(flag.CommandLine.Output(), "usage: site [--serve] VERSION DOCS_DIR SITE_DIR THEME_HTML")
+		flag.PrintDefaults()
+	}
+	flag.Parse()
+	if flag.NArg() != 4 {
+		flag.Usage()
 		os.Exit(2)
 	}
-	if err := run(os.Args[1], os.Args[2]); err != nil {
-		fmt.Fprintln(os.Stderr, "docs-html:", err)
+	theme, err := os.ReadFile(flag.Arg(3))
+	if err == nil {
+		err = run(&site{*serve, flag.Arg(0), string(theme), map[string]*template.Template{}}, flag.Arg(1), flag.Arg(2))
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "site:", err)
 		os.Exit(1)
 	}
 }

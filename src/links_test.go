@@ -63,7 +63,7 @@ func TestAPILinks(t *testing.T) {
 	short := []string{"/token-setup", "/get-secret", "/token-describe"}
 	full := append(slices.Clone(short), tokensPath, certsPath, secretsPath, auditPagePath)
 
-	withWebUI := httptest.NewServer(newServeMux(caDir, false, true))
+	withWebUI := httptest.NewServer(newServeMux(caDir, true))
 	defer withWebUI.Close()
 	if status, a := get(withWebUI, ""); status != http.StatusOK || !slices.Equal(hrefs(a), short) || a.User != "" || a.UserToken != nil {
 		t.Errorf("without a token: %d %v %q, want the short list and no user", status, hrefs(a), a.User)
@@ -81,16 +81,16 @@ func TestAPILinks(t *testing.T) {
 	}
 
 	// Without webui, a valid token gets the public links alone.
-	without := httptest.NewServer(newServeMux(caDir, false, false))
+	without := httptest.NewServer(newServeMux(caDir, false))
 	defer without.Close()
 	if status, a := get(without, token); status != http.StatusOK || !slices.Equal(hrefs(a), short) || a.User != "alice" {
 		t.Errorf("without webui, with a valid token: %d %v %q, want the short list", status, hrefs(a), a.User)
 	}
 
-	// The downloads and the apt repository are public links, with their directories.
-	t.Cleanup(func() { downloadsDir, packagesDir = "", "" })
-	downloadsDir, packagesDir = t.TempDir(), t.TempDir()
-	if _, a := get(withWebUI, ""); !slices.Equal(hrefs(a), append(slices.Clone(short), downloadsPath, aptPath)) {
-		t.Errorf("with downloads and packages, without a token: %v", hrefs(a))
+	// The guides of a site directory are the first public link.
+	t.Cleanup(func() { siteDir = "" })
+	siteDir = t.TempDir()
+	if _, a := get(withWebUI, ""); !slices.Equal(hrefs(a), append([]string{docsPath}, short...)) {
+		t.Errorf("with a site directory, without a token: %v", hrefs(a))
 	}
 }

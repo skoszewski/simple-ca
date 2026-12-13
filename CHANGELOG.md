@@ -1,5 +1,32 @@
 # Changelog
 
+## 1.37.0
+
+feature: the guides, the release archives and the apt repository are a web site that ./build.py site
+writes, which simple-ca serve --site serves or links, and serve drops --docs, --downloads
+and --packages.
+
+- `./build.py site [--serve] [DEST]` writes the site to `site/` or DEST: the guides in `docs/`, the
+  release archives of `dist/` with their sum files and their page in `downloads/`, and the apt
+  repository of `apt/` with its setup page in `apt/`. Without `--serve` its links are relative and
+  `index.html` describes simple-ca with the buttons Downloads and Apt Repository, for a web server
+  of its own; with `--serve` it is the site of `simple-ca serve --site`.
+- `simple-ca serve --site DIR` serves `/docs/`, `/downloads/` and `/apt/` from a site of `./build.py
+  site --serve`; the index page of the root CA shows the description of simple-ca with the two
+  buttons, and its header starts with Documentation.
+- `simple-ca serve --site URL` links the guides, the downloads and the apt repository of a site on
+  another web server below every page, as Documentation, Downloads and Apt.
+- `site` of the `serve` section of `simple-ca.json` sets the site of `serve`; a relative directory
+  is one of the root CA directory.
+- `serve --docs`, `--downloads` and `--packages` are removed, the executable no longer carries the
+  guides, and the Documentation link of the pages opens in the same tab.
+- The image `simple-ca-full` is no longer built: `./build.py docker build` and `docker push` lose
+  `--full`.
+- `./build.py docs` and `./build.py sums` are removed; `./build.py check` checks the links of the
+  guides, `./build.py publish` runs `dist`, `apt`, `site` and `docker build`, with `--serve` for
+  `site`, and loses `--full` and `--glob`, and `./build.py clean` removes `site/`.
+- MIGRATIONS.md describes the upgrade to 1.37.
+
 ## 1.36.0-3
 
 fix: a tag x.y.z-N is built and adds its Debian packages to the release vx.y.z, so 1.36.0-3

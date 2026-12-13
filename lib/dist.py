@@ -11,7 +11,6 @@ import urllib.request
 from .context import (CHANGELOG_SUMMARY, CHANGELOG_VERSION, DEB_REVISION, ENV, HOST, HOST_ARCH, ROOT, SRC,
                       UPSTREAM_VERSION, fail, run, scratch_dir, step, works, written)
 from .deb import DEB_PACKAGES, build_deb
-from .docs import docs
 from .go import PROGRAMS
 from .trust import build_trust
 
@@ -71,7 +70,6 @@ def dist(args):
                   for _, source in DEB_PACKAGES]
         _download(version, names, dist_dir)
         return
-    docs(args)
 
     # The platform of the host, or with --all every platform of the release workflow.
     targets = list(PLATFORMS) if args.all_platforms else [(HOST, HOST_ARCH)]

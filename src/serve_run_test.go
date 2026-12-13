@@ -6,7 +6,6 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/pem"
-	"errors"
 	"io"
 	"log"
 	"log/slog"
@@ -18,7 +17,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"testing/fstest"
 	"time"
 
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca"
@@ -111,7 +109,7 @@ func srvLogState(t *testing.T) {
 		log.SetOutput(os.Stderr)
 		log.SetFlags(log.LstdFlags)
 		simpleca.LogStream, requestLog, trustedProxies = stream, logRequests, nil
-		downloadsDir, packagesDir = "", ""
+		siteDir, siteURL = "", ""
 	})
 }
 
@@ -533,8 +531,10 @@ func TestRunServe(t *testing.T) {
 	}{
 		{[]string{"--bogus"}, ""},
 		{[]string{"--tls-cert", "c.pem"}, "must be given together"},
-		{[]string{"--downloads", file}, "--downloads: " + strconv.Quote(file) + " is not a directory"},
-		{[]string{"--packages", filepath.Join(caDir, "missing")}, "--packages: "},
+		{[]string{"--ca-dir", caDir, "--site", file}, "--site: " + strconv.Quote(file) + " is not a directory"},
+		{[]string{"--ca-dir", caDir, "--site", "https://"}, `--site: "https://" is not an address`},
+		{[]string{"--ca-dir", caDir, "--site", "https://site.example.com/?q"}, "is not an address"},
+		{[]string{"--ca-dir", srvMakeCA(t, `{"serve": {"site": "missing"}}`)}, "serve.site of "},
 		{[]string{"--ca-dir", t.TempDir()}, ""},
 		{[]string{"--ca-dir", badConfig}, "bogus"},
 		{[]string{"--ca-dir", badTheme}, themeFile},
@@ -550,18 +550,9 @@ func TestRunServe(t *testing.T) {
 		trustedProxies = nil
 	}
 
-	// --docs needs the pages of the guides.
-	site := docsSite
-	t.Cleanup(func() { docsSite = site })
-	docsSite = fstest.MapFS{}
-	if err := run([]string{"serve", "--port", "0", "--ca-dir", caDir, "--docs"}); !errors.Is(err, errNoGuides) {
-		t.Errorf("serve --docs without guides: %v, want %v", err, errNoGuides)
-	}
-	docsSite = fstest.MapFS{"index.html": {Data: []byte(`<title>Guides</title>`)}}
-
 	stderr := srvCaptureStderr(t)
 	srvServe(t, stderr, srvFreePort(t), "--ca-dir", filepath.Join(caDir, "servers"), "--address", "localhost", "--webui",
-		"--request-log", "--trusted-proxy", "10.0.0.0/8", "--downloads", t.TempDir(), "--packages", t.TempDir(), "--docs")
+		"--request-log", "--trusted-proxy", "10.0.0.0/8", "--site", t.TempDir())
 	log.Print("a line of the log package")
 	srvWaitFor(t, stderr, "event=serve.start", "request_log=true", "page=index", "page=tokens", "page=certificates",
 		"page=audit", "page=help", "page=docs", "page=downloads", "page=apt", "event=serve.warning", "event=http.request",
@@ -573,8 +564,27 @@ func TestRunServe(t *testing.T) {
 		t.Errorf("tokens after serve started: %v, want the expired token removed", err)
 	}
 
+	if siteDir == "" || siteURL != "" {
+		t.Errorf("--site of a directory: siteDir %q, siteURL %q", siteDir, siteURL)
+	}
+
+	// serve.site of simple-ca.json gives the address of a site on another web server, which the pages
+	// link; a relative directory there is one of the CA directory.
 	trustedProxies = nil
-	srvServe(t, stderr, srvFreePort(t), "--ca-dir", srvMakeCA(t, ""))
+	srvServe(t, stderr, srvFreePort(t), "--ca-dir", srvMakeCA(t, `{"serve": {"site": "https://site.example.com/sc"}}`))
+	srvWaitFor(t, stderr, "url=https://site.example.com/sc/docs/", "url=https://site.example.com/sc/downloads/",
+		"url=https://site.example.com/sc/apt/")
+	if siteURL != "https://site.example.com/sc/" || siteDir != "" {
+		t.Errorf("serve.site of an address: siteDir %q, siteURL %q", siteDir, siteURL)
+	}
+	relative := srvMakeCA(t, `{"serve": {"site": "site"}}`)
+	if err := os.Mkdir(filepath.Join(relative, "site"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	srvServe(t, stderr, srvFreePort(t), "--ca-dir", relative)
+	if siteDir != filepath.Join(relative, "site") {
+		t.Errorf("serve.site of a relative directory: siteDir %q, want %q", siteDir, filepath.Join(relative, "site"))
+	}
 }
 
 func TestStreamHandler(t *testing.T) {

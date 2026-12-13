@@ -12,8 +12,8 @@ certificate can be one of the CA itself. Without them, `SIMPLE_CA_TLS_CERT` and
 `SIMPLE_CA_TLS_KEY` name the two files; either way, the two are given together. When the key or
 a CA key is [encrypted](usage.md#encrypted-private-keys), `serve` gets the passphrase at start,
 from `SIMPLE_CA_KEY_PASSWORD` or `SIMPLE_CA_KEY_PASSWORD_FILE`, else at the prompt of its
-terminal, and does not start without it. With `--docs`, it serves the guides of `simple-ca` at
-[`/docs/`](#guides).
+terminal, and does not start without it. With `--site`, it serves the guides of `simple-ca`, the
+release archives and the apt repository of a [site](#site), or links to them on another web server.
 
 Over HTTPS, the key exchange is the default of Go's `crypto/tls`, which includes the hybrid
 post-quantum key exchanges X25519MLKEM768, SecP256r1MLKEM768 and SecP384r1MLKEM1024, used with
@@ -33,8 +33,8 @@ matters. The names `help`, `docs`, `tokens`, `certificates`, `audit`, `secrets`,
 `apt` cannot be issuing CA names, because the pages use those paths.
 
 The index page draws the links of its header from `/api/links`. A request without a token gets
-those of the public pages: "Set up a token", "Get a secret", "Describe a token", and "Downloads"
-and "Apt" when they are served. A request with a valid token of the root CA or an issuing CA as
+those of the public pages: "Documentation" first when `--site` is a directory, then "Set up a
+token", "Get a secret" and "Describe a token". A request with a valid token of the root CA or an issuing CA as
 its bearer token, used from a client the token allows, also gets "Tokens", "Certificates",
 "Secrets" and "Audit log", always the last link, with `--webui`, the name of the token, and its
 attributes in `user_token`, as the token page lists a token, which the name on the index page
@@ -58,10 +58,6 @@ changed; the browser keeps the setting for all the pages, and the pages open in 
 it. The automatic refresh waits while a dialog or a chooser is open, while the login dialog asks
 for a token, and while the tab is hidden; a tab shown again refreshes once the interval since the
 last refresh is over. The index page is drawn by `serve`, and a reload of the page refreshes it.
-
-With `--downloads DIR`, it lists the files of `DIR` for the clients at `/downloads/`, see
-[Downloads](#downloads), and with `--packages DIR` it serves the apt repository in `DIR` at
-`/apt/`, see [apt repository](#apt-repository). Both are public, like the files of the CAs.
 
 `serve` logs in one format, the lines of key=value pairs of its [audit records](audit.md), each
 starting with `time=` and `event=`: the start, with the version, the root CA, the origin and
@@ -138,15 +134,8 @@ simple-ca serve --ca-dir /etc/simple-ca --trusted-proxy 127.0.0.1
 | `/self-cert` | "Get my certificate", the page of the user certificate of the OIDC user signed in | `text/html` |
 | `/help/` | the help of the signing API for its clients | `text/html` |
 | `/help` | a redirect (`307 Temporary Redirect`) to `/help/` | |
-| `/docs/` | with `--docs`, the first of the [guides](#guides), Usage | `text/html` |
-| `/docs/NAME.html` | with `--docs`, the guide `NAME`, such as `usage.html` or `workload-identity/google.html` | `text/html` |
-| `/docs` | with `--docs`, a redirect (`307 Temporary Redirect`) to `/docs/` | |
-| `/downloads/` | with `--downloads`, the page of the files whose SHA-256 matches their sum file | `text/html` |
-| `/downloads/FILE` | a file of the page, as an attachment | `application/octet-stream` |
-| `/downloads/FILE.sha256` | the sum file of a file of the page | `text/plain` |
-| `/downloads` | with `--downloads`, a redirect (`307 Temporary Redirect`) to `/downloads/` | |
-| `/apt/` | with `--packages`, the page telling how to set up the apt repository | `text/html` |
-| `/apt/...` | with `--packages`, the files and the subdirectory listings of the apt repository | |
+| `/docs/`, `/downloads/`, `/apt/` | with `--site DIR`, the files of `DIR/docs/`, `DIR/downloads/` and `DIR/apt/`, see [Site](#site) | |
+| `/docs`, `/downloads`, `/apt` | with `--site DIR`, a redirect (`307 Temporary Redirect`) to the path with a slash | |
 
 An [external CA](usage.md#signing-the-ca-of-another-authority) is listed on the index page with
 the role External CA, and has its `/NAME` redirect, `ca_cert.pem` and `ca_cert.crt`; every other
@@ -193,8 +182,9 @@ served at `/assets/tailwindcss-browser-4.3.3.js`; `/assets/webui/theme.js` sets 
 `/assets/webui/time.js` shows the times in the time zone of the browser, as
 `2026-12-13 14:05:00 CET` (in UTC without scripts),
 `/assets/webui/picker.js` draws the dropdown choosers, the index page opens its dialogs with the
-script `/assets/webui/index.js`, the copy buttons of the index and downloads pages copy with
-`/assets/webui/copy.js`, the signing forms choose the certificate type with
+script `/assets/webui/index.js`, the copy buttons of the index page and of the pages of a site copy
+with `/assets/webui/copy.js`, the outline of a guide marks the section in view with
+`/assets/webui/outline.js`, the signing forms choose the certificate type with
 `/assets/webui/sign.js`, `/token-setup` shows the token with `/assets/webui/setup.js`, and
 `/get-secret` the secret with `/assets/webui/get-secret.js`, so the
 pages load nothing from other sites. The
@@ -203,34 +193,14 @@ pages load nothing from other sites. The
 requests the certificate of the user signed in with `/assets/webui/self-cert.js`.
 
 The files are read on each request, so a CRL written by `crl create` is served at once; a file that
-does not exist is `404 Not Found`. No other file is served, but those of `--downloads` and
-`--packages`.
+does not exist is `404 Not Found`. No other file is served, but those of a site directory.
 
 `/help/` shows the clients of the [signing API](signing-api.md) how to request a certificate with
 `request-cert`, step by step with `openssl`, `curl` and `jq`, or with the signing form. Its
-commands hold the URL of the server the page was requested from, as the [apt page](#apt-repository)
-does, with a button copying each of them. The index page, the token, certificate, audit and
+commands hold the URL of the server the page was requested from, as the apt page of a
+[site](#site) does, with a button copying each of them. The index page, the token, certificate, audit and
 secret pages, the signing forms and `/token-setup` link to it as "Signing help" below the page,
-beside the version and the theme button, and its "All CAs" link leads back to the index page, as
-on the apt page.
-
-### Guides
-
-With `--docs`, `serve` serves these guides as HTML pages at `/docs/`, the guides of the version it
-runs, with the theme of the other pages and a button copying each block of commands. Each guide
-has the menu of the guides on its left, in the order of the documentation list of the README with
-the guide shown marked, and the outline of its sections on its right, with the section in view
-marked; both stay in view while the guide scrolls. On a narrow screen both are lists above the
-guide, opened with "Guides" and "On this page". `/docs/` shows the first guide,
-Usage. The other pages of `serve` link to `/docs/` as "Documentation" below the page, beside
-"Signing help", opening it in a new tab. The
-guides are compiled into the executable by its build, `./build.py` or the release workflow; an
-executable built with `go build` or `go install` alone has none, and `serve --docs` does not start
-with it: `this executable has no guides; build it with ./build.py`.
-
-```sh
-simple-ca serve --ca-dir /etc/simple-ca --docs
-```
+beside the version and the theme button, and its "All CAs" link leads back to the index page.
 
 The URLs are those `--ca-url` writes into the certificates, so with the base URL set
 to the address of the server, the AIA and CRL Distribution Point URLs of the certificates are
@@ -251,70 +221,69 @@ expired tokens in progress, logs `serve.stop` and exits with status 0. Requests 
 once; a file it was writing then stays as it was, as
 [Locks and CRL files](directory-layout.md#locks-and-crl-files) describes.
 
-## Downloads
+## Site
 
-`/downloads/` lists the files of the `--downloads` directory, with the size and the SHA-256 of
-each; the name links to the file, the SHA-256 to its sum file, and the copy button after the
-SHA-256 copies it to the clipboard. A file is listed when `NAME.sha256` beside it holds the line
-`sha256sum NAME` writes, with the SHA-256 of the file and its name; a file without it, or whose
-SHA-256 does not match, is left out, with a `serve.warning` record for the mismatch, and its
-URL is `404 Not Found`. Subdirectories and files whose names start with `.` are not listed, and
-a symbolic link is followed only within the directory. The directory is read on each request,
-and a file is hashed again after it or its sum file changes. The index page links to
-`/downloads/` as "Downloads" in its header, and every page below the page.
+The site of simple-ca is a directory of finished web pages and files, which `./build.py site` of a
+checkout writes, see [Development](development.md#site):
 
-```sh
-DOWNLOADS=/srv/simple-ca/downloads
-NAME=request-cert-linux-amd64
+- `docs/`, the guides as HTML pages: each has the menu of the guides on its left, in the order of
+  the documentation list of the README with the guide shown marked, and the outline of its sections
+  on its right, with the section in view marked; both stay in view while the guide scrolls. On a
+  narrow screen both are lists above the guide, opened with "Guides" and "On this page".
+  `docs/index.html` is the first guide, Usage, and each block of commands has a copy button.
+- `downloads/`, the release archives of the version with their sum files, the line `sha256sum
+  NAME` writes, and `downloads/index.html`, the page listing them with the size and the SHA-256 of
+  each; the name links to the archive, the SHA-256 to its sum file, and the copy button after the
+  SHA-256 copies it.
+- `apt/`, the signed flat apt repository of the Debian packages, with its key `key.asc`, and
+  `apt/index.html`, the page telling the admin of a Debian or Ubuntu machine how to set up the
+  repository: the commands below with `BASE_URL` set to the address the page was opened at, a copy
+  button for them, and the packages, the names of the `Package:` lines of `Packages`. It warns when
+  the page is read over plain HTTP.
 
-cp "bin/$NAME" "$DOWNLOADS/"
-(cd "$DOWNLOADS" && sha256sum "$NAME" > "$NAME.sha256")
-simple-ca serve --ca-dir /etc/simple-ca --downloads "$DOWNLOADS"
-```
+`--site` takes the site, as a directory or as an address; without it, `site` of the `serve` section
+of [simple-ca.json](configuration.md) does, where a relative directory is one of the CA directory.
 
-In a checkout of simple-ca, `./build.py sums` writes the sum files of a directory, of all its
-files or of those matching a glob, see [Development](development.md#sum-files):
+- **A directory**, written by `./build.py site --serve`: `serve` serves its `docs/`,
+  `downloads/` and `apt/` at `/docs/`, `/downloads/` and `/apt/`, as they are, with the theme
+  and the scripts of its own pages. A symbolic link is followed only within the directory, and
+  the files are read on each request, so a new site copied over the directory is served at once.
+  The index page of the root CA shows a short description of simple-ca with the buttons
+  "Downloads" and "Apt Repository" above the CA bundle, and the header of the index page
+  starts with "Documentation"; the pages of the guides link back to the index page as "All CAs".
 
-```sh
-DOWNLOADS=/srv/simple-ca/downloads
-GLOB='request-cert-*'
+  ```sh
+  ./build.py site --serve
+  rsync -a --delete site/ "pki.example.com:/srv/simple-ca/site/"
+  simple-ca serve --ca-dir /etc/simple-ca --site /srv/simple-ca/site
+  ```
 
-./build.py sums "$DOWNLOADS" "$GLOB"
-```
+- **An address**, `http://` or `https://`, of a site that `./build.py site` wrote for a web
+  server of its own: its `index.html` is the page of simple-ca with the description and the two
+  buttons, and every link of its pages is relative, so it works at any path of the server. `serve`
+  serves none of it, and every page of `serve` links to its guides, archives and repository below
+  the page as "Documentation", "Downloads" and "Apt", to `URL/docs/`, `URL/downloads/` and
+  `URL/apt/`.
 
-A client checks a file it downloaded with its sum file:
+  ```sh
+  ./build.py site
+  rsync -a --delete site/ "www.example.com:/var/www/simple-ca/"
+  simple-ca serve --ca-dir /etc/simple-ca --site https://www.example.com/simple-ca/
+  ```
+
+The start log of `serve` names the pages of the site, `page=docs`, `page=downloads` and
+`page=apt`, with their URLs.
+
+A client checks an archive it downloaded with its sum file:
 
 ```sh
 BASE_URL=https://pki.example.com:8443
-NAME=request-cert-linux-amd64
+NAME=simple-ca-lite-1.37.0-linux-amd64.tar.gz
 
 curl -fsSLO "$BASE_URL/downloads/$NAME"
 curl -fsSLO "$BASE_URL/downloads/$NAME.sha256"
 sha256sum -c "$NAME.sha256"
 ```
-
-## apt repository
-
-`/apt/` serves the files of the `--packages` directory as they are, and a listing of each of its
-subdirectories. `serve` builds no index; `./build.py apt` builds a signed flat repository of the
-Debian packages, see [Development](development.md#apt-repository), whose files are copied to the
-directory:
-
-```sh
-PACKAGES=/srv/simple-ca/apt
-
-./build.py apt --key apt-signing-key.asc
-rsync -a --delete apt/ "pki.example.com:$PACKAGES/"
-simple-ca serve --ca-dir /etc/simple-ca --packages "$PACKAGES"
-```
-
-`/apt/` itself is the apt page, built into `serve`, which tells the admin of a Debian or Ubuntu
-machine how to set up the repository: the commands below with `BASE_URL` set to the address the
-page was opened at, a copy button for them, and the packages, the names of the `Package:` lines
-of `Packages`. It warns when the repository has no `key.asc`, and when the page is served over
-plain HTTP, which behind a proxy that terminates HTTPS needs its `X-Forwarded-Proto`, as
-described above. The index page links to it as "Apt" in its header, beside "Downloads", and every
-page below the page.
 
 A client trusts the key of the repository, `key.asc`, and adds the repository as a flat one,
 whose suite is `./`:

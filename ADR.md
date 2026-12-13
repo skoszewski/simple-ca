@@ -313,22 +313,34 @@ per-process key unnecessary, and the pages share its trusted proxies and its log
 are off by default, as they change the CA directories, and their paths are names an issuing CA
 cannot take, as `help` and `docs` are.
 
-## The guides are compiled to pages at build time, and the help is a page of serve
+## The guides, downloads and apt repository are a site built apart from serve, and the help is a page of serve
 
-`serve --docs` serves the guides of `docs/` as static `html/template` pages, which
-`tools/docs-html` compiles from the Markdown with goldmark when the programs are built. The tool is
-a Go module of its own, so the module of `src/` and its executables gain no Markdown library, and
-it runs with `go run` in the release workflow, which has Go and needs no other toolchain. The
-pages are build output, not kept in git, so a guide is written once, in Markdown, which GitHub
-renders as well. The menu of the pages is the documentation list of the README, so the order of
-the guides is kept in one place that GitHub shows as well, and the build fails on a guide missing
-from it. The tool checks every relative link and heading of the guides, so a page with a broken
-link is never built. An executable built with `go build` alone has no guides and refuses
-`--docs` at start, rather than serving an empty or missing page.
+`./build.py site` writes the guides of `docs/`, the release archives and the apt repository as a
+directory of finished pages and files, which `tools/site` writes from the Markdown with goldmark.
+The executable and the image carry none of it, so they do not grow with the archives and the
+repository of every release, and need no rebuild when a guide changes; one site serves every
+instance of a version. The tool is a Go module of its own, so the module of `src/` and its
+executables gain no Markdown library. A guide is written once, in Markdown, which GitHub renders
+as well. The menu of the pages is the documentation list of the README, so the order of the guides
+is kept in one place that GitHub shows as well, and the build fails on a guide missing from it.
+The tool checks every relative link and heading of the guides, and `./build.py check` runs it, so
+a page with a broken link is never built.
 
-The one page clients of an instance need, `/help/`, is an `html/template` page like the apt page,
-drawn with the theme of the other pages, whose commands hold the origin of the request, so every
-`serve` has it, also one built with `go build`. `docs` stays a name an issuing CA cannot take.
+The site has two forms, chosen at build time rather than by a script of the pages: for a web
+server of its own, every link is relative and `index.html` describes simple-ca, so it works at any
+path of any server; for `serve --site DIR`, the links start at `/`, the pages link back to the
+index page of `serve`, and the index page of the root CA takes the description, so `serve` adds no
+page of its own. The pages take the theme and the footer of `src/templates/theme.html`, the
+template of the pages of `serve`, so the two look alike. `serve` serves the directory as it is
+through `os.OpenRoot` and `http.FileServerFS`, so a link out of it is refused and a site copied
+over it is served at once. With `--site URL`, `serve` links the guides, the downloads and the apt
+repository of the other server below every page, as it cannot know which of its pages a reader
+starts on.
+
+The one page clients of an instance need, `/help/`, is an `html/template` page of `serve`, drawn
+with the theme of the other pages, whose commands hold the origin of the request, so every
+`serve` has it, also one without a site. `docs`, `downloads` and `apt` stay names an issuing CA
+cannot take.
 
 ## A setup code is exchanged for a token made at the exchange
 
@@ -485,8 +497,8 @@ Files that stay on `os`: the inputs a user names (requests, `--tls-cert`, `--tls
 password file, `secret --file`, token files), which may be `/dev/stdin` or a pipe; the Google ADC
 file, which belongs to gcloud; the anchor directories of simple-ca-trust, where p11-kit would load
 a `NAME.tmp` left behind as a second anchor; `request-token.env` of the client programs, read only;
-and the directories of `--downloads` and `--packages`, which `serve` reads through `os.OpenRoot`,
-since `http.FileServerFS` needs an `fs.FS` and nothing there is written.
+and the site directory of `--site`, which `serve` reads through `os.OpenRoot`, since
+`http.FileServerFS` needs an `fs.FS` and nothing there is written.
 
 ## The files of a CA are locked by simple-storage's lock files and the operating system
 
@@ -625,11 +637,11 @@ the units are kept in one place. The units are neither enabled nor started on in
 they need a CA that `ca create` makes first. Purge removes the user `simple-ca` but leaves
 `/etc/simple-ca`, since it holds the keys of the CA.
 
-Where the files of simple-ca-full come from is named on the command line, not inferred from a
-tag: `--full` builds them and `--download` takes those of the GitHub release, and the two exclude
-each other. A tag made but not pushed, as an interim release for a local instance has, would
-otherwise send the build to a release that does not exist. The archives of every platform are
-cross-compiled on the host, so only the packages and the images follow the Docker engine.
+Where the files of the site come from is named on the command line, not inferred from a tag:
+`dist --all` builds them and `dist --download` takes those of the GitHub release. A tag made but
+not pushed, as an interim release for a local instance has, would otherwise send the build to a
+release that does not exist. The archives of every platform are cross-compiled on the host, so
+only the packages and the image follow the Docker engine.
 
 ## A tag vX.Y.Z-N adds to the release vX.Y.Z, and every tag adds only what its release lacks
 
@@ -937,16 +949,16 @@ refuses what it would have to replace, such as a provider with another issuer, b
 existing provider are replaced when they differ from those of the CA, so running it again after
 a key change uploads the new keys.
 
-## Downloads are checked against SHA-256 sum files, and the apt repository is built outside serve
+## Downloads carry SHA-256 sum files, and the apt repository is built in a container
 
-`serve --downloads` lists a file only when `NAME.sha256` beside it holds its SHA-256, as GitHub
-shows a SHA-256 digest beside each release asset, rather than an OpenPGP signature, which the Go
-standard library cannot check. The sum shows that a file is the one that was published there;
-who published it rests on the server the client trusts.
+The downloads page of the site lists each archive with the SHA-256 of `NAME.sha256` beside it, as
+GitHub shows a SHA-256 digest beside each release asset, rather than an OpenPGP signature. The sum
+shows that a file is the one that was published there; who published it rests on the server the
+client trusts.
 
-`serve --packages` serves a prepared directory as it is, so `serve` reads no `.deb` file: their
-control files are compressed with xz or zstd, which the Go standard library cannot read, and apt
-needs a `Release` signed with OpenPGP. `./build.py apt` builds and signs the repository in a
+The apt repository is a prepared directory: the control files of the `.deb` files are compressed
+with xz or zstd, which the Go standard library cannot read, and apt needs a `Release` signed with
+OpenPGP. `./build.py apt` builds and signs the repository in a
 container of `simple-ca-builder`, an Ubuntu image, with `apt-ftparchive` and gpg instead. The repository is flat, one directory
 and one channel, with the sources line `deb URL/apt ./`. The packages and the signing key are
 copied into the container with `docker cp`, and the repository out of it, in place of bind mounts,

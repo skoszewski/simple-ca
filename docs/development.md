@@ -25,16 +25,15 @@ The actions have a section each:
 
 - [Builder image](#builder-image): `setup`;
 - [Programs](#programs): `build`, `test`, `check` and `clean`;
-- [Guides](#guides): `docs`;
 - [simple-ca-trust](#simple-ca-trust): `trust`;
-- [Sum files](#sum-files): `sums`;
 - [Debian packages](#debian-packages): `deb`;
 - [apt repository](#apt-repository): `apt`;
-- [Container images](#container-images): `docker build` and `docker push`;
-- [Internal releases](#internal-releases): `dist`.
+- [Container image](#container-image): `docker build` and `docker push`;
+- [Internal releases](#internal-releases): `dist`;
+- [Site](#site): `site`.
 
-[Image workflows](#image-workflows) has the commands that build the images of an internal and of
-a public release, [Release workflow](#release-workflow) describes what the tags build, and
+[Image workflows](#image-workflows) has the commands that build the image and the site of an
+internal and of a public release, [Release workflow](#release-workflow) describes what the tags build, and
 [Releasing](#releasing) `./release.py`.
 
 ## Builder image
@@ -50,17 +49,17 @@ the image from `simple-ca-builder/Dockerfile` with `docker`, anew each time it r
 
 ## Image workflows
 
-The commands that build the images of a release, in order. An internal release is committed by
-`./release.py --no-tag` and has no tag, so the workflow builds nothing and the archives and
-packages come from the local `./build.py dist`. A public release is made by
+The commands that build the image and the site of a release, in order. An internal release is
+committed by `./release.py --no-tag` and has no tag, so the workflow builds nothing and the
+archives and packages come from the local `./build.py dist`. A public release is made by
 `./release.py --push`: its tag `vX.Y.Z` makes the GitHub workflow build the archives and the
 Debian packages and publish them as a release (see [Release workflow](#release-workflow) and
-[Releasing](#releasing)). `./build.py docker build` builds the images, and
-`./build.py docker push` puts them in a registry.
+[Releasing](#releasing)). `./build.py docker build` builds the image, `./build.py docker push`
+puts it in a registry, and `./build.py site` writes the site.
 
-`simple-ca-full` also needs the [builder image](#builder-image), built once with
-`./build.py setup`, and a [signing key](#signing-key) for its apt repository; a key without a
-passphrase omits `--passphrase-file`.
+The site also needs the [builder image](#builder-image), built once with `./build.py setup`, and a
+[signing key](#signing-key) for its apt repository; a key without a passphrase omits
+`--passphrase-file`.
 
 ### Internal release of simple-ca
 
@@ -72,40 +71,36 @@ REGISTRY=registry.example.com
 ./build.py docker push --registry "$REGISTRY"
 ```
 
-### Internal release of simple-ca-full
+### Internal release of the site
 
 `dist` builds the archives of every platform and the Debian packages, `apt` the repository of
-the packages, and `--full` takes both from `dist/` and `apt/` and builds `simple-ca` and
-`simple-ca-full`. On macOS `dist` builds every platform; on another host it skips the
-`simple-ca-trust` it cannot build (see [Internal releases](#internal-releases)).
+the packages, and `site` takes both from `dist/` and `apt/` and writes the site to `site/`, with
+`--serve` for `simple-ca serve --site`. On macOS `dist` builds every platform; on another host it
+skips the `simple-ca-trust` it cannot build (see [Internal releases](#internal-releases)).
 
 ```sh
-REGISTRY=registry.example.com
 export SIMPLE_CA_GPG_KEY_FILE=$HOME/.config/simple-ca/apt-signing-key.asc
 export SIMPLE_CA_GPG_PASSPHRASE_FILE=$HOME/.config/simple-ca/apt-signing-key.pass
 
 ./release.py --no-tag
 ./build.py dist --all --dpkg
 ./build.py apt --key "$SIMPLE_CA_GPG_KEY_FILE" --passphrase-file "$SIMPLE_CA_GPG_PASSPHRASE_FILE"
-./build.py sums
-./build.py docker build --full
-./build.py docker push --registry "$REGISTRY" --full
+./build.py site
 ```
 
-`./build.py publish` runs `dist --dpkg`, `apt`, `sums` and `docker build` in turn, with their
-options: `--all` of `dist`, `--key` and `--passphrase-file` of `apt`, which also come from
-`SIMPLE_CA_GPG_KEY_FILE` and `SIMPLE_CA_GPG_PASSPHRASE_FILE`, `--registry`, `--full` and the
-platforms of `docker build`, and `--glob`, the glob of `sums`. `--full` of `publish` has `dist`
-build the archives of every platform, as `--all` does; `--download`, which takes the same
-directories and platforms, has `dist` download every file of the GitHub release instead (see
-[Public release of simple-ca-full](#public-release-of-simple-ca-full)). The two exclude each
-other. `apt` signs the packages of `dist/` into the `APT` directory of `--full` or `--download`,
-`apt/` by default, and `sums` writes the sum files of its `DL` directory, `dist/` by default.
-With `--push`, `publish` then runs `docker push`:
+`./build.py publish` runs `dist --all --dpkg`, `apt`, `site` and `docker build` in turn, with
+their options: `--key` and `--passphrase-file` of `apt`, which also come from
+`SIMPLE_CA_GPG_KEY_FILE` and `SIMPLE_CA_GPG_PASSPHRASE_FILE`, `--serve` of `site`, and
+`--registry`, `--prune` and the platforms of `docker build`. `--download` has `dist` download
+every file of the GitHub release instead of building (see
+[Public release of the site](#public-release-of-the-site)). With `--push`, `publish` then runs
+`docker push`:
 
 ```sh
+REGISTRY=registry.example.com
+
 ./release.py --no-tag
-./build.py publish --registry "$REGISTRY" --push --full
+./build.py publish --registry "$REGISTRY" --push
 ```
 
 The archives of every platform are built on the host, and the Debian packages for the
@@ -121,7 +116,7 @@ REGISTRY=registry.example.com
 ./build.py docker push --registry "$REGISTRY"
 ```
 
-### Public release of simple-ca-full
+### Public release of the site
 
 The GitHub workflow must have published the release before `dist` runs. `dist --download`
 downloads the archives and the packages of every platform from that release and builds nothing,
@@ -149,8 +144,8 @@ export SIMPLE_CA_GPG_PASSPHRASE_FILE=$HOME/.config/simple-ca/apt-signing-key.pas
                                # simple-ca-trust-linux-arm64
 ./build.py test               # run the tests
 ./build.py check              # check formatting, vet and run the tests
-./build.py clean              # remove bin/, .build/, dist/, apt/, the pages of the guides and
-                               # the build files of trust/macos and trust/windows
+./build.py clean              # remove bin/, .build/, dist/, apt/, site/ and the build files
+                               # of trust/macos and trust/windows
 ```
 
 The actions that take a platform refuse `darwin/amd64`; macOS is built for `darwin/arm64`.
@@ -188,25 +183,6 @@ carries it with `--self-contained`. `build.py` writes the project file of the Wi
 `trust/windows/simple-ca-trust.csproj`, which is not in the repository, for each build. A
 platform the host cannot build for is skipped with a note. [Trust stores](trust.md) has the
 commands for building it by hand.
-
-## Sum files
-
-```sh
-DOWNLOADS_DIR=dist
-GLOB='*.tar.gz'
-
-./build.py sums                           # a .sha256 file for each file of dist/
-./build.py sums "$DOWNLOADS_DIR"          # a .sha256 file for each file of the directory
-./build.py sums "$DOWNLOADS_DIR" "$GLOB"  # a .sha256 file for each file matching the glob
-```
-
-`./build.py sums` writes, for each file of the directory, `dist/` by default, whose name matches
-the glob, every file by default, the sum file that [serve --downloads](serve.md#downloads)
-checks: the name of the file with `.sha256` appended, beside it, with the line `sha256sum` writes
-for it. Subdirectories, files whose names start with `.` and `.sha256` files are skipped, and a
-sum file that already holds the line is left as it is; the sum files written are printed. The
-glob is quoted, so that the shell does not expand it, and is a pattern of Python's `fnmatch`,
-with `*`, `?` and `[...]`.
 
 ## Debian packages
 
@@ -248,8 +224,8 @@ DEST=apt
 ./build.py apt "$SOURCE" "$DEST"
 ```
 
-`./build.py apt` builds the flat apt repository that `serve --packages` serves at `/apt/` (see
-[serve](serve.md#apt-repository)) from the Debian packages of the newest `CHANGELOG.md` entry in
+`./build.py apt` builds the flat apt repository that [`./build.py site`](#site) puts in the site
+(see [serve](serve.md#site)) from the Debian packages of the newest `CHANGELOG.md` entry in
 `SOURCE`, `dist/` by default, named as [`./build.py deb`](#debian-packages) names them,
 `X.Y.Z-N` or `X.Y.Z~rc-N`; packages of other versions in `SOURCE` are left out.
 
@@ -316,30 +292,26 @@ gpg --batch --pinentry-mode loopback --passphrase-file "$SIMPLE_CA_GPG_PASSPHRAS
 The same key signs every later build, so the clients that trust its `key.asc` keep trusting the
 repository.
 
-## Container images
+## Container image
 
 ```sh
 REGISTRY=registry.example.com
 PLATFORMS=linux/amd64,linux/arm64
-DOWNLOADS_DIR=dist
-APT_DIR=apt
 
-./build.py docker build --full "$DOWNLOADS_DIR" "$APT_DIR" "$PLATFORMS"
-./build.py docker push --registry "$REGISTRY" --full
+./build.py docker build "$PLATFORMS"
+./build.py docker push --registry "$REGISTRY"
 ```
 
 - `./build.py docker build` builds `simple-ca:X.Y.Z` and `simple-ca:latest` for the version of the
   newest `CHANGELOG.md` entry into the local image store.
 - `./build.py docker push` pushes them to the registry of `--registry`, `SIMPLE_CA_REGISTRY` by
   default, without building (see [Docker](docker.md)).
-- `--registry` of `docker build` names the images below a registry.
-- `--prune` removes the local tags of the older versions of both images after the build, all
-  but the image tagged `latest`.
-- `--full` also builds `simple-ca-full`, with the release archives of the first directory,
-  `dist/` by default, and the apt repository of the second, `apt/` by default.
+- `--registry` of `docker build` names the image below a registry.
+- `--prune` removes the local tags of the older versions of the image after the build, all but
+  the image tagged `latest`.
 - A comma-separated list of platforms builds for them instead of the platform of the engine.
 
-[Docker](docker.md) describes the images and how to run them.
+[Docker](docker.md) describes the image and how to run it.
 
 ## Internal releases
 
@@ -391,35 +363,48 @@ of both architectures from GitHub,
 published them, so any host does it; for an entry `X.Y.Z-N` it takes the archives `X.Y.Z` and the
 packages `X.Y.Z-N` of that release. It fails when the release has no such file.
 
-## Guides
+## Site
 
 ```sh
-./build.py docs               # compile the guides of docs/ to the pages of src/docs/
+./build.py site               # write the site of a web server of its own to site/
+./build.py site --serve DEST  # write the site of simple-ca serve --site to DEST
 ```
 
-`tools/docs-html` is a Go program of its own module, with its own `go.mod`, so the module of
-`src/` does not depend on its Markdown library, [goldmark](https://github.com/yuin/goldmark). It
-compiles each guide of `docs/` to an `html/template` page of `serve --docs` in `src/docs/`, as
-`docs/usage.md` to `src/docs/usage.html`, and writes the page of the first guide of the menu again
-as `src/docs/index.html`. The title of a guide is `title:` of its front matter. A link to another
-guide becomes a link to its page, and a relative link leaving `docs/` one to the file on GitHub.
-Each page has the menu of the guides and the outline of its h2 and h3 headings. The menu is the
-list under `## Documentation` of `README.md`: its links to guides, in their order, labelled with
-their text; a link outside `docs/`, as `MIGRATIONS.md`, is left out, and the guides of a
-subdirectory, as `docs/workload-identity/`, are listed by title under the guide of its name, as
-its "Overview". It fails, naming the file and the line, on a guide without a title, on a relative
-link to a file, a guide or a heading that does not exist, on a guide the README list does not
-reach and on a README link to a guide that does not exist, and then writes nothing. A new guide
-is therefore added to the list of the README.
+`./build.py site` writes the [site](serve.md#site) to `DEST`, `site/` by default, replacing it; it
+refuses a `DEST` that holds anything but `index.html`, `assets`, `docs`, `downloads` and `apt`. It
+needs the release archives of the version of the newest `CHANGELOG.md` entry in `dist/`, from
+[`./build.py dist --all` or `dist --download`](#internal-releases), and the apt repository in
+`apt/`, from [`./build.py apt`](#apt-repository). It copies the archives to `DEST/downloads/` with
+a sum file for each, `NAME.sha256` holding the line `sha256sum` writes for it, and the repository
+to `DEST/apt/`, then writes the pages. Without `--serve`, every link of the pages is relative, the
+landing page is `DEST/index.html`, and the scripts the pages load, Tailwind CSS and those of
+`src/assets/webui/`, are copied to `DEST/assets/`; with `--serve`, the links start at `/`, there is
+no landing page, and the pages link to the index page of `serve` as "All CAs".
 
-`./build.py docs` runs it with `go run`; `build`, `check`, `deb`, `dist` and `docker build` run it
-first, so the programs they build serve the guides and `check` tests their pages. The pages are
-not kept in git: `src/docs/` holds only `.gitkeep` in a checkout, and an executable built with
-`go build` alone has no guides. Its tests are run in `tools/docs-html`:
+`tools/site` writes the pages. It is a Go program of its own module, with its own `go.mod`, so the
+module of `src/` does not depend on its Markdown library,
+[goldmark](https://github.com/yuin/goldmark). It compiles each guide of `docs/` to a page of
+`DEST/docs/`, as `docs/usage.md` to `docs/usage.html`, and writes the page of the first guide of
+the menu again as `docs/index.html`; it writes `downloads/index.html` from the sum files of
+`DEST/downloads/`, `apt/index.html` from `DEST/apt/Packages`, and the landing page. The pages take
+the theme and the footer of `src/templates/theme.html`, as the pages of `serve` do. The title of a
+guide is `title:` of its front matter. A link to another guide becomes a link to its page, and a
+relative link leaving `docs/` one to the file on GitHub. Each guide has the menu of the guides and
+the outline of its h2 and h3 headings. The menu is the list under `## Documentation` of
+`README.md`: its links to guides, in their order, labelled with their text; a link outside
+`docs/`, as `MIGRATIONS.md`, is left out, and the guides of a subdirectory, as
+`docs/workload-identity/`, are listed by title under the guide of its name, as its "Overview". It
+fails, naming the file and the line, on a guide without a title, on a relative link to a file, a
+guide or a heading that does not exist, on a guide the README list does not reach and on a README
+link to a guide that does not exist, and then writes no guide. A new guide is therefore added to
+the list of the README.
+
+`./build.py check` runs the tests of `tools/site` and writes the guides to a directory of `.build/`,
+so a broken link of a guide fails the check. The tests also run in `tools/site`:
 
 ```sh
-cd tools/docs-html
-go test ./...
+cd tools/site
+GOWORK=off go test ./...
 ```
 
 ## Release workflow
@@ -431,8 +416,6 @@ tag. The workflow:
 
 - checks the formatting and runs `go vet`, but does not run the tests; they are run with
   `./build.py test` or `./build.py check`;
-- compiles the guides with `tools/docs-html` before it builds the programs, and `./build.py deb`
-  compiles them for the Debian packages;
 - builds `simple-ca-trust` with `build.py trust`: the Go version for `linux/amd64` and
   `linux/arm64`, the macOS version for `darwin/arm64` on GitHub's Xcode 27 image, and the
   Windows version for `windows/amd64` and `windows/arm64`, running on the installed .NET

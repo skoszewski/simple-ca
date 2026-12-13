@@ -1,0 +1,44 @@
+{{/* A guide, with the menu of the guides beside it on the left and its outline on the right, both
+     staying in view while the guide scrolls, and both above it on a narrow screen; outline.js marks
+     the section in view in the outline. */ -}}
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{{.Title}} - Simple CA</title>
+    {{template "theme"}}
+  </head>
+  <body class="min-h-screen bg-page text-ink">
+    <div class="mx-auto max-w-5xl px-4 py-10 sm:py-16 xl:w-11/12 xl:max-w-[160rem] 2xl:w-5/6">
+      <div class="overflow-clip rounded-2xl border border-line bg-card shadow-lg">
+        <div class="bg-head px-6 py-4 text-head-ink">
+          <h1 class="text-xl font-semibold">{{.Title}}</h1>
+          <p class="mt-1 text-sm text-head-muted">simple-ca {{.Version}}</p>
+          <div class="mt-2 flex flex-wrap gap-4">
+            <a class="text-sm text-head-link hover:underline" href="{{.Root}}">{{.Home}}</a>
+          </div>
+        </div>
+        <div class="lg:flex">
+        <aside class="hidden w-64 shrink-0 border-r border-line px-4 py-5 text-sm lg:block">
+          <nav aria-label="Guides" class="sticky top-4 max-h-[calc(100vh-2rem)] overflow-y-auto">
+<p class="mb-2 font-semibold">Guides</p>
+{{.Nav}}          </nav>
+        </aside>
+        <main class="min-w-0 flex-1 space-y-4 px-6 py-5 text-sm">
+{{.Content}}        </main>
+        {{- with .Outline}}
+        <aside class="hidden w-64 shrink-0 border-l border-line px-4 py-5 text-sm xl:block">
+          <nav aria-label="On this page" class="sticky top-4 max-h-[calc(100vh-2rem)] overflow-y-auto">
+<p class="mb-2 font-semibold">On this page</p>
+{{.}}          </nav>
+        </aside>
+        {{- end}}
+        </div>
+      </div>
+      {{template "version"}}
+    </div>
+    <script src="{{asset "webui/copy.js"}}"></script>
+    <script src="{{asset "webui/outline.js"}}"></script>
+  </body>
+</html>

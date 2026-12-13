@@ -63,8 +63,8 @@ or a change of a minor or major version newer than 1.35 that touches the task. L
 alone, in this order, and stop as soon as it is closed:
 
 1. **The help of a simple-ca instance.** `serve` publishes the help of the signing API at
-   `/help/`, with the URLs of that server, and with `--docs` the guides at `/docs/`, for the
-   version it runs. Use the instance the machine will talk to.
+   `/help/`, with the URLs of that server, and with `--site` the guides at `/docs/`, or a link to
+   them, for the version it runs. Use the instance the machine will talk to.
 
 2. **The documentation on GitHub:** https://github.com/skoszewski/simple-ca, the `README.md` and
    the guides in `docs/`. It describes the newest release, which may be ahead of an instance.

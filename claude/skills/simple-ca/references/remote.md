@@ -224,16 +224,14 @@ a user certificate when the profile allows it:
 
 ## The options of serve
 
-`simple-ca serve` options besides `--webui` (the token, certificate, audit and secret pages) and
-`--docs` (the guides at `/docs/`):
+`simple-ca serve` options besides `--webui` (the token, certificate, audit and secret pages):
 
 | Option | Meaning |
 |---|---|
 | `--address` | the address to listen on, `127.0.0.1` by default; `0.0.0.0` for all interfaces, so remote clients need that or a proxy |
 | `--port` | the port, 8080 by default |
 | `--tls-cert`, `--tls-key` | the certificate and key of HTTPS, else `SIMPLE_CA_TLS_CERT` and `SIMPLE_CA_TLS_KEY`; given together |
-| `--downloads DIR` | publishes the files of DIR at `/downloads/` |
-| `--packages DIR` | publishes an apt repository at `/apt/` |
+| `--site DIR\|URL` | the guides, release archives and apt repository: a directory of `./build.py site --serve` served at `/docs/`, `/downloads/` and `/apt/`, or the address of the site on another web server, linked below the pages (also `serve.site` of `simple-ca.json`) |
 | `--request-log` | logs every request (also `serve.request_log` of `simple-ca.json`) |
 | `--trusted-proxy ADDRESS` | a reverse proxy whose forwarding headers are believed; repeatable |
 

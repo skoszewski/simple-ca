@@ -68,10 +68,13 @@ type ACMEConfig struct {
 }
 
 // ServeConfig holds the settings of serve: the addresses and prefixes of the proxies whose
-// X-Forwarded-For header names the client of a request, and whether each request is logged.
+// X-Forwarded-For header names the client of a request, whether each request is logged, and the
+// site of the guides, the downloads and the apt repository: a directory serve serves them from, or
+// the http:// or https:// address of the site on another web server.
 type ServeConfig struct {
 	TrustedProxies []string `json:"trusted_proxies,omitempty"`
 	RequestLog     bool     `json:"request_log,omitempty"`
+	Site           string   `json:"site,omitempty"`
 }
 
 // TokensConfig holds the defaults of token create, each replaced by the option of the same name:

@@ -89,7 +89,7 @@ func TestSelfCert(t *testing.T) {
 	// without a nonce.
 	cli := map[string]any{"aud": "simple-ca-cli", "azp": "simple-ca-cli", "nonce": nil}
 
-	server := httptest.NewServer(newServeMux(rootDir, false, true))
+	server := httptest.NewServer(newServeMux(rootDir, true))
 	defer server.Close()
 	request := func(method, target, bearer string, body any) (int, map[string]any) {
 		t.Helper()

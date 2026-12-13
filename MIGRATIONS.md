@@ -8,6 +8,22 @@ as running a program or a script, or editing configuration files.
 
 This file lists the simple-ca releases that require such actions.
 
+## Upgrade to 1.37
+
+`serve --docs`, `--downloads` and `--packages` are refused, and the image `simple-ca-full` is no
+longer built. The guides, the release archives and the apt repository are a site that
+`./build.py site` of a checkout writes, see [serve](docs/serve.md#site). For `serve` to serve them,
+write the site with `--serve`, copy it to the server, and start `serve` with `--site` on it, or set
+`site` of the `serve` section of `simple-ca.json`:
+
+```sh
+./build.py site --serve
+rsync -a --delete site/ "pki.example.com:/srv/simple-ca/site/"
+simple-ca serve --ca-dir /etc/simple-ca --site /srv/simple-ca/site
+```
+
+The directories of `--downloads` and `--packages` are no longer read and can be removed.
+
 ## Upgrade to 1.36
 
 Stop `serve`, the `crl create` timer and any other simple-ca program before the first 1.36
@@ -24,6 +40,8 @@ it to `simple-ca.json.new`:
 ```sh
 jq '.federation' simple-ca.json > federation-config.json
 jq 'del(.federation)' simple-ca.json > simple-ca.json.new
+cp -a simple-ca.json simple-ca.json.old
+cp -a simple-ca.json.new simple-ca.json
 ```
 
 Replace `simple-ca.json` with `simple-ca.json.new` after checking it. For each issuing CA that
