@@ -10,7 +10,7 @@ import os
 import pathlib
 import subprocess
 
-AGENTS = {"serve": "io.github.skoszewski.simple-ca", "crl": "io.github.skoszewski.simple-ca-crl"}
+AGENTS = {"serve": "pl.waw.koszewscy.simple-ca", "crl": "pl.waw.koszewscy.simple-ca-crl"}
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("action", choices=("load", "unload"),

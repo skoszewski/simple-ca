@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.37.2-3
+
+fix: the launch agents of examples/launchd have the labels pl.waw.koszewscy.simple-ca and
+pl.waw.koszewscy.simple-ca-crl, the guide launchd installs simple-ca and creates the CA before
+install.py and loads the agents apart from the installation, and install.py names simple-ca ca
+create when the CA directory has no CA.
+
+- The launch agents and their plists of `examples/launchd/` are named `pl.waw.koszewscy.simple-ca`
+  and `pl.waw.koszewscy.simple-ca-crl`, from `io.github.skoszewski.simple-ca` and
+  `io.github.skoszewski.simple-ca-crl`; agents installed with the old labels are unloaded with
+  `launchctl bootout` and their plists removed from `~/Library/LaunchAgents`.
+- The installation of the guide launchd puts `simple-ca` on the `PATH`, creates the CA with
+  `simple-ca ca create`, then runs `install.py`; `simple-ca-service.py load` loads the agents under
+  Managing the agents.
+- `examples/launchd/install.py` refuses a CA directory without `ca_cert.pem` with `no CA; create it
+  with simple-ca ca create first`.
+
 ## 1.37.2-2
 
 update: examples/launchd has the launch agents of simple-ca serve and of the daily CRLs for macOS 27

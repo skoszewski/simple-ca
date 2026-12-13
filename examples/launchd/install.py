@@ -12,7 +12,7 @@ import plistlib
 import shutil
 
 HERE = pathlib.Path(__file__).resolve().parent
-LABELS = ("io.github.skoszewski.simple-ca", "io.github.skoszewski.simple-ca-crl")
+LABELS = ("pl.waw.koszewscy.simple-ca", "pl.waw.koszewscy.simple-ca-crl")
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--executable",
@@ -33,7 +33,7 @@ if not found:
 simple_ca = os.path.abspath(found)
 ca_dir = pathlib.Path(args.ca_dir).expanduser().resolve()
 if not (ca_dir / "ca_cert.pem").is_file():
-    parser.error(f"{ca_dir}: not a CA directory of simple-ca ca create")
+    parser.error(f"{ca_dir}: no CA; create it with simple-ca ca create first")
 log_dir = pathlib.Path(args.log_dir).expanduser().resolve()
 dest = pathlib.Path(args.dest).expanduser().resolve()
 password_file = None

@@ -10,7 +10,7 @@
 <plist version="1.0">
 <dict>
   <key>Label</key>
-  <string>io.github.skoszewski.simple-ca</string>
+  <string>pl.waw.koszewscy.simple-ca</string>
   <key>ProgramArguments</key>
   <array>
     <string>simple-ca</string>
