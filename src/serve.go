@@ -262,8 +262,9 @@ func issuingCADir(rootDir string, r *http.Request) (string, bool) {
 // acme.domains in simple-ca.json, it also serves the ACME server of each CA whose key is there.
 // The signing API and form take the client of a request from the X-Forwarded-For header of
 // trustedProxies. It shows the help of the signing API at helpPath and, with siteDir, the guides,
-// the downloads and the apt repository of the site at docsPath, downloadsPath and aptPath, with the
-// introduction of simple-ca on the root page. With webui, it serves the token
+// the downloads and the apt repository of the site at docsPath, downloadsPath and aptPath, the
+// colours of the root CA for its pages at siteThemePath, and the introduction of simple-ca on the
+// root page. With webui, it serves the token
 // page at tokensPath and the certificate page at certsPath. The setup codes of the tokens are
 // exchanged for them at /api/token-setup and on the page /token-setup, and with oidc in
 // simple-ca.json, the ID tokens of the OIDC sign-in at /api/oidc-token, and their tokens of the scope self-cert at /api/self-cert.
@@ -673,6 +674,11 @@ func newServeMux(rootDir string, webui bool) *serveMux {
 			top.Handle("GET "+path, siteHandler)
 			top.Handle("GET "+strings.TrimSuffix(path, "/"), http.RedirectHandler(path, http.StatusTemporaryRedirect))
 		}
+		top.HandleFunc("GET "+siteThemePath, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "text/css; charset=utf-8")
+			w.Header().Set("Cache-Control", "no-cache")
+			w.Write([]byte(pageTheme(rootDir)))
+		})
 	}
 	if webui {
 		for path, scope := range map[string]string{tokensPath: "tokens", certsPath: "certs", auditPagePath: "audit",

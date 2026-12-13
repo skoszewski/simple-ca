@@ -80,6 +80,19 @@ func TestServeSite(t *testing.T) {
 	if _, body := get(server, "/api/links"); !strings.HasPrefix(body, `{"links":[{"label":"Documentation","href":"/docs/"},{"label":"Set up a token"`) {
 		t.Errorf("/api/links with a site directory: %s, want the guides first", body)
 	}
+	// The pages of the site take the colours of theme.json of the root CA, read on each request.
+	if resp, body := get(server, siteThemePath); resp.StatusCode != http.StatusOK || body != "" ||
+		resp.Header.Get("Content-Type") != "text/css; charset=utf-8" {
+		t.Errorf("%s without theme.json: status %d, %q, %q, want an empty stylesheet", siteThemePath, resp.StatusCode,
+			resp.Header.Get("Content-Type"), body)
+	}
+	if err := os.WriteFile(filepath.Join(caDir, themeFile), []byte(`{"light": {"head": "#7c2d12"}, "dark": {"head": "#431407"}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, body := get(server, siteThemePath); !strings.Contains(body, `:root:not([data-theme="dark"]) { --head: #7c2d12; }`) ||
+		!strings.Contains(body, `:root:root[data-theme="dark"] { --head: #431407; }`) {
+		t.Errorf("%s with theme.json: %q, want its colours", siteThemePath, body)
+	}
 	if symlink {
 		if resp, body := get(server, "/docs/escape"); resp.StatusCode == http.StatusOK || strings.Contains(body, "secret data") {
 			t.Errorf("/docs/escape: status %d, want a link out of the site refused", resp.StatusCode)
@@ -91,7 +104,7 @@ func TestServeSite(t *testing.T) {
 	siteDir, siteURL = "", "https://site.example.com/simple-ca/"
 	linked := httptest.NewServer(newServeMux(caDir, false))
 	defer linked.Close()
-	for _, path := range []string{"/docs/", "/downloads/a.tar.gz", "/apt/Packages"} {
+	for _, path := range []string{"/docs/", "/downloads/a.tar.gz", "/apt/Packages", siteThemePath} {
 		if resp, _ := get(linked, path); resp.StatusCode != http.StatusNotFound {
 			t.Errorf("%s with a site address: status %d, want 404", path, resp.StatusCode)
 		}

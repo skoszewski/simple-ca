@@ -245,8 +245,10 @@ checkout writes, see [Development](development.md#site):
 of [simple-ca.json](configuration.md) does, where a relative directory is one of the CA directory.
 
 - **A directory**, written by `./build.py site --serve`: `serve` serves its `docs/`,
-  `downloads/` and `apt/` at `/docs/`, `/downloads/` and `/apt/`, as they are, with the theme
-  and the scripts of its own pages. A symbolic link is followed only within the directory, and
+  `downloads/` and `apt/` at `/docs/`, `/downloads/` and `/apt/`, as they are, with the scripts
+  of its own pages; their pages take the colours of the `theme.json` of the root CA (see
+  [Configuration](configuration.md#themejson)) from the stylesheet `/assets/theme.css`, which
+  `serve` writes on each request. A symbolic link is followed only within the directory, and
   the files are read on each request, so a new site copied over the directory is served at once.
   The index page of the root CA shows a short description of simple-ca with the buttons
   "Downloads" and "Apt Repository" above the CA bundle, and the header of the index page

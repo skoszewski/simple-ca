@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.37.1
+
+fix: the pages of the guides, the downloads and the apt repository that simple-ca serve --site
+serves take the colours of the theme.json of the root CA.
+
+- `simple-ca serve --site DIR` writes the colours of the `theme.json` of the root CA as the
+  stylesheet `/assets/theme.css`, read on each request, and the pages of `./build.py site --serve`
+  load it, so `/docs/`, `/downloads/` and `/apt/` follow the theme of the other pages; a site
+  written before 1.37.1 is written again with `./build.py site --serve`.
+
 ## 1.37.0
 
 feature: the guides, the release archives and the apt repository are a web site that ./build.py site

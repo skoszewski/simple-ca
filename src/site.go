@@ -37,6 +37,10 @@ const (
 	aptPath       = "/apt/"
 )
 
+// siteThemePath is the stylesheet of the colours of theme.json of the root CA, which the pages of a
+// site directory load, so that they follow the theme of the pages of serve.
+const siteThemePath = "/assets/theme.css"
+
 // siteDir is the directory of the site serve serves at docsPath, downloadsPath and aptPath, written
 // by ./build.py site --serve, and siteURL the address of the site on another web server, ending in
 // /, that the footer of the pages links; at most one of them is set.

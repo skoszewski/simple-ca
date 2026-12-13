@@ -409,9 +409,19 @@ func (s *site) home() string {
 	return "Simple CA"
 }
 
+// themeLink returns the address of the stylesheet of the colours of the root CA that serve writes,
+// with --serve, and nothing without it.
+func (s *site) themeLink() string {
+	if s.serve {
+		return "/assets/theme.css"
+	}
+	return ""
+}
+
 // write executes the template tmpl with data to the page at the path name below dir, with the
 // templates parsed for its root: asset and tailwind give the addresses of the scripts below
-// assets/ from there, version the version of the site, and helpLink, docsLink, downloadsLink and
+// assets/ from there, version the version of the site, themeLink the stylesheet of the colours of
+// the root CA that serve writes, with --serve alone, and helpLink, docsLink, downloadsLink and
 // aptLink nothing, so that the footer of theme.html shows the version and the theme switch alone.
 func (s *site) write(dir, name, tmpl string, data any) error {
 	root := s.root(name)
@@ -423,6 +433,7 @@ func (s *site) write(dir, name, tmpl string, data any) error {
 			"asset":         func(name string) string { return root + "assets/" + name },
 			"tailwind":      func() string { return root + "assets/tailwindcss-browser-4.3.3.js" },
 			"version":       func() string { return s.version },
+			"themeLink":     s.themeLink,
 			"helpLink":      empty,
 			"docsLink":      empty,
 			"downloadsLink": empty,

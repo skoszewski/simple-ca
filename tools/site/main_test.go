@@ -151,6 +151,13 @@ func TestRun(t *testing.T) {
 			t.Errorf("serve %v: apt/index.html:\n%s", serve, apt)
 		}
 
+		// With --serve, the pages load the colours of the root CA that serve writes.
+		for name, page := range map[string]string{"docs/usage.html": usage, "downloads/index.html": downloads, "apt/index.html": apt} {
+			if linked := strings.Contains(page, `<link rel="stylesheet" href="/assets/theme.css">`); linked != serve {
+				t.Errorf("serve %v: %s links the theme of serve: %v", serve, name, linked)
+			}
+		}
+
 		_, err := os.Stat(filepath.Join(out, "index.html"))
 		if serve != os.IsNotExist(err) {
 			t.Errorf("serve %v: index.html: %v", serve, err)
