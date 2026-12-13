@@ -48,14 +48,14 @@ func rebuildCABundle(caDir string) error {
 
 	rootPath := filepath.Join(caDir, "ca_cert.pem")
 	if simpleca.FileExists(rootPath) {
-		data, err := os.ReadFile(rootPath)
+		data, err := simpleca.FS.ReadFile(rootPath)
 		if err != nil {
 			return err
 		}
 		bundle = append(bundle, data...)
 	}
 
-	entries, _ := os.ReadDir(caDir)
+	entries, _ := simpleca.FS.ReadDir(caDir)
 	for _, e := range entries {
 		if !e.IsDir() {
 			continue
@@ -64,14 +64,14 @@ func rebuildCABundle(caDir string) error {
 		if !simpleca.FileExists(subCert) {
 			continue
 		}
-		data, err := os.ReadFile(subCert)
+		data, err := simpleca.FS.ReadFile(subCert)
 		if err != nil {
 			return err
 		}
 		bundle = append(bundle, data...)
 	}
 
-	return simpleca.ReplaceFile(filepath.Join(caDir, "ca_bundle.pem"), bundle, 0o644, "")
+	return simpleca.FS.WriteFile(filepath.Join(caDir, "ca_bundle.pem"), bundle, 0o644)
 }
 
 // caFiles are the files of a CA directory that CreateCA creates.
@@ -82,9 +82,9 @@ var caFiles = []string{"ca_cert.pem", "ca_key.pem", "ca_cert.crt", DatabaseFile,
 var BackupCertRE = regexp.MustCompile(`^[0-9A-F]{14,}-ca_cert\.pem$`)
 
 // backupCA copies each of the files names that the CA directory dir holds to PREFIX-NAME in dir,
-// with the mode and, when the account may give them, the owner of the file. PREFIX is the serial
-// number of the certificate in ca_cert.pem, or the time in UTC, YYYYMMDDHHMMSS, when there is
-// none to read. A copy of other contents is never overwritten.
+// with the mode of the file and, when the account may give them, the owner and group of dir.
+// PREFIX is the serial number of the certificate in ca_cert.pem, or the time in UTC,
+// YYYYMMDDHHMMSS, when there is none to read. A copy of other contents is never overwritten.
 func backupCA(dir string, names ...string) error {
 	prefix := time.Now().UTC().Format("20060102150405")
 	if crt, err := simpleca.LoadCert(filepath.Join(dir, "ca_cert.pem")); err == nil {
@@ -96,21 +96,21 @@ func backupCA(dir string, names ...string) error {
 	}
 	for _, name := range names {
 		path := filepath.Join(dir, name)
-		data, err := os.ReadFile(path)
+		data, err := simpleca.FS.ReadFile(path)
 		if errors.Is(err, os.ErrNotExist) {
 			continue
 		}
 		if err != nil {
 			return err
 		}
-		info, err := os.Stat(path)
+		info, err := simpleca.FS.Stat(path)
 		if err != nil {
 			return err
 		}
 		backup := filepath.Join(dir, prefix+"-"+name)
-		f, err := os.OpenFile(backup, os.O_WRONLY|os.O_CREATE|os.O_EXCL, info.Mode().Perm())
+		f, err := simpleca.FS.OpenFile(backup, os.O_WRONLY|os.O_CREATE|os.O_EXCL, info.Mode().Perm())
 		if errors.Is(err, os.ErrExist) {
-			if old, rerr := os.ReadFile(backup); rerr == nil && bytes.Equal(old, data) {
+			if old, rerr := simpleca.FS.ReadFile(backup); rerr == nil && bytes.Equal(old, data) {
 				continue
 			}
 			return fmt.Errorf("the backup %q exists with other contents", backup)
@@ -118,11 +118,7 @@ func backupCA(dir string, names ...string) error {
 		if err != nil {
 			return err
 		}
-		_, err = f.Write(data)
-		if err := cmp.Or(err, f.Chmod(info.Mode().Perm()), f.Sync(), f.Close()); err != nil {
-			return err
-		}
-		if err := simpleca.KeepOwner(backup, info); err != nil && !errors.Is(err, os.ErrPermission) {
+		if err := commit(f, data); err != nil {
 			return err
 		}
 		fmt.Printf("%q copied to %q\n", path, backup)
@@ -306,25 +302,38 @@ func CreateCA(caDir, caName string, days int, issuingCA, baseURL, keyType string
 		return err
 	}
 
+	keyData, err := encodeKey(key)
+	if err != nil {
+		return err
+	}
 	if storeURL {
-		if err := cfg.Save(); err != nil {
+		err := simpleca.UpdateConfig(caDir, func(c *simpleca.Config) error {
+			c.CAPublishBaseURL = baseURL
+			return nil
+		})
+		if err != nil {
 			return err
 		}
 	}
 	if issuingCA != "" {
-		if err := simpleca.MkdirAll(dir); err != nil {
+		if err := simpleca.FS.MkdirAll(dir, simpleca.DirMode()); err != nil {
 			return err
 		}
+	}
+	// The handle of ca_key.pem holds its lock while the CA files are replaced.
+	keyFile, err := openKey(filepath.Join(dir, "ca_key.pem"), !force)
+	if err != nil {
+		return err
 	}
 	if force {
 		if err := backupCA(dir, "ca_cert.pem", "ca_key.pem", DatabaseFile, CRLDatabaseFile, "crl.pem"); err != nil {
-			return err
+			return errors.Join(err, keyFile.Discard())
 		}
 	}
-	if err := writeKey(key, filepath.Join(dir, "ca_key.pem")); err != nil {
-		return err
-	}
 	if err := writeCert(der, filepath.Join(dir, "ca_cert.pem")); err != nil {
+		return errors.Join(err, keyFile.Discard())
+	}
+	if err := commit(keyFile, keyData); err != nil {
 		return err
 	}
 	if err := initCADatabase(dir); err != nil {
@@ -346,5 +355,5 @@ func CreateCA(caDir, caName string, days int, issuingCA, baseURL, keyType string
 	return rebuildCABundle(caDir)
 }
 
-// ReservedNames are the issuing CA names that the pages of serve take as their paths.
+// ReservedNames are the issuing CA names that the pages of serve take as their paths, and docs.
 var ReservedNames = []string{"help", "docs", "tokens", "certificates", "audit", "secrets", "downloads", "apt"}

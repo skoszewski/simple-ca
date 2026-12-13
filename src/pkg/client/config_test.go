@@ -23,12 +23,12 @@
 package client
 
 import (
-	"encoding/json"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
-	"runtime"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -43,18 +43,48 @@ func writeFile(t *testing.T, dir, name, data string) string {
 	return path
 }
 
+func TestReadEnvFile(t *testing.T) {
+	dir := t.TempDir()
+	path := writeFile(t, dir, "app.env", "# settings\n\nA=1\n  # indented comment\nB_2=x=y\r\nEMPTY=\nSPACED= v \n")
+	values, err := ReadEnvFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"A": "1", "B_2": "x=y", "EMPTY": "", "SPACED": " v "}
+	if !maps.Equal(values, want) {
+		t.Errorf("ReadEnvFile = %q, want %q", values, want)
+	}
+	for _, tc := range []struct{ name, data, message string }{
+		{"no =", "A=1\nB\n", ":2: the line is not KEY=VALUE"},
+		{"empty key", "=1\n", `:1: "" is not the name of an environment variable`},
+		{"key with a space", "A B=1\n", `:1: "A B" is not the name of an environment variable`},
+		{"key starting with a digit", "1A=1\n", `"1A" is not the name`},
+		{"key given twice", "A=1\nA=2\n", ":2: A is given twice"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := writeFile(t, dir, "bad.env", tc.data)
+			if _, err := ReadEnvFile(path); err == nil || !strings.Contains(err.Error(), tc.message) ||
+				!strings.HasPrefix(err.Error(), path) {
+				t.Errorf("error %v, want one with the path and %q", err, tc.message)
+			}
+		})
+	}
+	if _, err := ReadEnvFile(filepath.Join(dir, "missing.env")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("ReadEnvFile of a missing file: %v, want os.ErrNotExist", err)
+	}
+}
+
 func TestReadConfigKeys(t *testing.T) {
 	dir := t.TempDir()
-	path := writeFile(t, dir, "fed.json", `{
-		"ca_url": "https://pki.example.com",
-		"token": "api-token",
-		"provider": "provider",
-		"service_account": "ca@project.iam.gserviceaccount.com",
-		"google_scope": "google-scope",
-		"tenant_id": "tenant",
-		"client_id": "app-id",
-		"scope": "entra-scope"
-	}`)
+	path := writeFile(t, dir, "app.env", `SIMPLE_CA_URL=https://pki.example.com
+SIMPLE_CA_TOKEN=api-token
+SIMPLE_CA_PROVIDER=provider
+SIMPLE_CA_SERVICE_ACCOUNT=ca@project.iam.gserviceaccount.com
+SIMPLE_CA_GOOGLE_SCOPE=google-scope
+SIMPLE_CA_TENANT_ID=tenant
+SIMPLE_CA_CLIENT_ID=app-id
+SIMPLE_CA_SCOPE=entra-scope
+`)
 	s, got, err := ReadConfig(path)
 	if err != nil {
 		t.Fatal(err)
@@ -72,36 +102,33 @@ func TestReadConfigKeys(t *testing.T) {
 
 func TestReadConfigTokenFile(t *testing.T) {
 	dir := t.TempDir()
-	path := writeFile(t, dir, "fed.json", `{"token_file": "secrets/token"}`)
+	path := writeFile(t, dir, "app.env", "SIMPLE_CA_TOKEN_FILE=secrets/token\n")
 	s, _, err := ReadConfig(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if want := filepath.Join(dir, "secrets", "token"); s.TokenFile != want {
-		t.Errorf("relative token_file %q, want %q", s.TokenFile, want)
+		t.Errorf("relative SIMPLE_CA_TOKEN_FILE %q, want %q", s.TokenFile, want)
 	}
 	abs := filepath.Join(t.TempDir(), "token")
-	b, _ := json.Marshal(map[string]string{"token_file": abs})
-	path = writeFile(t, dir, "abs.json", string(b))
+	path = writeFile(t, dir, "abs.env", "SIMPLE_CA_TOKEN_FILE="+abs+"\n")
 	if s, _, err = ReadConfig(path); err != nil {
 		t.Fatal(err)
 	}
 	if s.TokenFile != abs {
-		t.Errorf("absolute token_file %q, want %q", s.TokenFile, abs)
+		t.Errorf("absolute SIMPLE_CA_TOKEN_FILE %q, want %q", s.TokenFile, abs)
 	}
 }
 
 func TestReadConfigRefused(t *testing.T) {
 	dir := t.TempDir()
 	for _, tc := range []struct{ name, data, message string }{
-		{"unknown key", `{"ca_url": "https://pki.example.com", "url": "x"}`, `unknown field "url"`},
-		{"camel case key", `{"caUrl": "https://pki.example.com"}`, `unknown field "caUrl"`},
-		{"not JSON", `ca_url = x`, "could not read"},
-		{"not an object", `["ca_url"]`, "could not read"},
-		{"token and token_file", `{"token": "a", "token_file": "b"}`, "give token or token_file, not both"},
+		{"unknown key", "SIMPLE_CA_URL=https://pki.example.com\nSIMPLE_CA_DIR=x\n", "unknown setting SIMPLE_CA_DIR"},
+		{"JSON", `{"ca_url": "x"}`, "the line is not KEY=VALUE"},
+		{"both token settings", "SIMPLE_CA_TOKEN=a\nSIMPLE_CA_TOKEN_FILE=b\n", "give SIMPLE_CA_TOKEN or SIMPLE_CA_TOKEN_FILE, not both"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			path := writeFile(t, dir, "fed.json", tc.data)
+			path := writeFile(t, dir, "app.env", tc.data)
 			_, got, err := ReadConfig(path)
 			if err == nil || !strings.Contains(err.Error(), tc.message) || !strings.Contains(err.Error(), path) {
 				t.Errorf("error %v, want one with %q and the path", err, tc.message)
@@ -114,7 +141,7 @@ func TestReadConfigRefused(t *testing.T) {
 }
 
 func TestReadConfigMissingFile(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "fed.json")
+	path := filepath.Join(t.TempDir(), "app.env")
 	s, got, err := ReadConfig(path)
 	if !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("error %v, want os.ErrNotExist", err)
@@ -129,9 +156,9 @@ func TestReadConfigDefault(t *testing.T) {
 	t.Chdir(dir)
 	s, got, err := ReadConfig("")
 	if err != nil || got != "" || s != (Settings{}) {
-		t.Errorf("without federation.json: ReadConfig = %+v, %q, %v, want nothing", s, got, err)
+		t.Errorf("without request-token.env: ReadConfig = %+v, %q, %v, want nothing", s, got, err)
 	}
-	writeFile(t, dir, DefaultConfig, `{"ca_url": "https://pki.example.com", "token_file": "token"}`)
+	writeFile(t, dir, DefaultConfig, "SIMPLE_CA_URL=https://pki.example.com\nSIMPLE_CA_TOKEN_FILE=token\n")
 	s, got, err = ReadConfig("")
 	if err != nil {
 		t.Fatal(err)
@@ -142,26 +169,15 @@ func TestReadConfigDefault(t *testing.T) {
 	if s.CAURL != "https://pki.example.com" || s.TokenFile != "token" {
 		t.Errorf("settings %+v", s)
 	}
-	writeFile(t, dir, DefaultConfig, `{"unknown": 1}`)
+	writeFile(t, dir, DefaultConfig, "UNKNOWN=1\n")
 	if _, _, err = ReadConfig(""); err == nil {
-		t.Error("an unknown key of federation.json is not refused")
+		t.Error("an unknown key of request-token.env is not refused")
 	}
 }
 
-func TestSettingsOmitEmpty(t *testing.T) {
-	b, err := json.Marshal(Settings{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(b) != "{}" {
-		t.Errorf("empty settings %s, want {}", b)
-	}
-	b, err = json.Marshal(Settings{CAURL: "https://pki.example.com", Scope: "s"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := `{"ca_url":"https://pki.example.com","scope":"s"}`; string(b) != want {
-		t.Errorf("settings %s, want %s", b, want)
+func TestEnvFile(t *testing.T) {
+	if b, err := (Settings{}).EnvFile(); err != nil || len(b) != 0 {
+		t.Errorf("EnvFile of no settings: %q, %v, want nothing", b, err)
 	}
 	s := Settings{
 		CAURL:          "https://pki.example.com",
@@ -173,29 +189,21 @@ func TestSettingsOmitEmpty(t *testing.T) {
 		ClientID:       "app-id",
 		Scope:          DefaultEntraScope,
 	}
-	b, err = json.Marshal(s)
+	b, err := s.EnvFile()
 	if err != nil {
 		t.Fatal(err)
 	}
-	var keys map[string]string
-	if err := json.Unmarshal(b, &keys); err != nil {
-		t.Fatal(err)
+	var names []string
+	for line := range strings.Lines(string(b)) {
+		name, _, _ := strings.Cut(line, "=")
+		names = append(names, name)
 	}
-	want := []string{"ca_url", "client_id", "google_scope", "provider", "scope", "service_account",
-		"tenant_id", "token_file"}
-	var got []string
-	for k := range keys {
-		got = append(got, k)
+	want := []string{"SIMPLE_CA_URL", "SIMPLE_CA_TOKEN_FILE", "SIMPLE_CA_PROVIDER", "SIMPLE_CA_SERVICE_ACCOUNT",
+		"SIMPLE_CA_GOOGLE_SCOPE", "SIMPLE_CA_TENANT_ID", "SIMPLE_CA_CLIENT_ID", "SIMPLE_CA_SCOPE"}
+	if !slices.Equal(names, want) {
+		t.Errorf("names %v, want %v", names, want)
 	}
-	if len(got) != len(want) {
-		t.Errorf("keys %v, want %v", got, want)
-	}
-	for _, k := range want {
-		if _, ok := keys[k]; !ok {
-			t.Errorf("key %s missing from %s", k, b)
-		}
-	}
-	path := writeFile(t, t.TempDir(), "fed.json", string(b))
+	path := writeFile(t, t.TempDir(), "app.env", string(b))
 	read, _, err := ReadConfig(path)
 	if err != nil {
 		t.Fatal(err)
@@ -203,94 +211,31 @@ func TestSettingsOmitEmpty(t *testing.T) {
 	if !reflect.DeepEqual(read, s) {
 		t.Errorf("settings read back %+v, want %+v", read, s)
 	}
-}
-
-// entries returns the names in dir.
-func entries(t *testing.T, dir string) []string {
-	t.Helper()
-	list, err := os.ReadDir(dir)
-	if err != nil {
-		t.Fatal(err)
+	if _, err := (Settings{Scope: "a\nSIMPLE_CA_URL=x"}).EnvFile(); err == nil || !strings.Contains(err.Error(), "SIMPLE_CA_SCOPE holds a line break") {
+		t.Errorf("EnvFile of a line break: %v, want an error", err)
 	}
-	var names []string
-	for _, e := range list {
-		names = append(names, e.Name())
-	}
-	return names
-}
-
-// checkFile checks the content of path, and its mode 0600 where Unix modes apply.
-func checkFile(t *testing.T, path, want string) {
-	t.Helper()
-	b, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(b) != want {
-		t.Errorf("content %q, want %q", b, want)
-	}
-	if runtime.GOOS == "windows" {
-		return
-	}
-	fi, err := os.Stat(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if mode := fi.Mode().Perm(); mode != 0o600 {
-		t.Errorf("mode %o, want 600", mode)
+	if f := (&Settings{}).Field("SIMPLE_CA_DIR"); f != nil {
+		t.Error("Field of an unknown name is not nil")
 	}
 }
 
-func TestReplaceFileNew(t *testing.T) {
+func TestCheckFile(t *testing.T) {
 	dir := t.TempDir()
-	path := filepath.Join(dir, "token.jwt")
-	if err := ReplaceFile(path, "jwt"); err != nil {
-		t.Fatal(err)
+	if err := CheckFile(filepath.Join(dir, "missing.pem"), false); err != nil {
+		t.Errorf("CheckFile of a missing file: %v, want nil", err)
 	}
-	checkFile(t, path, "jwt")
-	if names := entries(t, dir); !reflect.DeepEqual(names, []string{"token.jwt"}) {
-		t.Errorf("directory holds %v, want the file alone", names)
+	path := writeFile(t, dir, "cert.pem", "old")
+	if err := CheckFile(path, false); err == nil || !strings.Contains(err.Error(), "already exists") {
+		t.Errorf("CheckFile of an existing file: %v, want it refused", err)
 	}
-}
-
-func TestReplaceFileExisting(t *testing.T) {
-	dir := t.TempDir()
-	path := writeFile(t, dir, "token.jwt", "an older and longer token")
-	if runtime.GOOS != "windows" {
-		if err := os.Chmod(path, 0o644); err != nil {
-			t.Fatal(err)
-		}
+	if err := CheckFile(path, true); err != nil {
+		t.Errorf("CheckFile of an existing file with force: %v, want nil", err)
 	}
-	if err := ReplaceFile(path, "new"); err != nil {
-		t.Fatal(err)
+	if err := CheckFile(dir, true); err == nil || !strings.Contains(err.Error(), "is a directory") {
+		t.Errorf("CheckFile of a directory: %v, want it refused", err)
 	}
-	checkFile(t, path, "new")
-	if names := entries(t, dir); !reflect.DeepEqual(names, []string{"token.jwt"}) {
-		t.Errorf("directory holds %v, want the file alone", names)
-	}
-}
-
-func TestReplaceFileEmpty(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "token.jwt")
-	if err := ReplaceFile(path, ""); err != nil {
-		t.Fatal(err)
-	}
-	checkFile(t, path, "")
-}
-
-func TestReplaceFileErrors(t *testing.T) {
-	dir := t.TempDir()
-	if err := ReplaceFile(filepath.Join(dir, "missing", "token.jwt"), "jwt"); err == nil {
-		t.Error("a missing directory is not an error")
-	}
-	target := filepath.Join(dir, "target")
-	if err := os.MkdirAll(filepath.Join(target, "inner"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := ReplaceFile(target, "jwt"); err == nil {
-		t.Error("a directory holding files is replaced")
-	}
-	if names := entries(t, dir); !reflect.DeepEqual(names, []string{"target"}) {
-		t.Errorf("directory holds %v, want the target alone and no temporary file", names)
+	missing := filepath.Join(dir, "missing", "cert.pem")
+	if err := CheckFile(missing, true); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("CheckFile in a missing directory: %v, want ErrNotExist", err)
 	}
 }

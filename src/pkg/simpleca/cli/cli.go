@@ -31,6 +31,8 @@ import (
 	"os"
 	"slices"
 	"strings"
+
+	"github.com/skoszewski/simple-ca/src/pkg/simpleca"
 )
 
 // The settings of the program that runs the commands.
@@ -157,21 +159,21 @@ func PrintUsage(w io.Writer, commands []Command, g *Command) {
 }
 
 // ResolveCADir returns the --ca-dir value, else the CA directory of SessionCADir, else
-// $SIMPLE_CA_DIR, else the working directory.
+// $SIMPLE_CA_DIR, else the working directory, resolved by simpleca.RealDir.
 func ResolveCADir(flagVal string) string {
 	if flagVal != "" {
-		return flagVal
+		return simpleca.RealDir(flagVal)
 	}
 	if SessionCADir != nil {
 		if dir := SessionCADir(); dir != "" {
-			return dir
+			return simpleca.RealDir(dir)
 		}
 	}
 	if env := os.Getenv("SIMPLE_CA_DIR"); env != "" {
-		return env
+		return simpleca.RealDir(env)
 	}
 	cwd, _ := os.Getwd()
-	return cwd
+	return simpleca.RealDir(cwd)
 }
 
 // Input is what commands read as their standard input, empty in a script.

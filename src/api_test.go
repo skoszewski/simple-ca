@@ -26,15 +26,21 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca"
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca/cert"
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca/tokens"
+	"github.com/skoszewski/simple-storage/files/localfs"
 )
 
 func TestTokens(t *testing.T) {
+	// The CLI shows times in the local time zone, TST here.
+	local := time.Local
+	time.Local = time.FixedZone("TST", 3600)
+	t.Cleanup(func() { time.Local = local })
 	caDir := t.TempDir()
 	if err := cert.MakeCA(caDir, "Test CA", 3650, "", "", "rsa"); err != nil {
 		t.Fatalf("makeCA: %v", err)
@@ -145,20 +151,21 @@ func TestTokens(t *testing.T) {
 	}
 	expire := func() string {
 		t.Helper()
-		db, err := tokens.LoadTokens(caDir)
+		var id string
+		err := tokens.Update(caDir, func(db *tokens.TokensDB) error {
+			expired := time.Now().Add(-time.Minute)
+			db.Tokens["old"].Issued, db.Tokens["old"].Expires = expired.Add(-time.Hour), expired
+			id = db.Tokens["old"].ID
+			return nil
+		})
 		if err != nil {
-			t.Fatalf("loadTokens: %v", err)
+			t.Fatalf("tokens.Update: %v", err)
 		}
-		expired := time.Now().Add(-time.Minute)
-		db.Tokens["old"].Issued, db.Tokens["old"].Expires = expired.Add(-time.Hour), expired
-		if err := db.Save(caDir); err != nil {
-			t.Fatalf("save: %v", err)
-		}
-		return db.Tokens["old"].ID
+		return id
 	}
 	oldID := expire()
 	out.Reset()
-	if err := listTokens(&out, caDir); err != nil || !strings.Contains(out.String(), " UTC (expired)") {
+	if err := listTokens(&out, caDir); err != nil || !strings.Contains(out.String(), " TST (expired)") {
 		t.Fatalf("token list output:\n%s\n%v, want the expired token marked", out.String(), err)
 	}
 
@@ -198,17 +205,20 @@ func TestTokens(t *testing.T) {
 	if simpleca.FileExists(lockPath) {
 		t.Fatalf("%s left after the commands", lockPath)
 	}
-	unlock, err := tokens.LockTokens(caDir)
+	held, err := simpleca.FS.OpenFile(filepath.Join(caDir, tokens.TokensFile), os.O_RDWR, 0)
 	if err != nil {
-		t.Fatalf("lockTokens: %v", err)
+		t.Fatalf("OpenFile of %s: %v", tokens.TokensFile, err)
 	}
-	wait := simpleca.TokensLockWait
-	simpleca.TokensLockWait = 200 * time.Millisecond
-	t.Cleanup(func() { simpleca.TokensLockWait = wait })
-	if err := revokeToken(caDir, "deploy"); err == nil || !strings.Contains(err.Error(), fmt.Sprintf("locked by process \"%d\"", os.Getpid())) {
+	savedFS, opts := simpleca.FS, simpleca.FileOptions
+	opts.LockTimeout = 200 * time.Millisecond
+	simpleca.FS = localfs.NewOS(opts)
+	t.Cleanup(func() { simpleca.FS = savedFS })
+	if err := revokeToken(caDir, "deploy"); err == nil || !strings.Contains(err.Error(), fmt.Sprintf("held by process %d", os.Getpid())) {
 		t.Fatalf("revokeToken while locked: %v, want a lock error naming this process", err)
 	}
-	unlock()
+	if err := held.Discard(); err != nil {
+		t.Fatal(err)
+	}
 	if err := revokeToken(caDir, "deploy"); err != nil {
 		t.Fatalf("revokeToken after unlocking: %v", err)
 	}
@@ -263,13 +273,12 @@ func TestAPISign(t *testing.T) {
 	if _, err := renewToken(issuingDir, "revoked", 0); err != nil {
 		t.Fatalf("renewToken of the revoked token: %v", err)
 	}
-	db, err := tokens.LoadTokens(issuingDir)
+	err = tokens.Update(issuingDir, func(db *tokens.TokensDB) error {
+		db.Tokens["expired"].Expires = time.Now().Add(-time.Hour)
+		return nil
+	})
 	if err != nil {
-		t.Fatalf("loadTokens: %v", err)
-	}
-	db.Tokens["expired"].Expires = time.Now().Add(-time.Hour)
-	if err := db.Save(issuingDir); err != nil {
-		t.Fatalf("save: %v", err)
+		t.Fatalf("tokens.Update: %v", err)
 	}
 	_, claims, _ := strings.Cut(token, ".")
 	claims, _, _ = strings.Cut(claims, ".")
@@ -547,7 +556,7 @@ func TestAPISign(t *testing.T) {
 			t.Fatalf("token create %v: %v", args, err)
 		}
 	}
-	db, err = tokens.LoadTokens(issuingDir)
+	db, err := tokens.LoadTokens(issuingDir)
 	if err != nil {
 		t.Fatalf("loadTokens: %v", err)
 	}
@@ -668,6 +677,65 @@ func TestTokenDefaults(t *testing.T) {
 	}
 	if err := run([]string{"token", "create", "--ca-dir", caDir, "--valid", "1h", "good"}); err != nil {
 		t.Fatalf("token create with --valid over a bad tokens.valid: %v", err)
+	}
+}
+
+// TestSetupCodeRequests checks that of eight requests to serve exchanging one setup code at once
+// one gets a JWT, and the others are refused.
+func TestSetupCodeRequests(t *testing.T) {
+	caDir := t.TempDir()
+	log.SetOutput(io.Discard)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	shared, free := guard, authFreeFailures
+	guard, authFreeFailures = newAuthGuard(), 100
+	t.Cleanup(func() { guard, authFreeFailures = shared, free })
+	if err := cert.MakeCA(caDir, "Test CA", 3650, "", "", "ec"); err != nil {
+		t.Fatal(err)
+	}
+	code, err := tokens.AddToken(caDir, "remote", nil, time.Hour, nil, nil, []string{"example.com"}, nil, nil, time.Hour, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(newServeMux(caDir, false, false))
+	defer server.Close()
+	start := make(chan struct{})
+	statuses := make(chan int, 8)
+	var requests sync.WaitGroup
+	for range 8 {
+		requests.Go(func() {
+			<-start
+			resp, err := http.Post(server.URL+"/api/token-setup", "application/json", strings.NewReader(`{"code": "`+code+`"}`))
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			var answer map[string]any
+			json.NewDecoder(resp.Body).Decode(&answer)
+			resp.Body.Close()
+			if resp.StatusCode == http.StatusOK && answer["token"] == nil {
+				t.Errorf("an exchange answered 200 without a token: %v", answer)
+			}
+			statuses <- resp.StatusCode
+		})
+	}
+	close(start)
+	requests.Wait()
+	close(statuses)
+	exchanged := 0
+	for status := range statuses {
+		switch status {
+		case http.StatusOK:
+			exchanged++
+		case http.StatusUnauthorized:
+		default:
+			t.Errorf("an exchange answered %d, want 200 or 401", status)
+		}
+	}
+	if exchanged != 1 {
+		t.Fatalf("the code was exchanged %d times, want once", exchanged)
+	}
+	if db, err := tokens.LoadTokens(caDir); err != nil || db.Tokens["remote"].Pending() || db.Tokens["remote"].ID == "" {
+		t.Fatalf("the token after the exchanges: %+v, %v, want it exchanged", db.Tokens["remote"], err)
 	}
 }
 
@@ -874,18 +942,22 @@ func TestSetupCode(t *testing.T) {
 	if err != nil {
 		t.Fatalf("addToken --otc: %v", err)
 	}
+	// Its times are UTC in time elements, which the page shows in the time zone of the browser.
 	for _, c := range []struct {
-		want int
-		text string
-	}{{http.StatusOK, "Your token <strong>page</strong>"}, {http.StatusUnauthorized, "unknown or used setup code"}} {
+		want  int
+		texts []string
+	}{{http.StatusOK, []string{"Your token <strong>page</strong>", `<dd class="break-all">valid until <time datetime="`,
+		`<script src="/assets/webui/time.js">`}}, {http.StatusUnauthorized, []string{"unknown or used setup code"}}} {
 		resp, err := http.PostForm(server.URL+"/token-setup", url.Values{"code": {page}})
 		if err != nil {
 			t.Fatal(err)
 		}
 		body, _ := io.ReadAll(resp.Body)
 		resp.Body.Close()
-		if resp.StatusCode != c.want || !strings.Contains(string(body), c.text) {
-			t.Errorf("POST /token-setup: %d, want %d with %q", resp.StatusCode, c.want, c.text)
+		for _, text := range c.texts {
+			if resp.StatusCode != c.want || !strings.Contains(string(body), text) {
+				t.Errorf("POST /token-setup: %d, want %d with %q", resp.StatusCode, c.want, text)
+			}
 		}
 	}
 
@@ -897,9 +969,17 @@ func TestSetupCode(t *testing.T) {
 		t.Fatalf("addToken --otc: %v", err)
 	}
 	db, _ = tokens.LoadTokens(caDir)
-	described := fmt.Sprint(describeToken(newWebuiToken("pending", db.Tokens["pending"], time.Now()), true))
-	for _, s := range []string{"[Status waits for its setup code", "[Domains example.com]", "[Code usable from 10.0.0.0/8]",
-		"[Valid after the exchange 8h]"} {
+	describe := func(attributes []tokenAttribute) string {
+		var lines []string
+		for _, a := range attributes {
+			lines = append(lines, a.Label+": "+a.String())
+		}
+		return strings.Join(lines, "\n")
+	}
+	pending := db.Tokens["pending"]
+	described := describe(describeToken(newWebuiToken("pending", pending, time.Now()), true))
+	for _, s := range []string{"Status: waits for its setup code, until " + pending.Expires.Local().Format(cert.DisplayTimeFormat),
+		"Domains: example.com", "Code usable from: 10.0.0.0/8", "Valid after the exchange: 8h"} {
 		if !strings.Contains(described, s) {
 			t.Errorf("describeToken of a pending token: %s, want %q", described, s)
 		}
@@ -912,7 +992,7 @@ func TestSetupCode(t *testing.T) {
 	if err != nil || c.Subject != "held" || c.Scope != "certs" {
 		t.Fatalf("verifyJWT without a CA: %+v, %v, want the claims of held", c, err)
 	}
-	if described := fmt.Sprint(describeToken(newWebuiToken(c.Subject, c.Token(), time.Now()), false)); strings.Contains(described, "Used from") {
+	if described := describe(describeToken(newWebuiToken(c.Subject, c.Token(), time.Now()), false)); strings.Contains(described, "Used from") {
 		t.Errorf("describeToken without limits: %s, want no limits", described)
 	}
 }
@@ -951,9 +1031,10 @@ func TestTokenAccessAcrossCAs(t *testing.T) {
 		caCerts[id] = crt
 	}
 
-	// Every CA has tokens of the same four names, so a name of one CA never opens another.
-	names := []string{"signer", "keeper", "operator", "master"}
-	scopesOf := map[string][]string{"signer": {"sign"}, "keeper": {"tokens"}, "operator": {"certs"}, "master": {"*"}}
+	// Every CA has tokens of the same five names, so a name of one CA never opens another.
+	names := []string{"signer", "keeper", "operator", "publisher", "master"}
+	scopesOf := map[string][]string{"signer": {"sign"}, "keeper": {"tokens"}, "operator": {"certs"}, "publisher": {"crl"},
+		"master": {"*"}}
 	has := func(name, scope string) bool { return tokens.Allows(scopesOf[name], scope) }
 	jwts := map[string]map[string]string{}
 	for _, id := range cas {
@@ -1059,6 +1140,24 @@ func TestTokenAccessAcrossCAs(t *testing.T) {
 				}
 				if status := formSignStatus(jwts[owner][name], target); status != want {
 					t.Errorf("POST %s/sign with %s of %s: %d, want %d", path(target), name, label(owner), status, want)
+				}
+			}
+		}
+	}
+
+	// The CRL API of a CA takes a token of that CA with the scope crl alone.
+	for _, owner := range cas {
+		for _, name := range names {
+			for _, target := range cas {
+				want := http.StatusUnauthorized
+				if owner == target {
+					want = http.StatusForbidden
+					if has(name, "crl") {
+						want = http.StatusOK
+					}
+				}
+				if status, answer := call(jwts[owner][name], "POST", path(target)+"/api/crl", map[string]any{"days": 7}); status != want {
+					t.Errorf("POST %s/api/crl with %s of %s: %d %v, want %d", path(target), name, label(owner), status, answer, want)
 				}
 			}
 		}
@@ -1261,12 +1360,11 @@ func TestTokenAccessAcrossCAs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	clientsDB, err := tokens.LoadTokens(filepath.Join(rootDir, "clients"))
+	err = tokens.Update(filepath.Join(rootDir, "clients"), func(clientsDB *tokens.TokensDB) error {
+		clientsDB.Tokens["master"] = serversDB.Tokens["master"]
+		return nil
+	})
 	if err != nil {
-		t.Fatal(err)
-	}
-	clientsDB.Tokens["master"] = serversDB.Tokens["master"]
-	if err := clientsDB.Save(filepath.Join(rootDir, "clients")); err != nil {
 		t.Fatal(err)
 	}
 	if status := apiSignStatus(jwts["servers"]["master"], "clients"); status != http.StatusUnauthorized {
@@ -1575,5 +1673,154 @@ func TestAPISignCA(t *testing.T) {
 	}
 	if got := db.Tokens["linux-manager"].Certs; !slices.Equal(got, []string{cert.SerialHex(crt.SerialNumber)}) {
 		t.Errorf("certificates of the token %v", got)
+	}
+}
+
+func TestAPICRL(t *testing.T) {
+	caDir := t.TempDir()
+	log.SetOutput(io.Discard)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	shared := guard
+	guard = newAuthGuard()
+	t.Cleanup(func() { guard = shared })
+	if err := cert.MakeCA(caDir, "Test CA", 3650, "", "", "rsa"); err != nil {
+		t.Fatalf("makeCA: %v", err)
+	}
+	if err := cert.MakeCA(caDir, "Servers CA", 0, "servers", "", "rsa"); err != nil {
+		t.Fatalf("makeCA servers: %v", err)
+	}
+	serversDir := filepath.Join(caDir, "servers")
+	newToken := func(dir, name string, scopes ...string) string {
+		t.Helper()
+		var domains []string
+		if tokens.Allows(scopes, "sign") {
+			domains = []string{"example.com"}
+		}
+		token, err := tokens.MakeToken(dir, name, time.Hour, scopes, nil, domains, nil, nil)
+		if err != nil {
+			t.Fatalf("makeToken %s: %v", name, err)
+		}
+		return token
+	}
+	rootCRL, master := newToken(caDir, "crl-job", "crl"), newToken(caDir, "master", "*")
+	serversCRL := newToken(serversDir, "servers-crl", "crl")
+	webuiOnly := newToken(caDir, "webui-only", "tokens", "certs")
+	signer := newToken(caDir, "signer", "sign")
+
+	server := httptest.NewServer(newServeMux(caDir, false, false))
+	defer server.Close()
+	post := func(path, token, contentType, body string) (int, map[string]json.RawMessage) {
+		t.Helper()
+		req, err := http.NewRequest(http.MethodPost, server.URL+path, strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Content-Type", contentType)
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		var m map[string]json.RawMessage
+		json.NewDecoder(resp.Body).Decode(&m)
+		return resp.StatusCode, m
+	}
+	number := func(dir string) int64 {
+		t.Helper()
+		crl, err := cert.ReadCRL(dir)
+		if err != nil {
+			t.Fatalf("ReadCRL %s: %v", dir, err)
+		}
+		caCert, err := simpleca.LoadCert(filepath.Join(dir, "ca_cert.pem"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := crl.CheckSignatureFrom(caCert); err != nil {
+			t.Errorf("CRL of %s: %v", dir, err)
+		}
+		return crl.Number.Int64()
+	}
+	made := func(m map[string]json.RawMessage) []crlMade {
+		var crls []crlMade
+		json.Unmarshal(m["crls"], &crls)
+		return crls
+	}
+
+	// The root CRL, with the days of simple-ca.json or 30 without days.
+	before := number(caDir)
+	status, m := post("/api/crl", rootCRL, "application/json", `{}`)
+	crls := made(m)
+	if status != http.StatusOK || len(crls) != 1 || crls[0].CA != "" || crls[0].Number != fmt.Sprint(before+1) || number(caDir) != before+1 {
+		t.Fatalf("/api/crl: %d %s, want CRL %d of the root CA", status, m, before+1)
+	}
+	if days := time.Until(crls[0].NextUpdate).Hours() / 24; days < 29 || days > 30 {
+		t.Errorf("next update in %.1f days, want 30", days)
+	}
+	status, m = post("/api/crl", master, "application/json", `{"days": 7}`)
+	if crls = made(m); status != http.StatusOK || len(crls) != 1 || time.Until(crls[0].NextUpdate) > 7*24*time.Hour {
+		t.Errorf("/api/crl with the scope * and 7 days: %d %s", status, m)
+	}
+
+	// The CRL of an issuing CA, and all of them.
+	serversBefore := number(serversDir)
+	status, m = post("/servers/api/crl", serversCRL, "application/json", `{"days": 7}`)
+	if crls = made(m); status != http.StatusOK || len(crls) != 1 || crls[0].CA != "servers" || number(serversDir) != serversBefore+1 {
+		t.Errorf("/servers/api/crl: %d %s", status, m)
+	}
+	rootBefore := number(caDir)
+	status, m = post("/api/crl", rootCRL, "application/json", `{"all": true}`)
+	if crls = made(m); status != http.StatusOK || len(crls) != 2 || crls[0].CA != "" || crls[1].CA != "servers" ||
+		number(caDir) != rootBefore+1 || number(serversDir) != serversBefore+2 {
+		t.Errorf("/api/crl with all: %d %s", status, m)
+	}
+
+	// The refusals.
+	unchanged := number(caDir)
+	for _, c := range []struct {
+		path, token, contentType, body string
+		status                         int
+	}{
+		{"/api/crl", "", "application/json", `{}`, http.StatusUnauthorized},
+		{"/api/crl", signer, "application/json", `{}`, http.StatusForbidden},
+		{"/api/crl", webuiOnly, "application/json", `{}`, http.StatusForbidden},
+		{"/api/crl", serversCRL, "application/json", `{}`, http.StatusUnauthorized},
+		{"/servers/api/crl", rootCRL, "application/json", `{}`, http.StatusUnauthorized},
+		{"/servers/api/crl", serversCRL, "application/json", `{"all": true}`, http.StatusBadRequest},
+		{"/api/crl", rootCRL, "application/json", `{"days": -1}`, http.StatusBadRequest},
+		{"/api/crl", rootCRL, "application/json", `{"ca": "servers"}`, http.StatusBadRequest},
+		{"/api/crl", rootCRL, "text/plain", `{}`, http.StatusUnsupportedMediaType},
+		{"/missing/api/crl", rootCRL, "application/json", `{}`, http.StatusNotFound},
+	} {
+		// An unknown CA is answered as an unknown path, without JSON.
+		if status, m := post(c.path, c.token, c.contentType, c.body); status != c.status || (m["error"] == nil) != (c.status == http.StatusNotFound) {
+			t.Errorf("%s %s: %d %s, want %d", c.path, c.body, status, m, c.status)
+		}
+	}
+	if number(caDir) != unchanged {
+		t.Errorf("a refused request made a CRL")
+	}
+	for _, path := range []string{"/api/crl", "/servers/api/crl"} {
+		resp, err := http.Get(server.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusMethodNotAllowed || resp.Header.Get("Allow") != http.MethodPost {
+			t.Errorf("GET %s: %d, Allow %q", path, resp.StatusCode, resp.Header.Get("Allow"))
+		}
+	}
+
+	// The CRLs made are audited with the token that asked for them.
+	audit, err := os.ReadFile(filepath.Join(caDir, "audit.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, actor := range []string{"crl-job", "master", "servers-crl"} {
+		if !regexp.MustCompile(`event=crl\.write .*via=api actor=` + actor + ` client=127\.0\.0\.1`).Match(audit) {
+			t.Errorf("audit.log has no crl.write of the API for %s:\n%s", actor, audit)
+		}
 	}
 }

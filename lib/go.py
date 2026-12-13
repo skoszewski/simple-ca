@@ -2,7 +2,8 @@
 
 import shutil
 
-from .context import BIN_DIR, BUILD_DIR, DEV_VERSION, ENV, HOST, ROOT, fail, run, step
+from .context import BIN_DIR, BUILD_DIR, DEV_VERSION, ENV, HOST, ROOT, SRC, fail, run, step
+from .docs import docs
 
 #: The programs of build and their packages in src/.
 PROGRAMS = (("simple-ca", "."), ("request-cert", "./cmd/request-cert"), ("token-setup", "./cmd/token-setup"),
@@ -19,7 +20,8 @@ def _go_build(output, package):
 
 
 def build(args):
-    """Build the programs, for the host or the platform of the command line."""
+    """Build the programs, for the host or the platform of the command line, with the guides."""
+    docs(args)
     # The suffix of the executables: -<goos>-<goarch> for a platform named, and .exe on Windows.
     if args.platform:
         suffix = f"-{ENV['GOOS']}-{ENV['GOARCH']}{'.exe' if ENV['GOOS'] == 'windows' else ''}"
@@ -38,7 +40,8 @@ def test(args):
 
 
 def check(args):
-    """Check the formatting, vet and run the tests."""
+    """Check the formatting, vet and run the tests, with the guides."""
+    docs(args)
     step("Checking gofmt...")
     unformatted = run("gofmt", "-l", ".", capture=True).strip()
     if unformatted:
@@ -50,7 +53,9 @@ def check(args):
 
 def clean(args):
     """Remove the files of the builds."""
-    step("Removing bin/, .build/, dist/, apt/ and the simple-ca-trust build files...")
+    step("Removing bin/, .build/, dist/, apt/, the pages of the guides and the simple-ca-trust build files...")
+    for page in (SRC / "docs").rglob("*.html"):
+        page.unlink()
     for directory in (BIN_DIR, BUILD_DIR, ROOT / "dist", ROOT / "apt", ROOT / "trust/macos/.build",
                       ROOT / "trust/windows/bin", ROOT / "trust/windows/obj"):
         shutil.rmtree(directory, ignore_errors=True)

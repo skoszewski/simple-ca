@@ -23,7 +23,9 @@
 package cli
 
 import (
+	"cmp"
 	"errors"
+	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -37,14 +39,25 @@ func runCRLCreate(args []string) error {
 	fs := NewFlagSet("crl create", "",
 		"Generates the CRL of the CA in --ca-dir, or with --all of its root CA and all its issuing CAs.\n"+
 			"An encrypted CA key needs its passphrase.")
-	caDir := fs.String("ca-dir", "", "CA `directory`, root or issuing CA")
-	days := fs.Int("days", 30, "CRL validity in `days`")
-	all := fs.Bool("all", false, "generate the CRLs of the root CA of --ca-dir and of all its issuing CAs")
-	_, given, err := ParseArgs(fs, args, 0, 0)
-	if err != nil {
+	caDir, days, all := CRLFlags(fs)
+	if _, _, err := ParseArgs(fs, args, 0, 0); err != nil {
 		return err
 	}
-	dir := ResolveCADir(*caDir)
+	return MakeCRLs(*caDir, *days, *all)
+}
+
+// CRLFlags defines the flags --ca-dir, --days and --all of crl create on fs.
+func CRLFlags(fs *flag.FlagSet) (caDir *string, days *int, all *bool) {
+	return fs.String("ca-dir", "", "CA `directory`, root or issuing CA"),
+		fs.Int("days", 0, "CRL validity in `days` (default: days.crl of simple-ca.json, else 30)"),
+		fs.Bool("all", false, "generate the CRLs of the root CA of --ca-dir and of all its issuing CAs")
+}
+
+// MakeCRLs writes the CRL of the CA in caDir, resolved by ResolveCADir, or with all those of its
+// root CA and of all its issuing CAs, going on past a CA that fails, valid for days, with 0
+// days.crl of simple-ca.json, else 30; an encrypted CA key needs its passphrase.
+func MakeCRLs(caDir string, days int, all bool) error {
+	dir := ResolveCADir(caDir)
 	if err := simpleca.CheckOperable(dir); err != nil {
 		return err
 	}
@@ -56,14 +69,12 @@ func runCRLCreate(args []string) error {
 	if err != nil {
 		return err
 	}
-	if !given["days"] && cfg.Days.CRL > 0 {
-		*days = cfg.Days.CRL
-	}
-	if !*all {
+	days = cmp.Or(days, max(cfg.Days.CRL, 0), 30)
+	if !all {
 		if err := simpleca.ReadKeyPassphrase(filepath.Join(dir, "ca_key.pem")); err != nil {
 			return err
 		}
-		if err := cert.MakeCRL(dir, *days); err != nil {
+		if err := cert.MakeCRL(dir, days); err != nil {
 			return err
 		}
 		cert.AuditCRL(dir, "via", "cli", "actor", simpleca.CLIActor())
@@ -92,7 +103,7 @@ func runCRLCreate(args []string) error {
 	}
 	var errs []error
 	for _, d := range dirs {
-		if err := cert.MakeCRL(d, *days); err != nil {
+		if err := cert.MakeCRL(d, days); err != nil {
 			errs = append(errs, fmt.Errorf("%q: %w", d, err))
 			continue
 		}

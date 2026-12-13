@@ -25,7 +25,7 @@
 package main
 
 import (
-	"bytes"
+	"bufio"
 	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
@@ -42,6 +42,7 @@ import (
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca"
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca/cert"
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca/cli"
+	"golang.org/x/term"
 )
 
 const (
@@ -64,8 +65,8 @@ var opensslReasons = map[string]string{
 	"cakeytime":       "CACompromise",
 }
 
-// conversion is a CA directory to convert: the databases read from its files of openssl ca, none
-// when it is converted already, and the number of certificates whose file was not found.
+// conversion is a CA directory to convert: the databases read from its files of openssl ca, and
+// the number of certificates whose file was not found.
 type conversion struct {
 	dir     string
 	certs   *cert.Database
@@ -74,7 +75,7 @@ type conversion struct {
 }
 
 func main() {
-	err := run(os.Args[1:], os.Stdout, os.Stderr)
+	err := run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr)
 	switch {
 	case errors.Is(err, errUsage):
 		os.Exit(2)
@@ -85,23 +86,25 @@ func main() {
 }
 
 // run converts every CA of the tree of --ca-dir that still holds index.txt. It reads and checks all
-// of them under their locks before it writes anything; a CA it cannot convert leaves the whole
-// tree as it was.
-func run(args []string, stdout, stderr io.Writer) error {
+// of them, shows what it converts and asks on stdin, a terminal, unless --yes is given; then it
+// writes and renames the files plainly. The operator backs up the tree first.
+func run(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("simple-ca-convert", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	fs.Usage = func() {
-		fmt.Fprint(fs.Output(), `Usage: simple-ca-convert [--ca-dir DIR]
+		fmt.Fprint(fs.Output(), `Usage: simple-ca-convert [--ca-dir DIR] [--yes]
 
 Converts the root CA of DIR and its issuing CAs from index.txt and crlnumber of openssl ca to
 certificates-db.json and crl-db.json, renames index.txt, index.txt.attr and crlnumber to
-NAME.converted and removes openssl.cnf. Stop serve and the CRL timer first.
+NAME.converted and removes openssl.cnf. Back up the CA tree and stop serve and the CRL timer
+first. It asks before it converts; without a terminal, --yes is needed.
 
 Options:
 `)
 		fs.PrintDefaults()
 	}
 	caDir := fs.String("ca-dir", "", "`directory` of a CA of the tree (default: SIMPLE_CA_DIR, else the working directory)")
+	yes := fs.Bool("yes", false, "convert without asking")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return nil
@@ -143,18 +146,7 @@ Options:
 		return nil
 	}
 
-	// The locks of openssl ca's files and of the new ones.
-	for _, dir := range todo {
-		for _, name := range []string{crlNumberFile, indexFile, cert.CRLDatabaseFile, cert.DatabaseFile} {
-			unlock, err := simpleca.LockFile(filepath.Join(dir, name))
-			if err != nil {
-				return err
-			}
-			defer unlock()
-		}
-	}
-
-	// The first pass reads and checks every CA and writes nothing.
+	// The tree is read and checked before anything is written.
 	var conversions []*conversion
 	for _, dir := range todo {
 		c, err := read(dir)
@@ -162,20 +154,36 @@ Options:
 			return err
 		}
 		conversions = append(conversions, c)
+		fmt.Fprintf(stdout, "%s: %d certificates, %d without key data, next CRL number %s\n", c.dir,
+			len(c.certs.Certificates), c.missing, c.crls.Next())
 	}
 
-	// The second pass writes the JSON files first; an interrupted run is completed by the next.
+	// The operator confirms on a terminal, or gives --yes.
+	if !*yes {
+		if f, ok := stdin.(*os.File); !ok || !term.IsTerminal(int(f.Fd())) {
+			return errors.New("stdin is not a terminal; back up the CA tree and run again with --yes")
+		}
+		fmt.Fprint(stderr, "Back up the CA tree before it is converted. Convert it? [y/N] ")
+		answer, _ := bufio.NewReader(stdin).ReadString('\n')
+		if a := strings.ToLower(strings.TrimSpace(answer)); a != "y" && a != "yes" {
+			return errors.New("nothing was converted")
+		}
+	}
+
 	for _, c := range conversions {
-		if c.certs != nil {
-			model := filepath.Join(c.dir, indexFile)
-			if err := cert.WriteDatabase(c.dir, c.certs, model); err != nil {
+		for _, db := range []struct {
+			name string
+			v    any
+		}{{cert.DatabaseFile, c.certs}, {cert.CRLDatabaseFile, c.crls}} {
+			b, err := json.MarshalIndent(db.v, "", "  ")
+			if err != nil {
 				return err
 			}
-			if err := cert.WriteCRLDatabase(c.dir, c.crls, model); err != nil {
+			if err := os.WriteFile(filepath.Join(c.dir, db.name), append(b, '\n'), 0o644); err != nil {
 				return err
 			}
 		}
-		var done []string
+		done := []string{"converted"}
 		for _, name := range []string{indexFile, indexAttrFile, crlNumberFile} {
 			path := filepath.Join(c.dir, name)
 			if !simpleca.FileExists(path) {
@@ -191,33 +199,29 @@ Options:
 		} else if !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
-		if c.certs == nil {
-			fmt.Fprintf(stdout, "%s: converted before; %s\n", c.dir, strings.Join(done, ", "))
-			continue
-		}
-		fmt.Fprintf(stdout, "%s: %d certificates, %d without key data, next CRL number %s; %s\n", c.dir,
-			len(c.certs.Certificates), c.missing, c.crls.Next(), strings.Join(done, ", "))
+		fmt.Fprintf(stdout, "%s: %s\n", c.dir, strings.Join(done, ", "))
 	}
 	return nil
 }
 
-// read converts index.txt, crl.pem and crlnumber of the CA directory dir into its databases,
-// compares them with its JSON files when those exist, and refuses an existing NAME.converted. A
-// directory with no index.txt that is converted already gives no databases.
+// read converts index.txt, crl.pem and crlnumber of the CA directory dir into its databases. It
+// refuses a directory without index.txt, one that already holds a JSON database, and an existing
+// NAME.converted.
 func read(dir string) (*conversion, error) {
 	for _, name := range []string{indexFile, indexAttrFile, crlNumberFile} {
 		if simpleca.FileExists(filepath.Join(dir, name)) && simpleca.FileExists(filepath.Join(dir, name+convertedSuffix)) {
 			return nil, fmt.Errorf("%q exists; nothing is converted", filepath.Join(dir, name+convertedSuffix))
 		}
 	}
-	c := &conversion{dir: dir}
-	dbPath := filepath.Join(dir, cert.DatabaseFile)
 	if !simpleca.FileExists(filepath.Join(dir, indexFile)) {
-		if !simpleca.FileExists(dbPath) {
-			return nil, fmt.Errorf("%q holds files of openssl ca but neither index.txt nor %s", dir, cert.DatabaseFile)
-		}
-		return c, nil
+		return nil, fmt.Errorf("%q holds files of openssl ca but no index.txt; nothing is converted", dir)
 	}
+	for _, name := range []string{cert.DatabaseFile, cert.CRLDatabaseFile} {
+		if simpleca.FileExists(filepath.Join(dir, name)) {
+			return nil, fmt.Errorf("%q holds both index.txt and %s; nothing is converted", dir, name)
+		}
+	}
+	c := &conversion{dir: dir}
 
 	b, err := os.ReadFile(filepath.Join(dir, indexFile))
 	if err != nil {
@@ -253,26 +257,6 @@ func read(dir string) (*conversion, error) {
 		return nil, err
 	}
 
-	// JSON files of an interrupted run must be what this run would write.
-	for _, f := range []struct {
-		name string
-		v    any
-	}{{cert.DatabaseFile, c.certs}, {cert.CRLDatabaseFile, c.crls}} {
-		existing, err := os.ReadFile(filepath.Join(dir, f.name))
-		if errors.Is(err, os.ErrNotExist) {
-			continue
-		}
-		if err != nil {
-			return nil, err
-		}
-		want, err := json.MarshalIndent(f.v, "", "  ")
-		if err != nil {
-			return nil, err
-		}
-		if !bytes.Equal(existing, append(want, '\n')) {
-			return nil, fmt.Errorf("%q holds both index.txt and %s, which differ; nothing is converted", dir, f.name)
-		}
-	}
 	return c, nil
 }
 
@@ -348,9 +332,20 @@ func reasonName(name string) (string, error) {
 // cert.NewCertsDir, which win.
 func certificateFiles(dir string) map[string]string {
 	files := cert.CertFiles(dir)
-	subs, _ := filepath.Glob(filepath.Join(dir, "*", "ca_cert.pem"))
-	copies, _ := filepath.Glob(filepath.Join(dir, cert.NewCertsDir, "*.pem"))
-	for _, path := range append(subs, copies...) {
+	var paths []string
+	entries, _ := os.ReadDir(dir)
+	for _, e := range entries {
+		if path := filepath.Join(dir, e.Name(), "ca_cert.pem"); e.IsDir() && simpleca.FileExists(path) {
+			paths = append(paths, path)
+		}
+	}
+	copies, _ := os.ReadDir(filepath.Join(dir, cert.NewCertsDir))
+	for _, e := range copies {
+		if !e.IsDir() && strings.HasSuffix(e.Name(), ".pem") {
+			paths = append(paths, filepath.Join(dir, cert.NewCertsDir, e.Name()))
+		}
+	}
+	for _, path := range paths {
 		if crt, err := simpleca.LoadCert(path); err == nil {
 			files[cert.SerialHex(crt.SerialNumber)] = path
 		}

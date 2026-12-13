@@ -29,8 +29,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-
-	"github.com/skoszewski/simple-ca/src/pkg/simpleca"
 )
 
 // runCaptured runs simple-ca-wif with args and returns what it printed on stdout and stderr, and
@@ -92,29 +90,14 @@ func TestRun(t *testing.T) {
 
 	// A command of a cloud takes the arguments after its name.
 	_, caDir := newTestCA(t)
+	setIssuer(t, caDir)
 	g := newFakeGoogle(t)
-	if _, _, err := runCaptured(t, "google", "setup", "--ca-dir", caDir, "--project", "lab-project", "--pool", "lab-pool",
-		"--issuer", "https://pki.example.com"); err != nil {
+	if _, _, err := runCaptured(t, "google", "setup", "--ca-dir", caDir, "--project", "lab-project", "--pool", "lab-pool"); err != nil {
 		t.Fatal(err)
 	}
 	wantLines(t, g.out.String(), `project "lab-project": number "123456789"`)
 	_, errOut, err = runCaptured(t, "google", "machine")
 	if !errors.Is(err, errUsage) || !strings.Contains(errOut, "Usage: simple-ca-wif google machine") {
 		t.Errorf("google machine without NAME: %v, stderr %q", err, errOut)
-	}
-}
-
-func TestPromptPassphraseWithoutTerminal(t *testing.T) {
-	r, w, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer r.Close()
-	defer w.Close()
-	saved := os.Stdin
-	os.Stdin = r
-	defer func() { os.Stdin = saved }()
-	if b, err := simpleca.PromptPassphrase("Passphrase: "); !errors.Is(err, simpleca.ErrNoPassphrase) || b != nil {
-		t.Errorf("PromptPassphrase without a terminal: %q, %v, want ErrNoPassphrase", b, err)
 	}
 }

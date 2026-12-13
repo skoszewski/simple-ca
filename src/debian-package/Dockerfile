@@ -1,7 +1,7 @@
 # The builder of the Debian package of simple-ca, for the platform the image is built for. The
-# programs are compiled in the image; ./build.py deb writes debian/changelog and the browser
-# files of assets/markdown first, and buildx writes the .deb of the out stage to dist/. The
-# temporary files of the build are in a tmpfs on /tmp.
+# programs are compiled in the image; ./build.py deb writes debian/changelog first, and buildx
+# writes the .deb of the out stage to dist/. The temporary files of the build are in a tmpfs on
+# /tmp.
 
 FROM golang:1.27 AS build
 RUN apt-get update \

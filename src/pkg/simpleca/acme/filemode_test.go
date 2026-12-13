@@ -47,7 +47,7 @@ func TestSaveMode(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer unlock()
-	if err := s.save(dir, st); err != nil {
+	if err := s.save(st); err != nil {
 		t.Fatalf("save with a stale %s: %v", stale, err)
 	}
 	if info, err := os.Stat(filepath.Join(dir, stateFile)); err != nil || info.Mode().Perm() != 0o660 {

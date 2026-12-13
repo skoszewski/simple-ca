@@ -89,8 +89,19 @@ func TestRevokeAndCRL(t *testing.T) {
 	if err := RevokeCert(alicePath, filepath.Join(caDir, "issuing-ca"), "SUPERSEDED"); err != nil {
 		t.Fatalf("revokeCert: %v", err)
 	}
+	dbPath := filepath.Join(caDir, "issuing-ca", DatabaseFile)
+	before, err := os.Stat(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := RevokeCert(alicePath, filepath.Join(caDir, "issuing-ca"), ""); err == nil || !strings.Contains(err.Error(), "revoked already") {
 		t.Fatalf("revokeCert second run: %v, want an error for the revoked certificate", err)
+	}
+	if changed, err := MarkRevoked(filepath.Join(caDir, "issuing-ca"), SerialHex(alice.SerialNumber), "keyCompromise"); err != nil || changed {
+		t.Fatalf("MarkRevoked of a revoked certificate: %v, %v, want it skipped", changed, err)
+	}
+	if after, err := os.Stat(dbPath); err != nil || !os.SameFile(before, after) {
+		t.Errorf("%s was replaced by a skipped revocation: %v", DatabaseFile, err)
 	}
 	if db, err := LoadDatabase(filepath.Join(caDir, "issuing-ca")); err != nil ||
 		db.Find(SerialHex(alice.SerialNumber)).Reason != "superseded" || db.Find(SerialHex(alice.SerialNumber)).Revoked.IsZero() {

@@ -25,6 +25,7 @@
 package tokens
 
 import (
+	"bytes"
 	"cmp"
 	"crypto"
 	"crypto/rand"
@@ -43,16 +44,18 @@ import (
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca"
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca/cert"
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca/jose"
+	"github.com/skoszewski/simple-storage/files"
 )
 
 // TokensFile is the file of a CA directory holding the tokens of its signing API.
 const TokensFile = "tokens-db.json"
 
 // TokenScopes are the scopes a token may have: sign for the signing API and the signing form,
-// SignCA, tokens for the token page of serve --webui, certs for its certificate page, audit for
-// its audit page, secrets for its secret page, federate for the JWTs of a token type at
-// /api/federation-token, and SelfCert; the scope * is all of them but SignCA and SelfCert.
-var TokenScopes = []string{"sign", SignCA, "tokens", "certs", "audit", "secrets", "federate", SelfCert}
+// SignCA, tokens for the token page of serve --webui, certs for its certificate page, crl for the
+// CRLs made at /api/crl, audit for its audit page, secrets for its secret page, federate for the
+// JWTs of a token type at /api/federation-token, and SelfCert; the scope * is all of them but
+// SignCA and SelfCert.
+var TokenScopes = []string{"sign", SignCA, "tokens", "certs", "crl", "audit", "secrets", "federate", SelfCert}
 
 // SignCA is the scope of the CA certificates of path length 0 an issuing CA of path length 1
 // signs at /CA/api/sign-ca. Only a token of such a CA has it, and the scope * does not stand for it.
@@ -266,16 +269,26 @@ func LoadTokens(caDir string) (*TokensDB, error) {
 	if err := checkTokensCA(caDir); err != nil {
 		return nil, err
 	}
-	db := &TokensDB{Tokens: map[string]*APIToken{}}
-	b, err := os.ReadFile(filepath.Join(caDir, TokensFile))
+	path := filepath.Join(caDir, TokensFile)
+	b, err := simpleca.FS.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
-		return db, nil
+		return &TokensDB{Tokens: map[string]*APIToken{}}, nil
 	}
 	if err != nil {
 		return nil, err
 	}
+	return parseTokens(path, b)
+}
+
+// parseTokens reads the content b of the tokens-db.json at path; empty content is an empty
+// database.
+func parseTokens(path string, b []byte) (*TokensDB, error) {
+	db := &TokensDB{Tokens: map[string]*APIToken{}}
+	if len(bytes.TrimSpace(b)) == 0 {
+		return db, nil
+	}
 	if err := json.Unmarshal(b, db); err != nil {
-		return nil, fmt.Errorf("could not read %q: %w", filepath.Join(caDir, TokensFile), err)
+		return nil, fmt.Errorf("could not read %q: %w", path, err)
 	}
 	if db.Tokens == nil {
 		db.Tokens = map[string]*APIToken{}
@@ -283,25 +296,19 @@ func LoadTokens(caDir string) (*TokensDB, error) {
 	return db, nil
 }
 
-// Save writes the tokens of caDir to tokens-db.json, as simpleca.ReplaceFile does, with the
-// private mode for a new file.
-func (db *TokensDB) Save(caDir string) error {
+/*
+Update reads tokens-db.json of caDir under its lock, an empty database when it does not exist,
+lets fn change the tokens, and writes them, indented by two spaces, a new file of the private
+mode. An error of fn writes nothing and is returned, except files.SkipWrite, which writes nothing.
+*/
+func Update(caDir string, fn func(db *TokensDB) error) error {
 	if err := checkTokensCA(caDir); err != nil {
 		return err
 	}
-	b, err := json.MarshalIndent(db, "", "  ")
-	if err != nil {
-		return err
-	}
-	return simpleca.ReplaceFile(filepath.Join(caDir, TokensFile), append(b, '\n'), simpleca.PrivateMode(), "")
-}
-
-// LockTokens locks tokens-db.json of caDir, as simpleca.LockFile does.
-func LockTokens(caDir string) (func(), error) {
-	if err := checkTokensCA(caDir); err != nil {
-		return nil, err
-	}
-	return simpleca.LockFile(filepath.Join(caDir, TokensFile))
+	path := filepath.Join(caDir, TokensFile)
+	return files.UpdateJSON(simpleca.FS, path, simpleca.PrivateMode(), func(b []byte) (*TokensDB, error) {
+		return parseTokens(path, b)
+	}, fn)
 }
 
 // MakeToken adds the token name to tokens-db.json of the CA in caDir and returns its JWT, as
@@ -332,27 +339,23 @@ func AddToken(caDir, name string, fed *TokenFederate, valid time.Duration, scope
 	if err != nil {
 		return "", err
 	}
-	unlock, err := LockTokens(caDir)
-	if err != nil {
-		return "", err
-	}
-	defer unlock()
-	db, err := LoadTokens(caDir)
-	if err != nil {
-		return "", err
-	}
-	if _, ok := db.Tokens[name]; ok {
-		return "", fmt.Errorf("token %q exists", name)
-	}
-
 	result := code
-	if setup != nil {
-		tok.ID, tok.Expires, tok.Setup = "", tok.Issued.Add(setupValid), setup
-	} else if result, err = SignToken(caKey, name, tok); err != nil {
-		return "", err
-	}
-	db.Tokens[name] = tok
-	if err := db.Save(caDir); err != nil {
+	err = Update(caDir, func(db *TokensDB) error {
+		if _, ok := db.Tokens[name]; ok {
+			return fmt.Errorf("token %q exists", name)
+		}
+		if setup != nil {
+			tok.ID, tok.Expires, tok.Setup = "", tok.Issued.Add(setupValid), setup
+		} else {
+			var err error
+			if result, err = SignToken(caKey, name, tok); err != nil {
+				return err
+			}
+		}
+		db.Tokens[name] = tok
+		return nil
+	})
+	if err != nil {
 		return "", err
 	}
 	return result, nil
@@ -447,7 +450,11 @@ func PrepareToken(caDir, name string, fed *TokenFederate, valid time.Duration, s
 		if err != nil {
 			return nil, nil, err
 		}
-		if _, err := fed.Resolve(cfg, caID, name); err != nil {
+		fc, err := LoadFederation(caDir)
+		if err != nil {
+			return nil, nil, err
+		}
+		if _, err := fed.Resolve(fc, cfg, caID, name); err != nil {
 			return nil, nil, err
 		}
 	}

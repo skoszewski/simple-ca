@@ -56,7 +56,7 @@
                   <span data-subject="{{json .SubjectAttributes}}">{{.Name}}</span>
                 </td>
                 <td class="py-2 pr-3 max-lg:p-0"><span class="rounded-full bg-subtle px-2.5 py-0.5 text-xs font-medium whitespace-nowrap text-subtle-ink">{{.Role}}</span></td>
-                <td class="py-2 pr-3 max-lg:col-span-3 max-lg:p-0 lg:whitespace-nowrap"><span class="text-muted lg:hidden">Valid until </span>{{.NotAfter}}
+                <td class="py-2 pr-3 max-lg:col-span-3 max-lg:p-0 lg:whitespace-nowrap"><span class="text-muted lg:hidden">Valid until </span>{{template "time" .NotAfter}}
                   <span class="ml-1 rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap {{if eq .Expiry "expired"}}bg-bad text-bad-ink{{else if .ExpiresSoon}}bg-warn text-warn-ink{{else}}bg-good text-good-ink{{end}}">{{.Expiry}}</span>
                 </td>
                 <td class="py-2 pr-3 font-mono text-xs max-lg:col-span-3 max-lg:p-0 max-lg:break-words lg:break-all">
@@ -93,9 +93,9 @@
           <dt class="text-muted">Serial number</dt>
           <dd class="font-mono text-xs break-all sm:text-sm">{{.Serial}}</dd>
           <dt class="text-muted">Valid from</dt>
-          <dd>{{.NotBefore}}</dd>
+          <dd>{{template "time" .NotBefore}}</dd>
           <dt class="text-muted">Valid until</dt>
-          <dd>{{.NotAfter}}
+          <dd>{{template "time" .NotAfter}}
             <span class="ml-1 rounded-full px-2 py-0.5 text-xs font-medium {{if eq .Expiry "expired"}}bg-bad text-bad-ink{{else if .ExpiresSoon}}bg-warn text-warn-ink{{else}}bg-good text-good-ink{{end}}">{{.Expiry}}</span>
           </dd>
           <dt class="text-muted">Key</dt>
@@ -106,7 +106,7 @@
           </dd>
           {{- if ne .Role "External CA"}}
           <dt class="text-muted">CRL</dt>
-          <dd>{{if .CRL}}{{.CRL}}{{else}}none yet{{end}}</dd>
+          <dd>{{if .CRL}}{{.CRL}}{{if not .CRLNext.IsZero}}, next update {{template "time" .CRLNext}}{{end}}{{if .CRLOverdue}} (overdue){{end}}{{else}}none yet{{end}}</dd>
           {{- end}}
           {{- if .ACME}}
           <dt class="text-muted">ACME directory</dt>

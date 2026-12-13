@@ -177,14 +177,17 @@ func TestAudit(t *testing.T) {
 		t.Errorf("the audit page without the scope audit: %d, want 403", status)
 	}
 
-	// audit list filters the records.
+	// audit list filters the records and prints their times in local time.
 	reader, writer, err := os.Pipe()
 	if err != nil {
 		t.Fatal(err)
 	}
+	local := time.Local
+	time.Local = time.FixedZone("T", 5*60*60)
 	os.Stdout = writer
 	err = run([]string{"audit", "list", "--ca-dir", rootDir, "--event", "token.", "--ca", "servers", "--actor", simpleca.CLIActor()})
 	os.Stdout = stdout
+	time.Local = local
 	writer.Close()
 	printed, _ := io.ReadAll(reader)
 	if err != nil {
@@ -193,5 +196,12 @@ func TestAudit(t *testing.T) {
 	out := string(printed)
 	if lines := strings.Split(strings.TrimSpace(out), "\n"); len(lines) != 3 || !strings.Contains(lines[0], "event=token.create") {
 		t.Errorf("audit list --event token. --ca servers: %q, want the 3 token records of the commands", out)
+	}
+	for line := range strings.Lines(out) {
+		at, _, _ := strings.Cut(strings.TrimPrefix(line, "time="), " ")
+		if parsed, err := time.Parse(simpleca.AuditTimeFormat, at); err != nil || !strings.HasSuffix(at, "+05:00") ||
+			time.Since(parsed) > time.Hour {
+			t.Errorf("audit list in the zone +05:00: time %q, want the time of the record in +05:00", at)
+		}
 	}
 }

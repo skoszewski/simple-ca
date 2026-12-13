@@ -50,32 +50,24 @@ var buildVersion string
 // errUsage reports wrong arguments, after the usage has been printed.
 var errUsage = errors.New("usage")
 
-// option is a setting given as an option: its name, its environment variable, its usage and its
-// field of the settings.
+// option is a setting given as an option: its name, its environment variable, a name of
+// client.SettingVars, and its usage.
 type option struct {
 	name, env, usage string
-	field            func(*client.Settings) *string
 }
 
 // options are the settings given as options; each subcommand takes those it names.
 var options = map[string]option{
-	"ca-url": {"ca-url", "SIMPLE_CA_URL", "`URL` of the CA, such as https://pki.example.com/gcp-wif",
-		func(s *client.Settings) *string { return &s.CAURL }},
-	"token-file": {"token-file", "SIMPLE_CA_TOKEN_FILE", "`file` holding the api token",
-		func(s *client.Settings) *string { return &s.TokenFile }},
+	"ca-url":     {"ca-url", "SIMPLE_CA_URL", "`URL` of the CA, such as https://pki.example.com/gcp-wif"},
+	"token-file": {"token-file", "SIMPLE_CA_TOKEN_FILE", "`file` holding the api token"},
 	"provider": {"provider", "SIMPLE_CA_PROVIDER", "Google: the `name` of the workload identity pool provider,\n" +
-		"//iam.googleapis.com/projects/NUMBER/locations/global/workloadIdentityPools/POOL/providers/ID",
-		func(s *client.Settings) *string { return &s.Provider }},
-	"service-account": {"service-account", "SIMPLE_CA_SERVICE_ACCOUNT", "Google: the `email` of the service account impersonated",
-		func(s *client.Settings) *string { return &s.ServiceAccount }},
+		"//iam.googleapis.com/projects/NUMBER/locations/global/workloadIdentityPools/POOL/providers/ID"},
+	"service-account": {"service-account", "SIMPLE_CA_SERVICE_ACCOUNT", "Google: the `email` of the service account impersonated"},
 	"google-scope": {"google-scope", "SIMPLE_CA_GOOGLE_SCOPE", "Google: the `scope` of the access token of the service account, else\n" +
-		client.DefaultGoogleScope, func(s *client.Settings) *string { return &s.GoogleScope }},
-	"tenant-id": {"tenant-id", "SIMPLE_CA_TENANT_ID", "Entra ID: the `tenant`",
-		func(s *client.Settings) *string { return &s.TenantID }},
-	"client-id": {"client-id", "SIMPLE_CA_CLIENT_ID", "Entra ID: the application (client) `ID`",
-		func(s *client.Settings) *string { return &s.ClientID }},
-	"scope": {"scope", "SIMPLE_CA_SCOPE", "Entra ID: the `scope` of the access token, else " + client.DefaultEntraScope,
-		func(s *client.Settings) *string { return &s.Scope }},
+		client.DefaultGoogleScope},
+	"tenant-id": {"tenant-id", "SIMPLE_CA_TENANT_ID", "Entra ID: the `tenant`"},
+	"client-id": {"client-id", "SIMPLE_CA_CLIENT_ID", "Entra ID: the application (client) `ID`"},
+	"scope":     {"scope", "SIMPLE_CA_SCOPE", "Entra ID: the `scope` of the access token, else " + client.DefaultEntraScope},
 }
 
 // subcommand is a subcommand of request-token: its name, its summary and its function.
@@ -152,7 +144,7 @@ func newFlagSet(name, arguments, description string) *flag.FlagSet {
 // file, replaced by those of the environment, replaced by the options given, and the path of the
 // file read, empty without one.
 func parse(fs *flag.FlagSet, args []string, names ...string) (client.Settings, string, error) {
-	configFile := fs.String("config", "", "JSON `file` of the settings (default: "+client.DefaultConfig+" when it exists)")
+	configFile := fs.String("config", "", "`file` of the settings, lines NAME=VALUE (default: "+client.DefaultConfig+" when it exists)")
 	values := map[string]*string{}
 	for _, name := range names {
 		o := options[name]
@@ -172,7 +164,7 @@ func parse(fs *flag.FlagSet, args []string, names ...string) (client.Settings, s
 	}
 	for _, o := range options {
 		if v := os.Getenv(o.env); v != "" {
-			*o.field(&s) = v
+			*s.Field(o.env) = v
 			if o.name == "token-file" {
 				s.Token = ""
 			}
@@ -180,7 +172,7 @@ func parse(fs *flag.FlagSet, args []string, names ...string) (client.Settings, s
 	}
 	fs.Visit(func(f *flag.Flag) {
 		if v, ok := values[f.Name]; ok {
-			*options[f.Name].field(&s) = *v
+			*s.Field(options[f.Name].env) = *v
 			if f.Name == "token-file" {
 				s.Token = ""
 			}
@@ -188,7 +180,7 @@ func parse(fs *flag.FlagSet, args []string, names ...string) (client.Settings, s
 	})
 	if s.CAURL != "" {
 		if _, _, err := weburl.CA(s.CAURL); err != nil {
-			return s, "", fmt.Errorf("the URL of the CA, ca_url, SIMPLE_CA_URL or --ca-url: %w", err)
+			return s, "", fmt.Errorf("the URL of the CA, SIMPLE_CA_URL or --ca-url: %w", err)
 		}
 	}
 	return s, path, nil
@@ -222,26 +214,24 @@ func runAPI(args []string) error {
 	}
 	code := strings.TrimSpace(fs.Arg(0))
 	if s.CAURL == "" {
-		return errors.New("no URL of the CA: give ca_url, SIMPLE_CA_URL or --ca-url")
+		return errors.New("no URL of the CA: give SIMPLE_CA_URL, in request-token.env or the environment, or --ca-url")
 	}
 
-	// The token file is made before the exchange.
-	var file *client.PendingFile
+	// The token file is checked before the exchange.
 	if s.TokenFile != "" {
-		if file, err = client.CreateFile(s.TokenFile, 0o600, *force); err != nil {
+		if err := client.CheckFile(s.TokenFile, *force); err != nil {
 			return err
 		}
-		defer file.Discard()
 	}
 	token, err := client.Exchange(s.CAURL, code)
 	if err != nil {
 		return err
 	}
-	if file == nil {
+	if s.TokenFile == "" {
 		fmt.Println(token)
 		return nil
 	}
-	if err := file.Commit(token + "\n"); err != nil {
+	if err := os.WriteFile(s.TokenFile, []byte(token+"\n"), 0o600); err != nil {
 		return err
 	}
 	fmt.Fprintf(os.Stderr, "Token written to %q\n", s.TokenFile)
@@ -251,7 +241,7 @@ func runAPI(args []string) error {
 // simpleCAJWT returns a new JWT of the api token of s, and when it expires.
 func simpleCAJWT(s client.Settings) (string, time.Time, error) {
 	if s.CAURL == "" {
-		return "", time.Time{}, errors.New("no URL of the CA: give ca_url, SIMPLE_CA_URL or --ca-url")
+		return "", time.Time{}, errors.New("no URL of the CA: give SIMPLE_CA_URL, in request-token.env or the environment, or --ca-url")
 	}
 	token := s.Token
 	switch {
@@ -264,7 +254,7 @@ func simpleCAJWT(s client.Settings) (string, time.Time, error) {
 			return "", time.Time{}, fmt.Errorf("%q is empty", s.TokenFile)
 		}
 	case token == "":
-		return "", time.Time{}, errors.New("no token: give token, token_file, SIMPLE_CA_TOKEN, SIMPLE_CA_TOKEN_FILE or --token-file")
+		return "", time.Time{}, errors.New("no token: give SIMPLE_CA_TOKEN or SIMPLE_CA_TOKEN_FILE, in request-token.env or the environment, or --token-file")
 	}
 	return client.FederationToken(s.CAURL, token)
 }
@@ -306,7 +296,7 @@ func runJWT(args []string) error {
 	case err != nil:
 		return err
 	case *output != "":
-		return client.ReplaceFile(*output, jwt)
+		return os.WriteFile(*output, []byte(jwt), 0o600)
 	}
 	fmt.Println(jwt)
 	return nil
@@ -315,7 +305,7 @@ func runJWT(args []string) error {
 // googleFederated returns the federated access token of Google of the JWT of the api token of s.
 func googleFederated(s client.Settings) (string, error) {
 	if s.Provider == "" {
-		return "", errors.New("no provider of Google: give provider, SIMPLE_CA_PROVIDER or --provider")
+		return "", errors.New("no provider of Google: give SIMPLE_CA_PROVIDER, in request-token.env or the environment, or --provider")
 	}
 	jwt, _, err := simpleCAJWT(s)
 	if err != nil {
@@ -358,7 +348,7 @@ func runGoogleAccessToken(args []string) error {
 		return err
 	}
 	if s.ServiceAccount == "" {
-		return errors.New("no service account: give service_account, SIMPLE_CA_SERVICE_ACCOUNT or --service-account")
+		return errors.New("no service account: give SIMPLE_CA_SERVICE_ACCOUNT, in request-token.env or the environment, or --service-account")
 	}
 	if s.GoogleScope == "" {
 		s.GoogleScope = client.DefaultGoogleScope
@@ -389,9 +379,9 @@ func runEntraID(args []string) error {
 	}
 	switch {
 	case s.TenantID == "":
-		return errors.New("no tenant of Entra ID: give tenant_id, SIMPLE_CA_TENANT_ID or --tenant-id")
+		return errors.New("no tenant of Entra ID: give SIMPLE_CA_TENANT_ID, in request-token.env or the environment, or --tenant-id")
 	case s.ClientID == "":
-		return errors.New("no client ID of Entra ID: give client_id, SIMPLE_CA_CLIENT_ID or --client-id")
+		return errors.New("no client ID of Entra ID: give SIMPLE_CA_CLIENT_ID, in request-token.env or the environment, or --client-id")
 	}
 	if s.Scope == "" {
 		s.Scope = client.DefaultEntraScope
@@ -427,7 +417,7 @@ func runGoogleCredConfig(args []string) error {
 		return err
 	}
 	if s.Provider == "" {
-		return errors.New("no provider of Google: give provider, SIMPLE_CA_PROVIDER or --provider")
+		return errors.New("no provider of Google: give SIMPLE_CA_PROVIDER, in request-token.env or the environment, or --provider")
 	}
 
 	cred := map[string]any{
@@ -490,12 +480,10 @@ func runGoogleCredConfig(args []string) error {
 	if err != nil {
 		return err
 	}
-	file, err := client.CreateFile(*outputFile, 0o600, *force)
-	if err != nil {
+	if err := client.CheckFile(*outputFile, *force); err != nil {
 		return err
 	}
-	defer file.Discard()
-	if err := file.Commit(string(b) + "\n"); err != nil {
+	if err := os.WriteFile(*outputFile, append(b, '\n'), 0o600); err != nil {
 		return err
 	}
 	fmt.Fprintf(os.Stderr, "Credential file written to %q\n", *outputFile)

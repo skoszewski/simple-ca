@@ -49,6 +49,7 @@ import (
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca/cert"
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca/jose"
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca/tokens"
+	"github.com/skoszewski/simple-storage/files"
 )
 
 // ---- signing API tokens -----------------------------------------------------
@@ -69,45 +70,36 @@ func purgeTokens(caDir string, kept time.Duration) (int, error) {
 	if !tokens.Exists(caDir) {
 		return 0, nil
 	}
-	unlock, err := tokens.LockTokens(caDir)
+	removed := 0
+	err := tokens.Update(caDir, func(db *tokens.TokensDB) error {
+		now := time.Now()
+		n := len(db.Tokens)
+		maps.DeleteFunc(db.Tokens, func(_ string, t *tokens.APIToken) bool { return !now.Add(-kept).Before(t.Expires) })
+		if removed = n - len(db.Tokens); removed == 0 {
+			return files.SkipWrite
+		}
+		return nil
+	})
 	if err != nil {
 		return 0, err
 	}
-	defer unlock()
-	db, err := tokens.LoadTokens(caDir)
-	if err != nil {
-		return 0, err
-	}
-	now := time.Now()
-	n := len(db.Tokens)
-	maps.DeleteFunc(db.Tokens, func(_ string, t *tokens.APIToken) bool { return !now.Add(-kept).Before(t.Expires) })
-	if n == len(db.Tokens) {
-		return 0, nil
-	}
-	return n - len(db.Tokens), db.Save(caDir)
+	return removed, nil
 }
 
 // purgeToken removes the token name, expired or revoked, from tokens-db.json of caDir; a token
 // still accepted is revoked first.
 func purgeToken(caDir, name string) error {
-	unlock, err := tokens.LockTokens(caDir)
-	if err != nil {
-		return err
-	}
-	defer unlock()
-	db, err := tokens.LoadTokens(caDir)
-	if err != nil {
-		return err
-	}
-	t, ok := db.Tokens[name]
-	if !ok {
-		return fmt.Errorf("token %q not found in %s", name, tokens.Store(caDir))
-	}
-	if time.Now().Before(t.Expires) {
-		return fmt.Errorf("token %q is still accepted; revoke it first", name)
-	}
-	delete(db.Tokens, name)
-	return db.Save(caDir)
+	return tokens.Update(caDir, func(db *tokens.TokensDB) error {
+		t, ok := db.Tokens[name]
+		if !ok {
+			return fmt.Errorf("token %q not found in %s", name, tokens.Store(caDir))
+		}
+		if time.Now().Before(t.Expires) {
+			return fmt.Errorf("token %q is still accepted; revoke it first", name)
+		}
+		delete(db.Tokens, name)
+		return nil
+	})
 }
 
 // renewToken renews the token name of the CA in caDir and returns its JWT, as reissueToken does
@@ -137,59 +129,57 @@ func reissueToken(caDir, name string, valid, setupValid time.Duration, setupClie
 	if err != nil {
 		return "", err
 	}
-	unlock, err := tokens.LockTokens(caDir)
-	if err != nil {
-		return "", err
-	}
-	defer unlock()
-	db, err := tokens.LoadTokens(caDir)
-	if err != nil {
-		return "", err
-	}
-	old, ok := db.Tokens[name]
-	if !ok {
-		return "", fmt.Errorf("token %q not found in %s", name, tokens.Store(caDir))
-	}
-	if old.Pending() && time.Now().Before(old.Expires) {
-		return "", fmt.Errorf("token %q waits for its setup code; revoke it first to renew it", name)
-	}
-	switch {
-	case valid != 0:
-	case old.Pending():
-		// The expiry of a pending token is that of its code; the validity of the token is kept apart.
-		if valid, err = old.Setup.Validity(); err != nil {
-			return "", fmt.Errorf("token %q: %w", name, err)
+	var result string
+	err = tokens.Update(caDir, func(db *tokens.TokensDB) error {
+		old, ok := db.Tokens[name]
+		if !ok {
+			return fmt.Errorf("token %q not found in %s", name, tokens.Store(caDir))
 		}
-	case !old.Revoked():
-		valid = old.Expires.Sub(old.Issued)
-	default:
-		// A revoked token, whose expiry is when it was revoked, takes the validity token create
-		// gives by default.
-		cfg, err := simpleca.LoadRootConfig(caDir)
-		if err != nil {
-			return "", err
+		if old.Pending() && time.Now().Before(old.Expires) {
+			return fmt.Errorf("token %q waits for its setup code; revoke it first to renew it", name)
 		}
-		valid = time.Hour
-		if cfg.Tokens.Valid != "" {
-			if valid, err = simpleca.ParseDuration(cfg.Tokens.Valid); err != nil {
-				return "", fmt.Errorf("tokens.valid of %q: %w", cfg.Path, err)
+		valid := valid
+		switch {
+		case valid != 0:
+		case old.Pending():
+			// The expiry of a pending token is that of its code; the validity of the token is kept apart.
+			var err error
+			if valid, err = old.Setup.Validity(); err != nil {
+				return fmt.Errorf("token %q: %w", name, err)
+			}
+		case !old.Revoked():
+			valid = old.Expires.Sub(old.Issued)
+		default:
+			// A revoked token, whose expiry is when it was revoked, takes the validity token create
+			// gives by default.
+			cfg, err := simpleca.LoadRootConfig(caDir)
+			if err != nil {
+				return err
+			}
+			valid = time.Hour
+			if cfg.Tokens.Valid != "" {
+				if valid, err = simpleca.ParseDuration(cfg.Tokens.Valid); err != nil {
+					return fmt.Errorf("tokens.valid of %q: %w", cfg.Path, err)
+				}
 			}
 		}
-	}
-	now := time.Now().UTC().Truncate(time.Second)
-	tok := &tokens.APIToken{ID: simpleca.RandomID(), Scopes: old.Scopes, Types: old.Types, Domains: old.Domains, IPs: old.IPs,
-		Clients: old.Clients, Issued: now, Expires: now.Add(valid), OIDC: old.OIDC, Federate: old.Federate}
-	setup, result, err := tokens.NewTokenSetup(valid, setupValid, setupClients)
+		now := time.Now().UTC().Truncate(time.Second)
+		tok := &tokens.APIToken{ID: simpleca.RandomID(), Scopes: old.Scopes, Types: old.Types, Domains: old.Domains, IPs: old.IPs,
+			Clients: old.Clients, Issued: now, Expires: now.Add(valid), OIDC: old.OIDC, Federate: old.Federate}
+		setup, code, err := tokens.NewTokenSetup(valid, setupValid, setupClients)
+		if err != nil {
+			return err
+		}
+		result = code
+		if setup != nil {
+			tok.ID, tok.Expires, tok.Setup = "", now.Add(setupValid), setup
+		} else if result, err = tokens.SignToken(caKey, name, tok); err != nil {
+			return err
+		}
+		db.Tokens[name] = tok
+		return nil
+	})
 	if err != nil {
-		return "", err
-	}
-	if setup != nil {
-		tok.ID, tok.Expires, tok.Setup = "", now.Add(setupValid), setup
-	} else if result, err = tokens.SignToken(caKey, name, tok); err != nil {
-		return "", err
-	}
-	db.Tokens[name] = tok
-	if err := db.Save(caDir); err != nil {
 		return "", err
 	}
 	return result, nil
@@ -209,7 +199,7 @@ func listTokens(w io.Writer, caDir string) error {
 	fmt.Fprintln(tw, "NAME\tEXPIRES\tSCOPES\tCERT TYPES\tDOMAINS\tIPS\tCLIENTS\tFEDERATES\tCERTS\tOIDC USER")
 	for _, name := range slices.Sorted(maps.Keys(db.Tokens)) {
 		t := db.Tokens[name]
-		expires := t.Expires.UTC().Format(cert.DisplayTimeFormat)
+		expires := t.Expires.Local().Format(cert.DisplayTimeFormat)
 		switch {
 		case t.Revoked():
 			expires = "revoked"
@@ -271,30 +261,46 @@ func newTokenDescription(ca *string, caCert *x509.Certificate, t webuiToken) tok
 	return d
 }
 
-// describeToken returns the attributes of the token t, each a label and a value, as token describe
-// and the setup code page show them; with limits, also what it allows and where it is used from,
-// which only the tokens of the CA hold, and not its JWT.
-func describeToken(t webuiToken, limits bool) [][2]string {
-	at := func(when time.Time) string { return when.UTC().Format(cert.DisplayTimeFormat) }
+// tokenAttribute is an attribute of a token as token describe and the setup code page show it:
+// Label, and Value followed by the time At when At is set.
+type tokenAttribute struct {
+	Label, Value string
+	At           time.Time
+}
+
+// String returns the value of a, its time in the local time zone.
+func (a tokenAttribute) String() string {
+	if a.At.IsZero() {
+		return a.Value
+	}
+	return a.Value + a.At.Local().Format(cert.DisplayTimeFormat)
+}
+
+// describeToken returns the attributes of the token t as token describe and the setup code page
+// show them; with limits, also what it allows and where it is used from, which only the tokens of
+// the CA hold, and not its JWT.
+func describeToken(t webuiToken, limits bool) []tokenAttribute {
 	list := func(values []string, none string) string { return cmp.Or(strings.Join(values, ", "), none) }
-	status := "valid until " + at(t.Expires)
+	status := tokenAttribute{"Status", "valid until ", t.Expires}
 	switch {
 	case t.Revoked:
-		status = "revoked at " + at(t.Expires)
+		status.Value = "revoked at "
 	case t.Pending && t.Expired:
-		status = "setup code expired at " + at(t.Expires)
+		status.Value = "setup code expired at "
 	case t.Pending:
-		status = "waits for its setup code, until " + at(t.Expires)
+		status.Value = "waits for its setup code, until "
 	case t.Expired:
-		status = "expired at " + at(t.Expires)
+		status.Value = "expired at "
 	}
-	attributes := [][2]string{{"Name", t.Name}, {"Status", status}, {"Issued", at(t.Issued)},
-		{"Scopes", list(t.Scopes, "-")}}
+	attributes := []tokenAttribute{{Label: "Name", Value: t.Name}, status, {Label: "Issued", At: t.Issued},
+		{Label: "Scopes", Value: list(t.Scopes, "-")}}
 	if t.OIDC != nil {
-		attributes = append(attributes, [2]string{"OIDC user", t.OIDC.User}, [2]string{"OIDC issuer", t.OIDC.Issuer})
+		attributes = append(attributes, tokenAttribute{Label: "OIDC user", Value: t.OIDC.User},
+			tokenAttribute{Label: "OIDC issuer", Value: t.OIDC.Issuer})
 		// A token with the scope self-cert names the profile and the subject of its certificates.
-		for _, a := range [][2]string{{"OIDC profile", t.OIDC.Profile}, {"OIDC email", t.OIDC.Email}, {"OIDC name", t.OIDC.Name}} {
-			if a[1] != "" {
+		for _, a := range []tokenAttribute{{Label: "OIDC profile", Value: t.OIDC.Profile},
+			{Label: "OIDC email", Value: t.OIDC.Email}, {Label: "OIDC name", Value: t.OIDC.Name}} {
+			if a.Value != "" {
 				attributes = append(attributes, a)
 			}
 		}
@@ -304,20 +310,22 @@ func describeToken(t webuiToken, limits bool) [][2]string {
 	}
 	signs := tokens.Allows(t.Scopes, "sign")
 	if signs {
-		attributes = append(attributes, [2]string{"Cert types", list(t.Types, "-")},
-			[2]string{"Domains", list(t.Domains, "-")}, [2]string{"IP addresses", list(showPrefixes(t.IPs), "-")})
+		attributes = append(attributes, tokenAttribute{Label: "Cert types", Value: list(t.Types, "-")},
+			tokenAttribute{Label: "Domains", Value: list(t.Domains, "-")},
+			tokenAttribute{Label: "IP addresses", Value: list(showPrefixes(t.IPs), "-")})
 	}
 	if f := t.Federate; f != nil {
-		attributes = append(attributes, [2]string{"Federates", f.Type},
-			[2]string{"Audience", cmp.Or(f.Audience, "that of the token type")})
+		attributes = append(attributes, tokenAttribute{Label: "Federates", Value: f.Type},
+			tokenAttribute{Label: "Audience", Value: cmp.Or(f.Audience, "that of the token type")})
 		for _, claim := range slices.Sorted(maps.Keys(f.Claims)) {
-			attributes = append(attributes, [2]string{"Claim " + claim, f.Claims[claim]})
+			attributes = append(attributes, tokenAttribute{Label: "Claim " + claim, Value: f.Claims[claim]})
 		}
 	}
-	attributes = append(attributes, [2]string{"Used from", list(showPrefixes(t.Clients), "any client")})
+	attributes = append(attributes, tokenAttribute{Label: "Used from", Value: list(showPrefixes(t.Clients), "any client")})
 	if t.Pending {
-		attributes = append(attributes, [2]string{"Code usable from", list(showPrefixes(t.SetupClients), "any client")},
-			[2]string{"Valid after the exchange", t.Valid})
+		attributes = append(attributes,
+			tokenAttribute{Label: "Code usable from", Value: list(showPrefixes(t.SetupClients), "any client")},
+			tokenAttribute{Label: "Valid after the exchange", Value: t.Valid})
 	}
 	// Only a token with the scope sign or sign-ca issues certificates.
 	if signs || slices.Contains(t.Scopes, tokens.SignCA) {
@@ -325,7 +333,7 @@ func describeToken(t webuiToken, limits bool) [][2]string {
 		if len(t.Certs) > 0 {
 			certs += ": " + strings.Join(t.Certs, ", ")
 		}
-		attributes = append(attributes, [2]string{"Certificates", certs})
+		attributes = append(attributes, tokenAttribute{Label: "Certificates", Value: certs})
 	}
 	return attributes
 }
@@ -334,24 +342,17 @@ func describeToken(t webuiToken, limits bool) [][2]string {
 // from tokens-db.json and making it expire now; its JWT, or its code, is refused from then on, and
 // the token is kept, to be renewed, until it is purged.
 func revokeToken(caDir, name string) error {
-	unlock, err := tokens.LockTokens(caDir)
-	if err != nil {
-		return err
-	}
-	defer unlock()
-	db, err := tokens.LoadTokens(caDir)
-	if err != nil {
-		return err
-	}
-	t, ok := db.Tokens[name]
-	if !ok {
-		return fmt.Errorf("token %q not found in %s", name, tokens.Store(caDir))
-	}
-	if t.Revoked() {
-		return fmt.Errorf("token %q is revoked already", name)
-	}
-	t.ID, t.Setup, t.Expires = "", nil, time.Now().UTC().Truncate(time.Second)
-	return db.Save(caDir)
+	return tokens.Update(caDir, func(db *tokens.TokensDB) error {
+		t, ok := db.Tokens[name]
+		if !ok {
+			return fmt.Errorf("token %q not found in %s", name, tokens.Store(caDir))
+		}
+		if t.Revoked() {
+			return fmt.Errorf("token %q is revoked already", name)
+		}
+		t.ID, t.Setup, t.Expires = "", nil, time.Now().UTC().Truncate(time.Second)
+		return nil
+	})
 }
 
 // exchangeSetupCode exchanges the setup code of a pending token of the root CA in rootDir or of
@@ -361,48 +362,50 @@ func revokeToken(caDir, name string) error {
 // exchanged from.
 func exchangeSetupCode(rootDir, code string, client netip.Addr) (caID, name, jwt string, err error) {
 	hash := tokens.SetupCodeHash(code)
+	holds := func(t *tokens.APIToken) bool { return t.Pending() && t.Setup.Code == hash }
 	for _, id := range simpleca.CAIDs(rootDir) {
 		dir := filepath.Join(rootDir, id)
-		if id, name, jwt, err := func() (string, string, string, error) {
-			unlock, err := tokens.LockTokens(dir)
-			if err != nil {
-				return "", "", "", err
-			}
-			defer unlock()
-			db, err := tokens.LoadTokens(dir)
-			if err != nil {
-				return "", "", "", err
-			}
-			for name, t := range db.Tokens {
-				if !t.Pending() || t.Setup.Code != hash {
+		// The CA key is read before the tokens of the CA that holds the code are locked.
+		db, err := tokens.LoadTokens(dir)
+		if err != nil {
+			return "", "", "", err
+		}
+		if !slices.ContainsFunc(slices.Collect(maps.Values(db.Tokens)), holds) {
+			continue
+		}
+		caKey, err := simpleca.LoadKey(filepath.Join(dir, "ca_key.pem"))
+		if err != nil {
+			return "", "", "", err
+		}
+		err = tokens.Update(dir, func(db *tokens.TokensDB) error {
+			for n, t := range db.Tokens {
+				if !holds(t) {
 					continue
 				}
 				now := time.Now().UTC().Truncate(time.Second)
 				if !now.Before(t.Expires) {
-					return "", "", "", apiErr(http.StatusUnauthorized, "the setup code has expired")
+					return apiErr(http.StatusUnauthorized, "the setup code has expired")
 				}
 				if !(&tokens.APIToken{Clients: t.Setup.Clients}).ClientAllowed(client) {
-					return "", "", "", apiErr(http.StatusForbidden, "the setup code is not usable from %s", client)
+					return apiErr(http.StatusForbidden, "the setup code is not usable from %s", client)
 				}
 				valid, err := t.Setup.Validity()
 				if err != nil {
-					return "", "", "", fmt.Errorf("token %q: %w", name, err)
-				}
-				caKey, err := simpleca.LoadKey(filepath.Join(dir, "ca_key.pem"))
-				if err != nil {
-					return "", "", "", err
+					return fmt.Errorf("token %q: %w", n, err)
 				}
 				t.ID, t.Setup, t.Issued, t.Expires = simpleca.RandomID(), nil, now, now.Add(valid)
-				jwt, err := tokens.SignToken(caKey, name, t)
-				if err != nil {
-					return "", "", "", err
+				if jwt, err = tokens.SignToken(caKey, n, t); err != nil {
+					return err
 				}
-				return id, name, jwt, db.Save(dir)
+				name = n
+				return nil
 			}
-			return "", "", "", nil
-		}(); err != nil || name != "" {
-			return id, name, jwt, err
+			return apiErr(http.StatusUnauthorized, "unknown or used setup code")
+		})
+		if err != nil {
+			return "", "", "", err
 		}
+		return id, name, jwt, nil
 	}
 	return "", "", "", apiErr(http.StatusUnauthorized, "unknown or used setup code")
 }
@@ -566,7 +569,7 @@ func tokenSetupPage(w http.ResponseWriter, r *http.Request, rootDir string) {
 	page := struct {
 		Title, Action, Error, CA, Name, Token string
 		Theme                                 template.CSS
-		Attributes                            [][2]string
+		Attributes                            []tokenAttribute
 	}{Title: caCert.Subject.CommonName, Action: r.URL.Path, Theme: pageTheme(rootDir)}
 	status := http.StatusOK
 	if r.Method == http.MethodPost {
@@ -857,20 +860,6 @@ func requestOrigin(r *http.Request) string {
 	return scheme + "://" + r.Host
 }
 
-// signWithToken signs the CSR csrData, PEM or DER, with the CA in caDir as a certificate of the
-// type certType, valid for days, with the extended key usages ekus and the key usages kus added to
-// those of the type, for the JWT token of the CA's tokens-db.json used from the address client,
-// which must be in the client prefixes of a token that has them. It writes the certificate to the
-// CA directory as the file cert.CertFile gives base, replacing an earlier certificate of the name,
-// records it in certificates-db.json and in the token's entry, and returns it with the CA certificate and the
-// name of its file. The signing form leaves certType, days and base out: the type is then the
-// first type of the token, the days those of days.cert, and the file is named after the CN by the
-// rules of cert create, or after the serial number for a request without a name. cert.IssueMu and
-// the lock of tokens-db.json are held from the token check to the writes of the certificate file,
-// certificates-db.json and tokens-db.json. With setupCodes, token may be the setup code of a pending token of
-// the CA instead, used from a client it is exchanged from: the certificate is signed with the
-// limits of that token, which is revoked once it is issued, and a refused request leaves the code
-// as it was.
 // signingToken returns the name and the entry of the token of db, a token of the CA in caDir with
 // the certificate caCert, that signs a certificate with the scope: a JWT, or with setupCodes also
 // a setup code, used from client.
@@ -904,25 +893,23 @@ func signingToken(db *tokens.TokensDB, caDir string, caCert *x509.Certificate, t
 	return name, tok, nil
 }
 
-// storeSigned records crt, which the CA in caDir signed of the type certType for the token name of
-// db, in the certificates of the token and ends the token of a setup code, then writes it to
-// fileName in caDir, SERIAL_cert.pem without it, records it in certificates-db.json and audits it for
-// client;
-// it returns the file name. The tokens are saved first: a certificate that cannot be stored after
-// that leaves the code used.
-func storeSigned(db *tokens.TokensDB, caDir, name string, tok *tokens.APIToken, crt *x509.Certificate, certType,
-	fileName string, setupCodes bool, client netip.Addr) (string, error) {
-	serial := cert.SerialHex(crt.SerialNumber)
-	fileName = cmp.Or(fileName, serial+"_cert.pem")
-	tok.Certs = append(tok.Certs, serial)
+// markSigned records crt in the certificates of the token tok and ends the token of a setup code,
+// which signs this certificate alone; it reports whether tok was the token of a setup code.
+func markSigned(tok *tokens.APIToken, crt *x509.Certificate) bool {
+	tok.Certs = append(tok.Certs, cert.SerialHex(crt.SerialNumber))
 	byCode := tok.Pending()
 	if byCode {
-		// The token of a setup code signs this certificate alone.
 		tok.Setup, tok.Expires = nil, time.Now().UTC().Truncate(time.Second)
 	}
-	if err := db.Save(caDir); err != nil {
-		return "", err
-	}
+	return byCode
+}
+
+// storeSigned writes crt, which the CA in caDir signed of the type certType for the token name,
+// marked by markSigned, to fileName in caDir, SERIAL_cert.pem without it, records it in
+// certificates-db.json and audits it for client; it returns the file name.
+func storeSigned(caDir, name string, tok *tokens.APIToken, crt *x509.Certificate, certType, fileName string,
+	setupCodes, byCode bool, client netip.Addr) (string, error) {
+	fileName = cmp.Or(fileName, cert.SerialHex(crt.SerialNumber)+"_cert.pem")
 	if err := cert.StoreCert(caDir, filepath.Join(caDir, fileName), crt); err != nil {
 		return "", err
 	}
@@ -938,118 +925,137 @@ func storeSigned(db *tokens.TokensDB, caDir, name string, tok *tokens.APIToken, 
 	return fileName, nil
 }
 
-// lockSigning takes the locks of the certificates serve issues and of the tokens of the CA in
-// caDir, and returns the function releasing them, the CA certificate and the tokens.
-func lockSigning(caDir string) (func(), *x509.Certificate, *tokens.TokensDB, error) {
+/*
+withSigning runs issue under cert.IssueMu with the tokens of the CA in caDir, read and written
+under the lock of tokens-db.json, and the CA certificate; the tokens issue changes are written,
+and then store, which issue returns, runs after the lock of the tokens is released, still under
+cert.IssueMu. An error of issue writes nothing; a certificate that store cannot write leaves the
+tokens as issue changed them.
+*/
+func withSigning(caDir string, issue func(db *tokens.TokensDB, caCert *x509.Certificate) (store func() error, err error)) error {
 	cert.IssueMu.Lock()
-	unlock, err := tokens.LockTokens(caDir)
-	if err != nil {
-		cert.IssueMu.Unlock()
-		return nil, nil, nil, err
-	}
-	release := func() { unlock(); cert.IssueMu.Unlock() }
+	defer cert.IssueMu.Unlock()
 	caCert, err := simpleca.LoadCert(filepath.Join(caDir, "ca_cert.pem"))
 	if err != nil {
-		release()
-		return nil, nil, nil, err
+		return err
 	}
-	db, err := tokens.LoadTokens(caDir)
+	var store func() error
+	err = tokens.Update(caDir, func(db *tokens.TokensDB) error {
+		var err error
+		store, err = issue(db, caCert)
+		return err
+	})
 	if err != nil {
-		release()
-		return nil, nil, nil, err
+		return err
 	}
-	return release, caCert, db, nil
+	return store()
 }
 
+// signWithToken signs the CSR csrData, PEM or DER, with the CA in caDir as a certificate of the
+// type certType, valid for days, with the extended key usages ekus and the key usages kus added to
+// those of the type, for the JWT token of the CA's tokens-db.json used from the address client,
+// which must be in the client prefixes of a token that has them. It writes the certificate to the
+// CA directory as the file cert.CertFile gives base, replacing an earlier certificate of the name,
+// records it in certificates-db.json and in the token's entry, and returns it with the CA
+// certificate and the name of its file. The signing form leaves certType, days and base out: the
+// type is then the first type of the token, the days those of days.cert, and the file is named
+// after the CN by the rules of cert create, or after the serial number for a request without a
+// name. The token is checked, the certificate issued and the token changed as withSigning runs
+// them. With setupCodes, token may be the setup code of a pending token of the CA instead, used
+// from a client it is exchanged from: the certificate is signed with the limits of that token,
+// which is revoked once it is issued, and a refused request leaves the code as it was.
 func signWithToken(caDir, token string, client netip.Addr, csrData []byte, certType, base string, days int,
 	ekus, kus []string, setupCodes bool) (crt, caCert *x509.Certificate, fileName string, err error) {
-	release, caCert, db, err := lockSigning(caDir)
-	if err != nil {
-		return nil, nil, "", err
-	}
-	defer release()
-	name, tok, err := signingToken(db, caDir, caCert, token, client, setupCodes, "sign")
-	if err != nil {
-		return nil, nil, "", err
-	}
-	// The default type is the first type of the token, server for the type *.
-	if certType == "" && len(tok.Types) > 0 {
-		if certType = tok.Types[0]; certType == "*" {
-			certType = "server"
+	err = withSigning(caDir, func(db *tokens.TokensDB, ca *x509.Certificate) (func() error, error) {
+		caCert = ca
+		name, tok, err := signingToken(db, caDir, caCert, token, client, setupCodes, "sign")
+		if err != nil {
+			return nil, err
 		}
-	}
-	if !tokens.Allows(tok.Types, certType) {
-		return nil, nil, "", apiErr(http.StatusForbidden,
-			"the token does not allow the type %q; choose a type it allows, %s, or the default, its first type",
-			certType, quoteList(tok.Types))
-	}
-	cfg, err := simpleca.LoadRootConfig(caDir)
-	if err != nil {
-		return nil, nil, "", err
-	}
-	types, err := cert.Types(cfg)
-	if err != nil {
-		return nil, nil, "", err
-	}
-	def, ok := types[certType]
-	if !ok {
-		return nil, nil, "", apiErr(http.StatusBadRequest, "unknown type %q", certType)
-	}
-	csr, err := cert.ParseCSR(csrData)
-	if err != nil {
-		return nil, nil, "", apiErr(http.StatusBadRequest, "csr: %v", err)
-	}
-	if err := checkCSRNames(csr, def.Names, tok); err != nil {
-		return nil, nil, "", err
-	}
-
-	// The signing form names the file after the CN, else the first DNS name or email address.
-	if base == "" {
-		cn, email := csr.Subject.CommonName, ""
-		if cn == "" && len(csr.DNSNames) > 0 {
-			cn = csr.DNSNames[0]
-		}
-		for _, attr := range csr.Subject.Names {
-			if s, ok := attr.Value.(string); ok && attr.Type.Equal(cert.OIDEmailAddress) && email == "" {
-				email = s
+		// The default type is the first type of the token, server for the type *.
+		if certType == "" && len(tok.Types) > 0 {
+			if certType = tok.Types[0]; certType == "*" {
+				certType = "server"
 			}
 		}
-		if email == "" && len(csr.EmailAddresses) > 0 {
-			email = csr.EmailAddresses[0]
+		if !tokens.Allows(tok.Types, certType) {
+			return nil, apiErr(http.StatusForbidden,
+				"the token does not allow the type %q; choose a type it allows, %s, or the default, its first type",
+				certType, quoteList(tok.Types))
 		}
-		base = cert.CertFileName(strings.TrimPrefix(cn, "*."), email, def.Names == "user")
-	}
-	if base != "" {
-		if fileName, err = cert.CertFile(base); err != nil {
-			return nil, nil, "", apiErr(http.StatusBadRequest, "name: %v", err)
+		cfg, err := simpleca.LoadRootConfig(caDir)
+		if err != nil {
+			return nil, err
 		}
-	}
-	if days == 0 {
-		days = cmp.Or(cfg.Days.Cert, 365)
-	}
-	tmpl := &x509.Certificate{RawSubject: csr.RawSubject}
-	if san := cert.CSRSAN(csr); san != nil {
-		tmpl.ExtraExtensions = []pkix.Extension{*san}
-	}
-	ku, eku, oids, err := cert.ParseUsages(append(slices.Clone(def.KeyUsage), kus...),
-		append(slices.Clone(def.ExtKeyUsage), ekus...))
+		types, err := cert.Types(cfg)
+		if err != nil {
+			return nil, err
+		}
+		def, ok := types[certType]
+		if !ok {
+			return nil, apiErr(http.StatusBadRequest, "unknown type %q", certType)
+		}
+		csr, err := cert.ParseCSR(csrData)
+		if err != nil {
+			return nil, apiErr(http.StatusBadRequest, "csr: %v", err)
+		}
+		if err := checkCSRNames(csr, def.Names, tok); err != nil {
+			return nil, err
+		}
+
+		// The signing form names the file after the CN, else the first DNS name or email address.
+		if base == "" {
+			cn, email := csr.Subject.CommonName, ""
+			if cn == "" && len(csr.DNSNames) > 0 {
+				cn = csr.DNSNames[0]
+			}
+			for _, attr := range csr.Subject.Names {
+				if s, ok := attr.Value.(string); ok && attr.Type.Equal(cert.OIDEmailAddress) && email == "" {
+					email = s
+				}
+			}
+			if email == "" && len(csr.EmailAddresses) > 0 {
+				email = csr.EmailAddresses[0]
+			}
+			base = cert.CertFileName(strings.TrimPrefix(cn, "*."), email, def.Names == "user")
+		}
+		if base != "" {
+			if fileName, err = cert.CertFile(base); err != nil {
+				return nil, apiErr(http.StatusBadRequest, "name: %v", err)
+			}
+		}
+		if days == 0 {
+			days = cmp.Or(cfg.Days.Cert, 365)
+		}
+		tmpl := &x509.Certificate{RawSubject: csr.RawSubject}
+		if san := cert.CSRSAN(csr); san != nil {
+			tmpl.ExtraExtensions = []pkix.Extension{*san}
+		}
+		ku, eku, oids, err := cert.ParseUsages(append(slices.Clone(def.KeyUsage), kus...),
+			append(slices.Clone(def.ExtKeyUsage), ekus...))
+		if err != nil {
+			return nil, apiErr(http.StatusBadRequest, "%v", err)
+		}
+		// A token adds no usages to those of the type.
+		if typeKU, typeEKU, typeOIDs, _ := cert.ParseUsages(def.KeyUsage, def.ExtKeyUsage); ku != typeKU ||
+			len(eku) != len(typeEKU) || len(oids) != len(typeOIDs) {
+			return nil, apiErr(http.StatusForbidden,
+				"the token does not allow key usages or extended key usages beyond those of the type %q", certType)
+		}
+		if err := cert.CheckValidity(caCert, time.Now(), days); err != nil {
+			return nil, apiErr(http.StatusBadRequest, "days: %v", err)
+		}
+		if crt, err = cert.IssueLeaf(caDir, certType, days, ekus, kus, tmpl, csr.PublicKey); err != nil {
+			return nil, err
+		}
+		byCode := markSigned(tok, crt)
+		return func() error {
+			var err error
+			fileName, err = storeSigned(caDir, name, tok, crt, certType, fileName, setupCodes, byCode, client)
+			return err
+		}, nil
+	})
 	if err != nil {
-		return nil, nil, "", apiErr(http.StatusBadRequest, "%v", err)
-	}
-	// A token adds no usages to those of the type.
-	if typeKU, typeEKU, typeOIDs, _ := cert.ParseUsages(def.KeyUsage, def.ExtKeyUsage); ku != typeKU ||
-		len(eku) != len(typeEKU) || len(oids) != len(typeOIDs) {
-		return nil, nil, "", apiErr(http.StatusForbidden,
-			"the token does not allow key usages or extended key usages beyond those of the type %q", certType)
-	}
-	if err := cert.CheckValidity(caCert, time.Now(), days); err != nil {
-		return nil, nil, "", apiErr(http.StatusBadRequest, "days: %v", err)
-	}
-	crt, err = cert.IssueLeaf(caDir, certType, days, ekus, kus, tmpl, csr.PublicKey)
-	if err != nil {
-		return nil, nil, "", err
-	}
-	if fileName, err = storeSigned(db, caDir, name, tok, crt, certType, fileName, setupCodes, client); err != nil {
 		return nil, nil, "", err
 	}
 	return crt, caCert, fileName, nil
@@ -1062,44 +1068,47 @@ func signWithToken(caDir, token string, client netip.Addr, csrData []byte, certT
 // and the root CA certificate.
 func signCAWithToken(caDir, token string, client netip.Addr, csrData []byte, base string, days int) (crt, caCert,
 	rootCert *x509.Certificate, err error) {
-	release, caCert, db, err := lockSigning(caDir)
+	err = withSigning(caDir, func(db *tokens.TokensDB, ca *x509.Certificate) (func() error, error) {
+		caCert = ca
+		name, tok, err := signingToken(db, caDir, caCert, token, client, false, tokens.SignCA)
+		if err != nil {
+			return nil, err
+		}
+		csr, err := cert.ParseCSR(csrData)
+		if err != nil {
+			return nil, apiErr(http.StatusBadRequest, "csr: %v", err)
+		}
+		cn := strings.TrimSpace(csr.Subject.CommonName)
+		if cn == "" {
+			return nil, apiErr(http.StatusBadRequest, "csr: the subject has no CN, the name of the CA")
+		}
+		fileName, err := cert.CertFile(base)
+		if err != nil {
+			return nil, apiErr(http.StatusBadRequest, "name: %v", err)
+		}
+		if err := cert.CheckValidity(caCert, time.Now(), days); err != nil {
+			return nil, apiErr(http.StatusBadRequest, "days: %v", err)
+		}
+		rootDir, _, err := simpleca.LocateCA(caDir)
+		if err != nil {
+			return nil, err
+		}
+		if rootCert, err = simpleca.LoadCert(filepath.Join(rootDir, "ca_cert.pem")); err != nil {
+			return nil, err
+		}
+		if err := tokens.CheckSignCA(caDir); err != nil {
+			return nil, apiErr(http.StatusForbidden, "%v", err)
+		}
+		if crt, err = cert.IssueCA(caDir, cn, days, 0, csr.PublicKey); err != nil {
+			return nil, err
+		}
+		byCode := markSigned(tok, crt)
+		return func() error {
+			_, err := storeSigned(caDir, name, tok, crt, "ca", fileName, false, byCode, client)
+			return err
+		}, nil
+	})
 	if err != nil {
-		return nil, nil, nil, err
-	}
-	defer release()
-	name, tok, err := signingToken(db, caDir, caCert, token, client, false, tokens.SignCA)
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	csr, err := cert.ParseCSR(csrData)
-	if err != nil {
-		return nil, nil, nil, apiErr(http.StatusBadRequest, "csr: %v", err)
-	}
-	cn := strings.TrimSpace(csr.Subject.CommonName)
-	if cn == "" {
-		return nil, nil, nil, apiErr(http.StatusBadRequest, "csr: the subject has no CN, the name of the CA")
-	}
-	fileName, err := cert.CertFile(base)
-	if err != nil {
-		return nil, nil, nil, apiErr(http.StatusBadRequest, "name: %v", err)
-	}
-	if err := cert.CheckValidity(caCert, time.Now(), days); err != nil {
-		return nil, nil, nil, apiErr(http.StatusBadRequest, "days: %v", err)
-	}
-	rootDir, _, err := simpleca.LocateCA(caDir)
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	if rootCert, err = simpleca.LoadCert(filepath.Join(rootDir, "ca_cert.pem")); err != nil {
-		return nil, nil, nil, err
-	}
-	if err := tokens.CheckSignCA(caDir); err != nil {
-		return nil, nil, nil, apiErr(http.StatusForbidden, "%v", err)
-	}
-	if crt, err = cert.IssueCA(caDir, cn, days, 0, csr.PublicKey); err != nil {
-		return nil, nil, nil, err
-	}
-	if _, err := storeSigned(db, caDir, name, tok, crt, "ca", fileName, false, client); err != nil {
 		return nil, nil, nil, err
 	}
 	return crt, caCert, rootCert, nil
@@ -1204,6 +1213,127 @@ func apiSign(w http.ResponseWriter, r *http.Request, caDir string, signCA bool) 
 	json.NewEncoder(w).Encode(map[string]string{"serial": cert.SerialHex(crt.SerialNumber), "certificate": certPEM, "chain": chain})
 }
 
+// crlMade is a CRL that /api/crl made: its CA, the ID of an issuing CA or empty for the root CA,
+// its number and its next update.
+type crlMade struct {
+	CA         string    `json:"ca"`
+	Number     string    `json:"number"`
+	NextUpdate time.Time `json:"next_update"`
+}
+
+// apiCRL serves a POST of /api/crl for the CA in caDir, of the root CA in rootDir: for the bearer
+// token of the request, a token of the CA with the scope crl used from a client it allows, it
+// makes the CRL of the CA, valid for days, else days.crl of simple-ca.json, else 30 days, and with
+// all, at /api/crl alone, also those of every issuing CA, going on past a CA that fails. It
+// answers with the CA and the number and next update of each CRL made.
+func apiCRL(w http.ResponseWriter, r *http.Request, rootDir, caDir string) {
+	if !simpleca.FileExists(filepath.Join(caDir, "ca_key.pem")) || !tokens.Exists(caDir) {
+		http.NotFound(w, r)
+		return
+	}
+	var req struct {
+		Days int  `json:"days"`
+		All  bool `json:"all"`
+	}
+	crls := []crlMade{}
+	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	ct, _, _ := strings.Cut(r.Header.Get("Content-Type"), ";")
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, signMaxBody))
+	dec.DisallowUnknownFields()
+	// The body is read only once the content type and the bearer token are there.
+	var decodeErr error
+	decode := func() bool {
+		decodeErr = dec.Decode(&req)
+		return decodeErr != nil
+	}
+	client := clientAddr(r)
+	var err error
+	switch {
+	case strings.TrimSpace(ct) != "application/json":
+		err = apiErr(http.StatusUnsupportedMediaType, "the content type must be application/json")
+	case !ok:
+		err = guard.attempt(w, r, caDir, func() error { return apiErr(http.StatusUnauthorized, "a bearer token is required") })
+	case decode() && bodyTooLarge(decodeErr):
+		err = apiErr(http.StatusRequestEntityTooLarge, "%s", tooLargeText(signMaxBody))
+	case decodeErr != nil:
+		err = apiErr(http.StatusBadRequest, "invalid request: the body is not a JSON object of days and all")
+	case req.Days < 0:
+		err = apiErr(http.StatusBadRequest, "days: the validity in days must be a positive integer")
+	case req.All && caDir != rootDir:
+		err = apiErr(http.StatusBadRequest, "all: the CRLs of all the CAs are made at /api/crl of the root CA")
+	default:
+		err = guard.attempt(w, r, caDir, func() error {
+			caCert, err := simpleca.LoadCert(filepath.Join(caDir, "ca_cert.pem"))
+			if err != nil {
+				return err
+			}
+			db, err := tokens.LoadTokens(caDir)
+			if err != nil {
+				return err
+			}
+			name, tok, err := checkToken(db, caCert, strings.TrimSpace(token))
+			switch {
+			case err != nil:
+				return otherCAToken(caDir, token, err)
+			case !tok.ClientAllowed(client):
+				return apiErr(http.StatusForbidden, "the token is not allowed from %s", client)
+			case !tok.HasScope("crl"):
+				return apiErr(http.StatusForbidden, "the token does not have the scope crl")
+			}
+			cfg, err := simpleca.LoadConfig(rootDir)
+			if err != nil {
+				return err
+			}
+			_, id, err := simpleca.LocateCA(caDir)
+			if err != nil {
+				return err
+			}
+			days := cmp.Or(req.Days, max(cfg.Days.CRL, 0), 30)
+			ids := []string{id}
+			if req.All {
+				ids = simpleca.CAIDs(rootDir)
+			}
+			cert.IssueMu.Lock()
+			defer cert.IssueMu.Unlock()
+			var failed []string
+			for _, id := range ids {
+				dir := filepath.Join(rootDir, id)
+				if err := cert.MakeCRL(dir, days); err != nil {
+					slog.Error("serve.error", "path", r.URL.Path, "ca", dir, "error", err.Error())
+					failed = append(failed, cmp.Or(id, "the root CA"))
+					continue
+				}
+				cert.AuditCRL(dir, "via", "api", "actor", name, "client", client.String())
+				crl, err := cert.ReadCRL(dir)
+				if err != nil {
+					return err
+				}
+				crls = append(crls, crlMade{CA: id, Number: crl.Number.String(), NextUpdate: crl.NextUpdate})
+			}
+			if len(failed) > 0 {
+				return apiErr(http.StatusInternalServerError, "the CRL of %s could not be made", strings.Join(failed, ", "))
+			}
+			return nil
+		})
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	if err != nil {
+		var e *apiError
+		if !errors.As(err, &e) {
+			slog.Error("serve.error", "path", r.URL.Path, "error", err.Error())
+			e = apiErr(http.StatusInternalServerError, "internal error")
+		}
+		if e.status == http.StatusUnauthorized {
+			w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token"`)
+		}
+		w.WriteHeader(e.status)
+		json.NewEncoder(w).Encode(map[string]string{"error": e.msg})
+		return
+	}
+	json.NewEncoder(w).Encode(map[string]any{"crls": crls})
+}
+
 // apiFederationToken serves a POST of /api/federation-token for the CA in caDir: for the bearer
 // token of the request, a token with the scope federate used from a client it allows, it returns a
 // new JWT of the token type of the token, unstored, valid for the validity of the type and never
@@ -1254,7 +1384,11 @@ func apiFederationToken(w http.ResponseWriter, r *http.Request, caDir string) {
 			if err != nil {
 				return err
 			}
-			fed, err := tok.Federate.Resolve(cfg, caID, name)
+			fc, err := tokens.LoadFederation(caDir)
+			if err != nil {
+				return err
+			}
+			fed, err := tok.Federate.Resolve(fc, cfg, caID, name)
 			if err != nil {
 				return apiErr(http.StatusBadRequest, "%v", err)
 			}

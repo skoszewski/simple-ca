@@ -247,28 +247,24 @@ Options:
 
 	prefix = filepath.Join(*outDir, prefix)
 	keyPath, certPath, chainPath := prefix+"_key.pem", prefix+"_cert.pem", prefix+"_chain.pem"
-	// The key file is made before the setup code is used and the request sent, readable by its
-	// owner alone.
-	keyFile, err := client.CreateFile(keyPath, 0o600, *force)
-	if err != nil {
+	// The key file is checked before the setup code is used and the request sent.
+	if err := client.CheckFile(keyPath, *force); err != nil {
 		return err
 	}
-	defer keyFile.Discard()
 
 	if code != "" {
-		// The token of the setup code is written to --token-file, made before the code is used.
-		var file *client.PendingFile
+		// The token of the setup code is written to --token-file, checked before the code is used.
 		if *tokenFile != "" {
-			if file, err = client.CreateFile(*tokenFile, 0o600, *force); err != nil {
+			if err := client.CheckFile(*tokenFile, *force); err != nil {
 				return err
 			}
-			defer file.Discard()
 		}
+		var err error
 		if token, err = client.Exchange(flag.Arg(0), code); err != nil {
 			return err
 		}
-		if file != nil {
-			if err := file.Commit(token + "\n"); err != nil {
+		if *tokenFile != "" {
+			if err := os.WriteFile(*tokenFile, []byte(token+"\n"), 0o600); err != nil {
 				return err
 			}
 			fmt.Printf("Token written to %q\n", *tokenFile)
@@ -321,7 +317,8 @@ Options:
 	if err := os.WriteFile(chainPath, []byte(result.Chain), 0o644); err != nil {
 		return err
 	}
-	if err := keyFile.Commit(string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}))); err != nil {
+	// The key file is readable by its owner alone.
+	if err := os.WriteFile(keyPath, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}), 0o600); err != nil {
 		return err
 	}
 	fmt.Printf("Certificate %q written to %q, its chain to %q and its key to %q\n", result.Serial, certPath, chainPath, keyPath)

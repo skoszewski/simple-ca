@@ -173,8 +173,11 @@ func recreateCA(o caOptions) error {
 		return err
 	}
 	if o.baseURL != "" {
-		cfg.CAPublishBaseURL = o.baseURL
-		if err := cfg.Save(); err != nil {
+		err := simpleca.UpdateConfig(rootDir, func(c *simpleca.Config) error {
+			c.CAPublishBaseURL = o.baseURL
+			return nil
+		})
+		if err != nil {
 			return err
 		}
 	}

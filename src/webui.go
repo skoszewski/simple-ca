@@ -60,7 +60,7 @@ const (
 // of serve loads picker.js, oidc.js and sign.js, its setup code page picker.js, oidc.js and
 // setup.js, its secret page "Get a secret" picker.js and get-secret.js, its page "Describe a token" picker.js
 // and token-describe.js, its OIDC callback page oidc.js, its index page picker.js, with webui oidc.js and login.js, index.js and
-// copy.js, and its downloads and apt pages copy.js.
+// copy.js, its downloads and apt pages copy.js, and its guides copy.js and outline.js.
 //
 //go:embed assets/webui/*.js
 var webuiScripts embed.FS
@@ -111,6 +111,8 @@ type webuiCA struct {
 	HasKey  bool        `json:"has_key"`
 	SignCA  bool        `json:"sign_ca"`
 	Theme   themeConfig `json:"theme"`
+	// TokenTypes are the token types of federation-config.json of the CA, for the token page.
+	TokenTypes []map[string]any `json:"token_types,omitempty"`
 }
 
 // webuiDefaults are the values the form creating a token starts with, from tokens of
@@ -593,8 +595,32 @@ func (s *webuiServer) listCAs(w http.ResponseWriter) {
 		if err != nil {
 			slog.Error("serve.error", "dir", dir, "error", err.Error())
 		}
-		cas = append(cas, webuiCA{ID: id, Subject: cert.SubjectAttributes(cert.NameString(crt.Subject)),
-			HasKey: simpleca.FileExists(filepath.Join(dir, "ca_key.pem")), SignCA: tokens.CheckSignCA(dir) == nil, Theme: theme})
+		ca := webuiCA{ID: id, Subject: cert.SubjectAttributes(cert.NameString(crt.Subject)),
+			HasKey: simpleca.FileExists(filepath.Join(dir, "ca_key.pem")), SignCA: tokens.CheckSignCA(dir) == nil, Theme: theme}
+		if s.scope == "tokens" {
+			// The token types of the scope federate, each with its audience, whether a token needs
+			// one given, and the validity of its JWTs.
+			fc, err := tokens.LoadFederation(dir)
+			var tokenTypes map[string]tokens.TokenTypeDef
+			if err == nil {
+				tokenTypes, err = tokens.Types(fc)
+			}
+			if err != nil {
+				slog.Error("serve.error", "error", err.Error())
+				webuiFail(w, http.StatusInternalServerError, "could not read the token types")
+				return
+			}
+			ca.TokenTypes = []map[string]any{}
+			for _, name := range slices.Sorted(maps.Keys(tokenTypes)) {
+				t, maxValid := tokenTypes[name], ""
+				if t.MaxValid > 0 {
+					maxValid = simpleca.DurationText(t.MaxValid)
+				}
+				ca.TokenTypes = append(ca.TokenTypes, map[string]any{"name": name, "base": t.Base, "audience": t.Audience,
+					"needs_audience": t.NeedsAudience && t.Audience == "", "valid": simpleca.DurationText(t.Valid), "max_valid": maxValid})
+			}
+		}
+		cas = append(cas, ca)
 	}
 
 	answer := map[string]any{"title": rootCert.Subject.CommonName, "types": slices.Sorted(maps.Keys(types)), "cas": cas,
@@ -633,24 +659,7 @@ func (s *webuiServer) listCAs(w http.ResponseWriter) {
 		if len(defaults.Scopes) == 0 {
 			defaults.Scopes = []string{"sign"}
 		}
-		// The token types of the scope federate, each with its audience, whether a token needs one
-		// given, and the validity of its JWTs.
-		tokenTypes, err := tokens.Types(cfg)
-		if err != nil {
-			slog.Error("serve.error", "error", err.Error())
-			webuiFail(w, http.StatusInternalServerError, "could not read the token types")
-			return
-		}
-		typeList := []map[string]any{}
-		for _, name := range slices.Sorted(maps.Keys(tokenTypes)) {
-			t, maxValid := tokenTypes[name], ""
-			if t.MaxValid > 0 {
-				maxValid = simpleca.DurationText(t.MaxValid)
-			}
-			typeList = append(typeList, map[string]any{"name": name, "base": t.Base, "audience": t.Audience,
-				"needs_audience": t.NeedsAudience && t.Audience == "", "valid": simpleca.DurationText(t.Valid), "max_valid": maxValid})
-		}
-		answer["scopes"], answer["defaults"], answer["token_types"] = grantable, defaults, typeList
+		answer["scopes"], answer["defaults"] = grantable, defaults
 	}
 	webuiReply(w, http.StatusOK, answer)
 }

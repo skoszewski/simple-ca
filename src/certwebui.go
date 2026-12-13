@@ -30,7 +30,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -230,6 +229,8 @@ func (s *webuiServer) certAPI(w http.ResponseWriter, r *http.Request) {
 			webuiReply(w, http.StatusOK, map[string]string{"serial": req.Serial})
 		}
 	case "/api/crl":
+		cert.IssueMu.Lock()
+		defer cert.IssueMu.Unlock()
 		if err := cert.MakeCRL(dir, req.Days); err != nil {
 			webuiFail(w, http.StatusBadRequest, err.Error())
 			return
@@ -268,12 +269,8 @@ func (s *webuiServer) listCerts(w http.ResponseWriter, dir string) {
 	}
 
 	var crl *webuiCRL
-	if b, err := os.ReadFile(filepath.Join(dir, "crl.pem")); err == nil {
-		if block, _ := pem.Decode(b); block != nil {
-			if list, err := x509.ParseRevocationList(block.Bytes); err == nil {
-				crl = &webuiCRL{Number: list.Number.String(), NextUpdate: list.NextUpdate, Overdue: now.After(list.NextUpdate)}
-			}
-		}
+	if list, err := cert.ReadCRL(dir); err == nil {
+		crl = &webuiCRL{Number: list.Number.String(), NextUpdate: list.NextUpdate, Overdue: now.After(list.NextUpdate)}
 	}
 	webuiReply(w, http.StatusOK, map[string]any{"certs": certs, "crl": crl})
 }
@@ -284,18 +281,23 @@ func (s *webuiServer) listCerts(w http.ResponseWriter, dir string) {
 // dir, for the root CA also in the certificates of its issuing CAs, and then in the copy of the
 // issued certificate in cert.NewCertsDir.
 func (s *webuiServer) showCert(w http.ResponseWriter, dir, serial string) {
-	paths, _ := filepath.Glob(filepath.Join(dir, "*_cert.pem"))
-	paths = slices.DeleteFunc(paths, func(path string) bool { return cert.BackupCertRE.MatchString(filepath.Base(path)) })
-	if dir == s.rootDir {
-		issuing, _ := filepath.Glob(filepath.Join(dir, "*", "ca_cert.pem"))
-		paths = append(paths, issuing...)
+	var paths, issuing []string
+	entries, _ := simpleca.FS.ReadDir(dir)
+	for _, e := range entries {
+		switch name := e.Name(); {
+		case !e.IsDir() && strings.HasSuffix(name, "_cert.pem") && !cert.BackupCertRE.MatchString(name):
+			paths = append(paths, filepath.Join(dir, name))
+		case e.IsDir() && dir == s.rootDir && simpleca.FileExists(filepath.Join(dir, name, "ca_cert.pem")):
+			issuing = append(issuing, filepath.Join(dir, name, "ca_cert.pem"))
+		}
 	}
+	paths = append(paths, issuing...)
 	// Only a hex serial number names a file.
 	if serial != "" && strings.Trim(serial, "0123456789ABCDEF") == "" {
 		paths = append(paths, filepath.Join(dir, cert.NewCertsDir, serial+".pem"))
 	}
 	for _, path := range paths {
-		b, err := os.ReadFile(path)
+		b, err := simpleca.FS.ReadFile(path)
 		if err != nil {
 			continue
 		}

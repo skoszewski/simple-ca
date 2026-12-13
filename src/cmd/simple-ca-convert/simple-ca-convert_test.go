@@ -157,11 +157,12 @@ func jsonOf(t *testing.T, v any) string {
 	return string(b) + "\n"
 }
 
-// convert runs simple-ca-convert with args and returns its output.
+// convert runs simple-ca-convert with --yes and args, with a stdin that is not a terminal, and
+// returns its output.
 func convert(t *testing.T, args ...string) (string, error) {
 	t.Helper()
 	var out bytes.Buffer
-	err := run(args, &out, io.Discard)
+	err := run(append([]string{"--yes"}, args...), strings.NewReader(""), &out, io.Discard)
 	return out.String(), err
 }
 
@@ -171,8 +172,11 @@ func TestConvert(t *testing.T) {
 	if err != nil {
 		t.Fatalf("convert: %v\n%s", err, out)
 	}
-	if !strings.Contains(out, f.servers+": 7 certificates, 1 without key data, next CRL number 3;") {
-		t.Errorf("output %q, want the summary of servers", out)
+	for _, want := range []string{f.servers + ": 7 certificates, 1 without key data, next CRL number 3\n",
+		f.servers + ": converted, index.txt renamed to index.txt.converted"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output %q, want %q", out, want)
+		}
 	}
 
 	for _, dir := range []string{f.root, f.servers} {
@@ -223,37 +227,43 @@ func TestConvert(t *testing.T) {
 	}
 }
 
-func TestConvertInterrupted(t *testing.T) {
+func TestConvertConfirmation(t *testing.T) {
 	f := newFixture(t)
-	if out, err := convert(t, "--ca-dir", f.root); err != nil {
-		t.Fatalf("convert: %v\n%s", err, out)
+	var out bytes.Buffer
+	err := run([]string{"--ca-dir", f.root}, strings.NewReader("y\n"), &out, io.Discard)
+	if err == nil || !strings.Contains(err.Error(), "--yes") {
+		t.Fatalf("convert without --yes and a terminal: %v, want an error naming --yes", err)
 	}
-	// The JSON files are written and the files of openssl ca are not renamed yet.
-	for _, name := range []string{indexFile, crlNumberFile} {
-		path := filepath.Join(f.servers, name)
-		if err := os.Rename(path+convertedSuffix, path); err != nil {
-			t.Fatal(err)
+	if !strings.Contains(out.String(), f.servers+": 7 certificates") {
+		t.Errorf("output %q, want the summary before the refusal", out.String())
+	}
+	for _, dir := range []string{f.root, f.servers} {
+		if simpleca.FileExists(filepath.Join(dir, cert.DatabaseFile)) || !simpleca.FileExists(filepath.Join(dir, indexFile)) {
+			t.Errorf("%s changed without a confirmation", dir)
 		}
 	}
-	if out, err := convert(t, "--ca-dir", f.root); err != nil || simpleca.FileExists(filepath.Join(f.servers, indexFile)) {
-		t.Fatalf("convert of an interrupted run: %v\n%s", err, out)
-	}
+}
 
-	// Files that differ from the conversion stop it.
-	for _, name := range []string{indexFile, crlNumberFile} {
-		path := filepath.Join(f.servers, name)
-		if err := os.Rename(path+convertedSuffix, path); err != nil {
-			t.Fatal(err)
-		}
-	}
+func TestConvertLeftovers(t *testing.T) {
+	// A JSON database beside index.txt stops the conversion.
+	f := newFixture(t)
 	if err := os.WriteFile(filepath.Join(f.servers, cert.DatabaseFile), []byte(`{"certificates": []}`+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := convert(t, "--ca-dir", f.root); err == nil || !strings.Contains(err.Error(), "which differ") {
-		t.Fatalf("convert with a different %s: %v, want an error", cert.DatabaseFile, err)
+	if _, err := convert(t, "--ca-dir", f.root); err == nil || !strings.Contains(err.Error(), "holds both index.txt and "+cert.DatabaseFile) {
+		t.Fatalf("convert with %s beside index.txt: %v, want an error", cert.DatabaseFile, err)
 	}
-	if !simpleca.FileExists(filepath.Join(f.servers, indexFile)) {
-		t.Error("a refused conversion renamed index.txt")
+
+	// A file of openssl ca without index.txt stops it.
+	f = newFixture(t)
+	if err := os.Remove(filepath.Join(f.servers, indexFile)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := convert(t, "--ca-dir", f.root); err == nil || !strings.Contains(err.Error(), "no index.txt") {
+		t.Fatalf("convert without index.txt: %v, want an error", err)
+	}
+	if simpleca.FileExists(filepath.Join(f.root, cert.DatabaseFile)) {
+		t.Error("a refused conversion wrote the root CA")
 	}
 }
 
@@ -279,9 +289,6 @@ func TestConvertRefused(t *testing.T) {
 				if simpleca.FileExists(filepath.Join(dir, cert.DatabaseFile)) || !simpleca.FileExists(filepath.Join(dir, indexFile)) {
 					t.Errorf("%s changed by a refused conversion", dir)
 				}
-			}
-			if err := simpleca.CheckOperable(f.root); !errors.Is(err, simpleca.ErrNotConverted) {
-				t.Errorf("CheckOperable of the unconverted tree: %v", err)
 			}
 		})
 	}

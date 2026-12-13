@@ -2,11 +2,12 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/pem"
+	"errors"
 	"io"
-	"io/fs"
 	"log"
 	"log/slog"
 	"net"
@@ -20,7 +21,6 @@ import (
 	"testing/fstest"
 	"time"
 
-	"github.com/skoszewski/serve-markdown/v3/render"
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca"
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca/cert"
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca/tokens"
@@ -188,7 +188,7 @@ func TestRunHTTPServerRefusals(t *testing.T) {
 		{"key of another certificate", "127.0.0.1", srvFreePort(t), certFile, filepath.Join(caDir, "ca_key.pem"),
 			"does not match the certificate"},
 	} {
-		err := runHTTPServer(http.NotFoundHandler(), c.address, c.port, c.cert, c.key, never)
+		err := runHTTPServer(context.Background(), http.NotFoundHandler(), c.address, c.port, c.cert, c.key, never)
 		if err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: %v, want %q", c.name, err, c.want)
 		}
@@ -235,9 +235,11 @@ func TestRunHTTPServer(t *testing.T) {
 		origins := make(chan string, 1)
 		errs := make(chan error, 1)
 		port := srvFreePort(t)
+		ctx, stop := context.WithCancel(context.Background())
 		go func() {
-			errs <- runHTTPServer(handler, "localhost", port, c.cert, c.key, func(origin string) { origins <- origin })
+			errs <- runHTTPServer(ctx, handler, "localhost", port, c.cert, c.key, func(origin string) { origins <- origin })
 		}()
+		defer srvStopServer(t, c.name, stop, errs, port)
 		var origin string
 		select {
 		case origin = <-origins:
@@ -301,10 +303,12 @@ func TestRunHTTPServerMLDSA(t *testing.T) {
 	origins := make(chan string, 1)
 	errs := make(chan error, 1)
 	port := srvFreePort(t)
+	ctx, stop := context.WithCancel(context.Background())
 	go func() {
-		errs <- runHTTPServer(http.NotFoundHandler(), "localhost", port, filepath.Join(tlsDir, "localhost_cert.pem"),
+		errs <- runHTTPServer(ctx, http.NotFoundHandler(), "localhost", port, filepath.Join(tlsDir, "localhost_cert.pem"),
 			filepath.Join(tlsDir, "localhost_key.pem"), func(origin string) { origins <- origin })
 	}()
+	defer srvStopServer(t, "ML-DSA-65", stop, errs, port)
 	select {
 	case <-origins:
 	case err := <-errs:
@@ -320,6 +324,105 @@ func TestRunHTTPServerMLDSA(t *testing.T) {
 	resp.Body.Close()
 	if resp.TLS == nil || resp.TLS.Version != tls.VersionTLS13 || resp.TLS.PeerCertificates[0].PublicKeyAlgorithm != x509.MLDSA {
 		t.Errorf("TLS state of an ML-DSA-65 server certificate, want TLS 1.3 with the ML-DSA key")
+	}
+}
+
+// srvStopServer stops the server of runHTTPServer named name with stop, and fails t unless it
+// returns nil from errs and leaves port free.
+func srvStopServer(t *testing.T, name string, stop context.CancelFunc, errs <-chan error, port int) {
+	t.Helper()
+	stop()
+	select {
+	case err := <-errs:
+		if err != nil {
+			t.Errorf("%s: the server stopped with %v, want nil", name, err)
+		}
+	case <-time.After(shutdownWait + 10*time.Second):
+		t.Errorf("%s: the server did not stop", name)
+		return
+	}
+	l, err := net.Listen("tcp", net.JoinHostPort("localhost", strconv.Itoa(port)))
+	if err != nil {
+		t.Errorf("%s: port %d is still bound after the stop: %v", name, port, err)
+		return
+	}
+	l.Close()
+}
+
+// TestRunHTTPServerShutdown checks that a request in progress when the server is stopped is
+// answered, and that the server takes no new connection meanwhile.
+func TestRunHTTPServerShutdown(t *testing.T) {
+	srvLogState(t)
+	requestLog = false
+	entered, release := make(chan struct{}), make(chan struct{})
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		close(entered)
+		<-release
+		io.WriteString(w, "done")
+	})
+	origins := make(chan string, 1)
+	errs := make(chan error, 1)
+	port := srvFreePort(t)
+	ctx, stop := context.WithCancel(context.Background())
+	go func() {
+		errs <- runHTTPServer(ctx, handler, "localhost", port, "", "", func(origin string) { origins <- origin })
+	}()
+	var origin string
+	select {
+	case origin = <-origins:
+	case err := <-errs:
+		t.Fatal(err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("the server does not listen")
+	}
+	type answer struct {
+		status int
+		body   string
+		err    error
+	}
+	answers := make(chan answer, 1)
+	go func() {
+		resp, err := http.Get(origin + "/slow")
+		if err != nil {
+			answers <- answer{err: err}
+			return
+		}
+		defer resp.Body.Close()
+		body, err := io.ReadAll(resp.Body)
+		answers <- answer{resp.StatusCode, string(body), err}
+	}()
+	<-entered
+	stop()
+
+	// The listener closes while the request is held.
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		c, err := net.DialTimeout("tcp", net.JoinHostPort("localhost", strconv.Itoa(port)), time.Second)
+		if err != nil {
+			break
+		}
+		c.Close()
+		if time.Now().After(deadline) {
+			t.Fatal("the server takes new connections after the stop")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	select {
+	case err := <-errs:
+		t.Fatalf("the server returned %v while a request was in progress", err)
+	default:
+	}
+	close(release)
+	if a := <-answers; a.err != nil || a.status != http.StatusOK || a.body != "done" {
+		t.Errorf("the request in progress: %d %q %v, want 200 done", a.status, a.body, a.err)
+	}
+	select {
+	case err := <-errs:
+		if err != nil {
+			t.Errorf("the server stopped with %v, want nil", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Error("the server did not return after the request finished")
 	}
 }
 
@@ -340,13 +443,28 @@ func srvMakeCA(t *testing.T, config string) string {
 }
 
 // srvServe runs the command line serve of args in a goroutine and waits until it answers at port,
-// failing the test with what stderr shows when it stops or does not answer.
+// failing the test with what stderr shows when it stops or does not answer; serve is stopped, and
+// must return nil, when the test ends.
 func srvServe(t *testing.T, stderr *srvBuffer, port int, args ...string) {
 	t.Helper()
-	errs := make(chan error, 1)
+	ctx, stop := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	var served error
 	go func() {
-		errs <- run(append([]string{"serve", "--port", strconv.Itoa(port)}, args...))
+		served = runServeContext(ctx, append([]string{"--port", strconv.Itoa(port)}, args...))
+		close(done)
 	}()
+	t.Cleanup(func() {
+		stop()
+		select {
+		case <-done:
+			if served != nil {
+				t.Errorf("serve %q after it was stopped: %v", args, served)
+			}
+		case <-time.After(shutdownWait + 10*time.Second):
+			t.Errorf("serve %q did not stop", args)
+		}
+	})
 	origin := "http://localhost:" + strconv.Itoa(port)
 	deadline := time.Now().Add(10 * time.Second)
 	for {
@@ -357,8 +475,8 @@ func srvServe(t *testing.T, stderr *srvBuffer, port int, args ...string) {
 			}
 		}
 		select {
-		case err := <-errs:
-			t.Fatalf("serve %q: %v\n%s", args, err, stderr.String())
+		case <-done:
+			t.Fatalf("serve %q stopped: %v\n%s", args, served, stderr.String())
 		default:
 		}
 		if time.Now().After(deadline) {
@@ -381,12 +499,11 @@ func TestRunServe(t *testing.T) {
 	if _, err := tokens.MakeToken(caDir, "old", time.Hour, nil, []string{"server"}, []string{"example.com"}, nil, nil); err != nil {
 		t.Fatal(err)
 	}
-	db, err := tokens.LoadTokens(caDir)
+	err := tokens.Update(caDir, func(db *tokens.TokensDB) error {
+		db.Tokens["old"].Expires = time.Now().Add(-72 * time.Hour)
+		return nil
+	})
 	if err != nil {
-		t.Fatal(err)
-	}
-	db.Tokens["old"].Expires = time.Now().Add(-72 * time.Hour)
-	if err := db.Save(caDir); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(caDir, "servers", tokens.TokensFile), []byte("not JSON"), 0o600); err != nil {
@@ -410,17 +527,12 @@ func TestRunServe(t *testing.T) {
 	if err := os.WriteFile(file, nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	savedDocs := docsSite
-	docsSite = nil
-	t.Cleanup(func() { docsSite = savedDocs })
-
 	for _, c := range []struct {
 		args []string
 		want string
 	}{
 		{[]string{"--bogus"}, ""},
 		{[]string{"--tls-cert", "c.pem"}, "must be given together"},
-		{[]string{"--docs"}, "--docs needs the browser files"},
 		{[]string{"--downloads", file}, "--downloads: " + strconv.Quote(file) + " is not a directory"},
 		{[]string{"--packages", filepath.Join(caDir, "missing")}, "--packages: "},
 		{[]string{"--ca-dir", t.TempDir()}, ""},
@@ -438,18 +550,21 @@ func TestRunServe(t *testing.T) {
 		trustedProxies = nil
 	}
 
-	guides, err := fs.Sub(docsPages, "docs")
-	if err != nil {
-		t.Fatal(err)
+	// --docs needs the pages of the guides.
+	site := docsSite
+	t.Cleanup(func() { docsSite = site })
+	docsSite = fstest.MapFS{}
+	if err := run([]string{"serve", "--port", "0", "--ca-dir", caDir, "--docs"}); !errors.Is(err, errNoGuides) {
+		t.Errorf("serve --docs without guides: %v, want %v", err, errNoGuides)
 	}
-	docsSite = render.New(guides, render.Options{Prefix: docsPath, Search: render.IndexSearch{"usage.md"},
-		Menu: docsMenu, List: render.DefaultList, Assets: fstest.MapFS{"page.js": {Data: []byte("// page")}}})
+	docsSite = fstest.MapFS{"index.html": {Data: []byte(`<title>Guides</title>`)}}
+
 	stderr := srvCaptureStderr(t)
 	srvServe(t, stderr, srvFreePort(t), "--ca-dir", filepath.Join(caDir, "servers"), "--address", "localhost", "--webui",
 		"--request-log", "--trusted-proxy", "10.0.0.0/8", "--downloads", t.TempDir(), "--packages", t.TempDir(), "--docs")
 	log.Print("a line of the log package")
 	srvWaitFor(t, stderr, "event=serve.start", "request_log=true", "page=index", "page=tokens", "page=certificates",
-		"page=audit", "page=docs", "page=downloads", "page=apt", "event=serve.warning", "event=http.request",
+		"page=audit", "page=help", "page=docs", "page=downloads", "page=apt", "event=serve.warning", "event=http.request",
 		"a line of the log package", "event=token.purge", "count=1", "could not remove the expired tokens")
 	if len(trustedProxies) != 1 || trustedProxies[0].String() != "10.0.0.0/8" {
 		t.Errorf("trusted proxies %v, want 10.0.0.0/8", trustedProxies)

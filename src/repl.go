@@ -43,8 +43,9 @@ import (
 )
 
 // sessionRoot is the root CA directory of the hierarchy of the REPL, empty without one, and
-// sessionCA the issuing CA of its active context, empty for the root CA.
-var sessionRoot, sessionCA string
+// sessionCA the issuing CA of its active context, empty for the root CA; sessionStart is the
+// directory the session started in, the CA directory of the commands while it has no hierarchy.
+var sessionRoot, sessionCA, sessionStart string
 
 // errReported reports a failure whose message was already written.
 var errReported = errors.New("reported")
@@ -63,14 +64,20 @@ var contextGroup = cli.Command{Name: "context", Summary: "Switch the CA of the s
 		{Name: "show", Summary: "Show the option values of the active context.", Run: runContextShow},
 	}}
 
-// runREPL runs the commands of a session on a terminal, else the lines of stdin as a script.
-func runREPL() error {
+func runConsole(args []string) error {
+	fs := cli.NewFlagSet("console", "",
+		"Runs a session of commands on the CA in --ca-dir: on a terminal at a prompt, else the lines of\n"+
+			"stdin as a script.")
+	caDir := fs.String("ca-dir", "", "CA `directory`, root or issuing CA")
+	if _, _, err := cli.ParseArgs(fs, args, 0, 0); err != nil {
+		return err
+	}
 	cli.Session = true
-	dir := cli.ResolveCADir("")
-	if err := simpleca.CheckOperable(dir); err != nil {
+	sessionStart = cli.ResolveCADir(*caDir)
+	if err := simpleca.CheckOperable(sessionStart); err != nil {
 		fmt.Fprintf(os.Stderr, "ERROR: %v\n", err)
 	}
-	placeCA(dir)
+	placeCA(sessionStart)
 	if term.IsTerminal(int(os.Stdin.Fd())) {
 		return runInteractive()
 	}
@@ -104,12 +111,8 @@ func isCADir(dir string) bool {
 		simpleca.FileExists(filepath.Join(dir, simpleca.CertificatesDBFile))
 }
 
-// findCA returns the root CA directory and the issuing CA name of the initialized CA in dir; a CA
-// tree that is not converted is the error of simpleca.CheckConverted.
+// findCA returns the root CA directory and the issuing CA name of the initialized CA in dir.
 func findCA(dir string) (string, string, error) {
-	if err := simpleca.CheckConverted(dir); err != nil {
-		return "", "", err
-	}
 	if !isCADir(dir) {
 		return "", "", fmt.Errorf("%q is not a CA directory: it has no ca_cert.pem, ca_key.pem and %s", dir, simpleca.CertificatesDBFile)
 	}
@@ -217,7 +220,7 @@ func isExit(args []string) bool {
 }
 
 // runLine runs one command of the session, the args of lineArgs: the context group, help, or a
-// command of the command line but serve.
+// command of the command line but serve and console.
 func runLine(args []string) error {
 	if len(args) == 0 {
 		return nil
@@ -226,6 +229,8 @@ func runLine(args []string) error {
 	switch args[0] {
 	case "serve":
 		return errors.New("serve is not run in the REPL; run simple-ca serve")
+	case "console":
+		return errors.New("console is not run in the REPL; the session runs already")
 	case "context":
 		err = runGroup(&contextGroup, args[1:])
 	case "-h", "-help", "--help", "help":
@@ -505,19 +510,17 @@ func editContext(edit func(values map[string][]string) error) error {
 	if err := requireHierarchy(); err != nil {
 		return err
 	}
-	cfg, err := simpleca.LoadConfig(sessionRoot)
-	if err != nil {
-		return err
-	}
-	values := maps.Clone(cfg.ContextValues(sessionCA))
-	if values == nil {
-		values = map[string][]string{}
-	}
-	if err := edit(values); err != nil {
-		return err
-	}
-	cfg.SetContextValues(sessionCA, values)
-	return cfg.Save()
+	return simpleca.UpdateConfig(sessionRoot, func(cfg *simpleca.Config) error {
+		values := maps.Clone(cfg.ContextValues(sessionCA))
+		if values == nil {
+			values = map[string][]string{}
+		}
+		if err := edit(values); err != nil {
+			return err
+		}
+		cfg.SetContextValues(sessionCA, values)
+		return nil
+	})
 }
 
 // contextArgs returns the NAME=VALUE pairs and the words of the args lineArgs built for a context
@@ -741,7 +744,7 @@ func (h *fileHistory) At(idx int) string { return h.entries[len(h.entries)-1-idx
 func init() {
 	cli.SessionCADir = func() string {
 		if sessionRoot == "" {
-			return ""
+			return sessionStart
 		}
 		return filepath.Join(sessionRoot, sessionCA)
 	}

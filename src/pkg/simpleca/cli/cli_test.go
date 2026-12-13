@@ -27,7 +27,9 @@ import (
 	"errors"
 	"flag"
 	"io"
+	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -152,6 +154,31 @@ func TestResolveCADir(t *testing.T) {
 	if got := ResolveCADir(""); got != "/env/ca" {
 		t.Errorf("ResolveCADir without sessions: %q, want /env/ca", got)
 	}
+
+	// A CA directory that is a symbolic link, or is reached through one, is resolved first.
+	if runtime.GOOS == "windows" {
+		return
+	}
+	links := t.TempDir()
+	if err := os.Mkdir(filepath.Join(cwd, "servers"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(cwd, filepath.Join(links, "ca")); err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range []string{filepath.Join(links, "ca"), filepath.Join(links, "ca", "servers"), "servers"} {
+		want := filepath.Join(cwd, strings.TrimPrefix(strings.TrimPrefix(dir, filepath.Join(links, "ca")), string(filepath.Separator)))
+		if dir == "servers" {
+			want = filepath.Join(cwd, "servers")
+		}
+		if got := ResolveCADir(dir); got != want {
+			t.Errorf("ResolveCADir(%s): %q, want %q", dir, got, want)
+		}
+		t.Setenv("SIMPLE_CA_DIR", dir)
+		if got := ResolveCADir(""); got != want {
+			t.Errorf("ResolveCADir with SIMPLE_CA_DIR=%s: %q, want %q", dir, got, want)
+		}
+	}
 }
 
 func TestDescribe(t *testing.T) {
@@ -182,13 +209,12 @@ func TestParseArgs(t *testing.T) {
 	if err := cert.MakeCA(caDir, "Servers CA", 0, "servers", "", "rsa"); err != nil {
 		t.Fatalf("MakeCA servers: %v", err)
 	}
-	cfg, err := simpleca.LoadConfig(caDir)
+	err := simpleca.UpdateConfig(caDir, func(cfg *simpleca.Config) error {
+		cfg.SetContextValues("", map[string][]string{"days": {"30"}, "name": {"root"}})
+		cfg.SetContextValues("servers", map[string][]string{"days": {"7"}})
+		return nil
+	})
 	if err != nil {
-		t.Fatal(err)
-	}
-	cfg.SetContextValues("", map[string][]string{"days": {"30"}, "name": {"root"}})
-	cfg.SetContextValues("servers", map[string][]string{"days": {"7"}})
-	if err := cfg.Save(); err != nil {
 		t.Fatal(err)
 	}
 

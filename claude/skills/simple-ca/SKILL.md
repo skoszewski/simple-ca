@@ -62,17 +62,12 @@ references do not cover, a command that fails or answers differently from what a
 or a change of a minor or major version newer than 1.35 that touches the task. Look up that gap
 alone, in this order, and stop as soon as it is closed:
 
-1. **The documentation of a simple-ca instance.** `serve` publishes the help of the signing API
-   at `/help/`, and with `--docs` the guides at `/docs/`. Use the instance the task is about;
-   otherwise one of:
-   - https://simple-ca.koszewscy.waw.pl/docs/
-   - https://ca.koszewscy.waw.pl/docs/
-
-   An instance's docs match the version that instance runs, so prefer the instance the machine
-   will talk to.
+1. **The help of a simple-ca instance.** `serve` publishes the help of the signing API at
+   `/help/`, with the URLs of that server, and with `--docs` the guides at `/docs/`, for the
+   version it runs. Use the instance the machine will talk to.
 
 2. **The documentation on GitHub:** https://github.com/skoszewski/simple-ca, the `README.md` and
-   the guides in `src/docs/`. It describes the newest release, which may be ahead of an instance.
+   the guides in `docs/`. It describes the newest release, which may be ahead of an instance.
 
 3. **Last resort, the CLI help** of the installed program: `simple-ca --help`,
    `simple-ca GROUP --help`, `simple-ca GROUP COMMAND --help`, and `--help` (or `-h`) of
@@ -80,10 +75,10 @@ alone, in this order, and stop as soon as it is closed:
    This tells what the installed version accepts when it differs from the docs.
 
 Do not read the simple-ca source code, neither on GitHub nor in a local checkout: no `.go`,
-`.swift`, `.cs`, `.py` or `.mjs` files of the project, and nothing under `src/` other than
-`src/docs/`. The documented behaviour is the contract; the code may do things the docs do not
-promise, and answers built on it break with the next release. If the docs and the help do not
-answer a question, say so and ask the user rather than reading the code or guessing.
+`.swift`, `.cs`, `.py` or `.mjs` files of the project, and nothing under `src/`. The documented
+behaviour is the contract; the code may do things the docs do not promise, and answers built on
+it break with the next release. If the docs and the help do not answer a question, say so and
+ask the user rather than reading the code or guessing.
 
 ## Tokens are the key to remote use
 
@@ -108,8 +103,8 @@ first, then the certificate:
 
 A directory is a CA directory when it holds `ca_cert.pem`, `ca_key.pem` and `certificates-db.json`.
 The CA directory of a command is `--ca-dir`, else `SIMPLE_CA_DIR`, else the working directory. A
-tree made before 1.34.0 holds `index.txt` instead, and simple-ca refuses it and names the
-converter: run `simple-ca-convert` on it (see [references/local.md](references/local.md)).
+tree made before 1.34.0 holds `index.txt` instead, which simple-ca does not read: run
+`simple-ca-convert` on it before any other command (see [references/local.md](references/local.md)).
 
 - A **root CA** has a self-signed `ca_cert.pem` and `ca_bundle.pem`; each **issuing CA** is a
   subdirectory `NAME/` of the root CA directory, `NAME` in kebab-case (`servers`, `lab-servers`).
@@ -134,7 +129,7 @@ no `audit` group, no session), so a host with `simple-ca-lite` alone cannot make
 | Certificate for an existing CSR | `simple-ca cert sign` | `POST CA_URL/api/sign` with a `sign` token |
 | Renewal without a person | - | `request-cert --force` on a timer, or an ACME client |
 | PKCS#12 bundle | `simple-ca cert pfx` | - |
-| Revoke, publish the CRL | `cert revoke`, `crl create` | the certificate page API (`certs` token) |
+| Revoke, publish the CRL | `cert revoke`, `crl create` | `crl create --ca-url` (`crl` token); the certificate page API (`certs` token) |
 | A token | `simple-ca token create` | the token page API (`tokens` token) |
 | Exchange a setup code | - | `token-setup CODE`, or `request-cert --setup-code CODE ...` |
 | Describe a token | `token describe NAME` or `token describe FILE` | `token describe --ca-url URL [--local] FILE` |

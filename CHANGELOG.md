@@ -1,5 +1,95 @@
 # Changelog
 
+## 1.36.0
+
+update: simple-ca keeps all of its files through simple-storage, with copy-on-write writes, locks
+that name their holder and new files that get the owner of their directory, serve stops on Ctrl-C
+and SIGTERM by finishing its requests, serve makes CRLs at the new /api/crl for crl create --ca-url,
+the federation settings of a CA move to federation-config.json, simple-ca-wif makes no token,
+request-token reads request-token.env, /help/ is an HTML page, serve --docs serves the guides as
+HTML pages, sessions start with simple-ca console and times are shown in local time.
+
+- Every file simple-ca, simple-ca-lite and serve write in a CA tree is written to `NAME.tmp` under
+  the lock `NAME.lock` and then replaces the file, keys, certificates, `newcerts/`, `ca_bundle.pem`,
+  PFX files and the audit log included.
+- A lock file names the process and host that hold it, and the error of a lock that is not released
+  within 10 seconds names them; a lock file left by a killed process is taken over at once.
+- A lock file gets the mode of the file it locks, and new files and directories get exactly their
+  mode whatever the umask, and the owner and group of their directory when the account may give
+  them.
+- A file whose owner the account cannot keep, as a file of `serve` changed by another account that
+  is not root, is no longer written in place: the write fails with a permission error.
+- A setup code, a one-time secret and a token change are checked and written under one lock, so a
+  code or a secret is used once also when sent in several requests at once or while a command
+  changes the tokens, and two `cert create` of one name make one certificate.
+- A CRL is made under the lock of `crl.pem`; a new `crl.crl` or `ca_cert.crt` gets the mode of its
+  PEM file and the owner of the CA directory.
+- The CA directory may be a symbolic link and is resolved first, as are `--cert-dir` and the
+  directory of a certificate given to `cert pfx`; a symbolic link beneath it, a file or an issuing
+  CA, stops a command with an error naming it, and a `crl.crl` or `ca_cert.crt` that is a link is no
+  longer written through or replaced.
+- simple-ca-convert writes and renames files plainly, with no lock and no recovery of an interrupted
+  run, for a tree backed up first; it shows what it converts and asks on a terminal, needs `--yes`
+  without one, and refuses a JSON database beside `index.txt`.
+- `serve` stops on Ctrl-C and `SIGTERM` (`systemctl stop`) by closing its port, waiting up to 60
+  seconds for the requests in progress, then for its ACME validations and a removal of expired
+  tokens, and logs `serve.stop` and exits 0; a second Ctrl-C ends it at once.
+- `serve` makes the CRL of a CA at `/api/crl` and `/NAME/api/crl`, and with `all` those of every CA,
+  for a token of the new scope `crl`; `crl create --ca-url` makes the call from a machine without
+  the CA directory, with the token of `SIMPLE_CA_TOKEN` or `--token-file`.
+- `crl create --days 0` uses `days.crl` of `simple-ca.json`, else 30, as `crl create` without
+  `--days` does.
+- The issuer and the token types of the JWTs of workload identity federation are set in
+  `federation-config.json` of each CA directory, root or issuing CA, instead of `federation` of
+  `simple-ca.json`, which is no longer read and makes simple-ca.json refused as an unknown setting;
+  the issuer is an https URL without a query or a fragment, which may name no real host, used as it
+  is, `ca_publish_base_url` and `/NAME` without it, and a CA whose issuer is not such a URL issues
+  no JWTs and has no discovery document or key set at `serve`.
+- The token page of `serve` shows the token types of the CA shown.
+- `simple-ca-wif google setup` takes the issuer from the CA and no longer has `--issuer`, and writes
+  the token type into `federation-config.json` of the CA alone; it needs no CA key.
+- `simple-ca-wif google machine` reads no CA directory and makes no token: it takes `--project`,
+  `--pool`, `--provider` and `--ca-url`, grants the access, writes `request-token.env` and prints
+  the `simple-ca token create` command for the CA host; `--ca-dir`, `--type`, `--valid`, `--host`,
+  `--network` and the `--otc` options are gone.
+- `request-token` reads its settings from `request-token.env`, lines `NAME=VALUE` with the names of
+  its environment variables, such as `SIMPLE_CA_URL` and `SIMPLE_CA_TOKEN_FILE`, which a systemd
+  unit can load with `EnvironmentFile=`; `federation.json` is no longer read, so a machine moves its
+  settings into `request-token.env`.
+- `token issue` refuses a CA with an ML-DSA key before it looks for an issuer.
+- simple-ca and simple-ca-lite no longer look for the `index.txt` of `openssl ca` and refuse no CA
+  tree for it: a CA directory of a version before 1.34 without `certificates-db.json` is taken as a
+  CA without certificates, so such a tree is converted with `simple-ca-convert` before the first
+  command.
+- MIGRATIONS.md of the repository holds the steps from an earlier version, the move of the
+  federation settings, of `federation.json` and of the earlier lock files to 1.36 among them, and
+  the guide of `simple-ca-convert`, which is no longer a page of `serve --docs`.
+- `serve --docs` serves the guides of `docs/` as HTML pages at `/docs/`, in the style of the other
+  pages, each with the menu of the guides, in the order of the documentation list of the README, and
+  the outline of its sections, with the section in view marked, beside it and in view while it
+  scrolls, and a copy button on each block of commands, and `/docs/` showing Usage; the
+  "Documentation" link of the pages leads there. `./build.py docs` compiles the pages with
+  `tools/docs-html`, and `./build.py`, the release workflow, the Debian packages and the container
+  image build `serve` with them; `serve --docs` does not start in an executable built with `go
+  build` alone.
+- The `/help/` page of `serve` is an HTML page in the style of the other pages, whose commands hold
+  the URL of the server it is read from and have a copy button each; "Signing help" opens it in the
+  same tab, as "Apt" opens the apt page, and every `serve` has it, also one built with `go build` or
+  `go install`.
+- `./build.py assets` is gone: building simple-ca, its container image and its Debian packages
+  downloads no browser files of serve-markdown, and the repository no longer has
+  `serve-markdown.yaml` and `.serveignore`.
+- Times are shown in local time: the commands, as `cert list`, `cert show`, `ca show`, `token list`,
+  `token describe`, `secret list`, `crl create` and simple-ca-trust, in the time zone of `TZ` or the
+  system, and the pages of `serve` in the time zone of the browser, as `2026-12-13 14:05:00 CET`,
+  with UTC on a page read without scripts; `audit list` prints the records with their times in local
+  time, as `time=2026-11-03T21:39:18.913+01:00`, and takes the dates of `--since` and `--until` as
+  local dates; the files, the audit log, the API and `--json` keep UTC.
+- A session of commands starts with `simple-ca console`, on the CA of its `--ca-dir`, else of
+  `SIMPLE_CA_DIR` or the working directory, at a prompt or as a script from stdin; `simple-ca`
+  without arguments prints its usage, so a script run as `simple-ca < FILE` runs as `simple-ca
+  console < FILE`.
+
 ## 1.35.3
 
 fix: CHANGELOG.md entries are written by changelog.py and released by release.py, a release sets the

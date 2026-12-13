@@ -61,7 +61,7 @@ func TestMainExit(t *testing.T) {
 		{[]string{"--version"}, nil, 0, "request-token ", ""},
 		{nil, nil, 2, "", "Usage: request-token SUBCOMMAND"},
 		{[]string{"jwt"}, []string{"SIMPLE_CA_URL=", "SIMPLE_CA_TOKEN=", "SIMPLE_CA_TOKEN_FILE="}, 1, "",
-			"request-token: no URL of the CA: give ca_url, SIMPLE_CA_URL or --ca-url\n"},
+			"request-token: no URL of the CA: give SIMPLE_CA_URL, in request-token.env or the environment, or --ca-url\n"},
 	} {
 		b, _ := json.Marshal(c.args)
 		cmd := exec.Command(program, "-test.run=^TestMainExit$")

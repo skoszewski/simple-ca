@@ -40,8 +40,8 @@ import (
 const (
 	// AuditFile is the audit log of the root CA directory, unless audit.file names another.
 	AuditFile = "audit.log"
-	// auditTimeFormat is the format of the time of a record, in UTC.
-	auditTimeFormat = "2006-01-02T15:04:05.000Z07:00"
+	// AuditTimeFormat is the format of the time of a record, in UTC in the audit log.
+	AuditTimeFormat = "2006-01-02T15:04:05.000Z07:00"
 )
 
 // LogStream is the stream serve writes its records to, its log and its audit records, given each
@@ -70,7 +70,7 @@ var auditOptions = &slog.HandlerOptions{ReplaceAttr: func(groups []string, a slo
 	switch {
 	case len(groups) > 0:
 	case a.Key == slog.TimeKey:
-		return slog.String(slog.TimeKey, a.Value.Time().UTC().Format(auditTimeFormat))
+		return slog.String(slog.TimeKey, a.Value.Time().UTC().Format(AuditTimeFormat))
 	case a.Key == slog.LevelKey:
 		return slog.Attr{}
 	case a.Key == slog.MessageKey:
@@ -125,18 +125,21 @@ func auditPath(rootDir string) (string, error) {
 	return path, nil
 }
 
-// writeAuditFile appends line to the audit log of the root CA in rootDir, opened for it alone.
+// writeAuditFile appends line to the audit log of the root CA in rootDir, under the lock of the
+// log, created of PrivateMode when it is missing.
 func writeAuditFile(rootDir string, line []byte) error {
 	path, err := auditPath(rootDir)
 	if err != nil {
 		return err
 	}
-	f, err := CreatePrivateFile(path, os.O_WRONLY|os.O_APPEND)
+	f, err := FS.OpenFile(path, os.O_WRONLY|os.O_APPEND|os.O_CREATE, PrivateMode())
 	if err != nil {
-		return err
+		return fmt.Errorf("%q: %w", path, err)
 	}
-	_, err = f.Write(line)
-	if err := cmp.Or(err, f.Close()); err != nil {
+	if _, err := f.Write(line); err != nil {
+		return fmt.Errorf("%q: %w", path, errors.Join(err, f.Discard()))
+	}
+	if err := f.Close(); err != nil {
 		return fmt.Errorf("%q: %w", path, err)
 	}
 	return nil
@@ -168,7 +171,7 @@ func ReadAudit(rootDir string) ([]AuditEntry, error) {
 	if err != nil {
 		return nil, err
 	}
-	b, err := os.ReadFile(path)
+	b, err := FS.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
@@ -185,7 +188,7 @@ func ReadAudit(rootDir string) ([]AuditEntry, error) {
 		for _, p := range pairs {
 			switch p[0] {
 			case slog.TimeKey:
-				e.Time, _ = time.Parse(auditTimeFormat, p[1])
+				e.Time, _ = time.Parse(AuditTimeFormat, p[1])
 			case "event":
 				e.Event = p[1]
 			case "ca":

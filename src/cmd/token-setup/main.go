@@ -83,14 +83,11 @@ Options:
 	if _, err := weburl.Server(*serverURL, false); err != nil {
 		return fmt.Errorf("--url: %w", err)
 	}
-	// The token file is made before the code is used, readable by its owner alone.
-	var file *client.PendingFile
+	// The token file is checked before the code is used.
 	if *tokenFile != "" {
-		var err error
-		if file, err = client.CreateFile(*tokenFile, 0o600, *force); err != nil {
+		if err := client.CheckFile(*tokenFile, *force); err != nil {
 			return err
 		}
-		defer file.Discard()
 	}
 
 	token, err := client.Exchange(*serverURL, strings.TrimSpace(flag.Arg(0)))
@@ -102,7 +99,8 @@ Options:
 		fmt.Println(token)
 		return nil
 	}
-	if err := file.Commit(token + "\n"); err != nil {
+	// The token file is readable by its owner alone.
+	if err := os.WriteFile(*tokenFile, []byte(token+"\n"), 0o600); err != nil {
 		return err
 	}
 	fmt.Printf("Token written to %q\n", *tokenFile)

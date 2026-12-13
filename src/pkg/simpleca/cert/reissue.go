@@ -30,7 +30,6 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/asn1"
-	"encoding/pem"
 	"errors"
 	"fmt"
 	"os"
@@ -154,7 +153,7 @@ func RecreateCA(caDir string, days, pathLen int, baseURL string) (*x509.Certific
 		}
 		if r.Expires.After(notAfter) {
 			return nil, fmt.Errorf("the validity ends %s, before the certificate %s the CA has issued, which ends %s",
-				notAfter.UTC().Format(DisplayTimeFormat), r.Serial, r.Expires.UTC().Format(DisplayTimeFormat))
+				notAfter.Local().Format(DisplayTimeFormat), r.Serial, r.Expires.Local().Format(DisplayTimeFormat))
 		}
 		crt, err := simpleca.LoadCert(filepath.Join(caDir, NewCertsDir, r.Serial+".pem"))
 		if errors.Is(err, os.ErrNotExist) {
@@ -165,7 +164,7 @@ func RecreateCA(caDir string, days, pathLen int, baseURL string) (*x509.Certific
 		}
 		signed = append(signed, crt)
 	}
-	dirs, err := os.ReadDir(rootDir)
+	dirs, err := simpleca.FS.ReadDir(rootDir)
 	if err != nil {
 		return nil, err
 	}
@@ -193,7 +192,7 @@ func RecreateCA(caDir string, days, pathLen int, baseURL string) (*x509.Certific
 		}
 		if crt.NotAfter.After(notAfter) {
 			return nil, fmt.Errorf("the validity ends %s, before the CA certificate of %s, which ends %s",
-				notAfter.UTC().Format(DisplayTimeFormat), name, crt.NotAfter.UTC().Format(DisplayTimeFormat))
+				notAfter.Local().Format(DisplayTimeFormat), name, crt.NotAfter.Local().Format(DisplayTimeFormat))
 		}
 	}
 
@@ -258,7 +257,7 @@ func SignCACSR(signerDir, name, cn string, csrData []byte, days, pathLen int, fo
 	dir := filepath.Join(rootDir, name)
 	for _, file := range caFiles {
 		path := filepath.Join(dir, file)
-		_, err := os.Lstat(path)
+		_, err := simpleca.FS.Lstat(path)
 		switch {
 		case errors.Is(err, os.ErrNotExist):
 			continue
@@ -294,25 +293,30 @@ func InstallCACert(caDir, signerDir string, crt *x509.Certificate) error {
 	if err != nil {
 		return err
 	}
-	if err := simpleca.MkdirAll(target); err != nil {
+	if err := simpleca.FS.MkdirAll(target, simpleca.DirMode()); err != nil {
 		return err
 	}
 	certPath := filepath.Join(target, "ca_cert.pem")
-	unlock, err := simpleca.LockFile(certPath)
+	// A new certificate file gets the mode of that of the signer, and a new ca_cert.crt that of
+	// the certificate file.
+	perm := os.FileMode(0o644)
+	if info, err := simpleca.FS.Stat(filepath.Join(signer, "ca_cert.pem")); err == nil {
+		perm = info.Mode().Perm()
+	}
+	// The handle of ca_cert.pem holds its lock while the certificate is recorded and replaced.
+	certFile, err := simpleca.FS.OpenFile(certPath, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, perm)
 	if err != nil {
 		return err
 	}
-	defer unlock()
 	if target != signer {
 		if err := recordIssued(signer, crt); err != nil {
-			return err
+			return errors.Join(err, certFile.Discard())
 		}
 	}
 	if err := backupCA(target, "ca_cert.pem"); err != nil {
-		return err
+		return errors.Join(err, certFile.Discard())
 	}
-	data := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: crt.Raw})
-	if err := simpleca.ReplaceFile(certPath, data, 0o644, filepath.Join(signer, "ca_cert.pem")); err != nil {
+	if err := commit(certFile, certPEM(crt.Raw)); err != nil {
 		return err
 	}
 	if simpleca.FileExists(filepath.Join(target, "ca_key.pem")) {
@@ -320,8 +324,13 @@ func InstallCACert(caDir, signerDir string, crt *x509.Certificate) error {
 			return err
 		}
 		fmt.Printf("CRL written to %q\n", filepath.Join(target, "crl.pem"))
-	} else if err := simpleca.ReplaceFile(filepath.Join(target, "ca_cert.crt"), crt.Raw, 0o644, certPath); err != nil {
-		return err
+	} else {
+		if info, err := simpleca.FS.Stat(certPath); err == nil {
+			perm = info.Mode().Perm()
+		}
+		if err := simpleca.FS.WriteFile(filepath.Join(target, "ca_cert.crt"), crt.Raw, perm); err != nil {
+			return err
+		}
 	}
 	fmt.Printf("CA certificate written to %q\n", certPath)
 	return rebuildCABundle(rootDir)

@@ -38,7 +38,7 @@ import (
 
 // serveTokenIssuer answers, for the CA caID of rootDir, GET .well-known/openid-configuration with
 // the OpenID Connect discovery document of its JWTs, and GET jwks.json with their keys; a CA
-// without an issuer, or whose key signs no JWTs of token types, is not found.
+// without an https issuer, or whose key signs no JWTs of token types, is not found.
 func serveTokenIssuer(w http.ResponseWriter, r *http.Request, rootDir, caID string, discovery bool) {
 	dir := filepath.Join(rootDir, caID)
 	if caID != "" && (!simpleca.IssuingCAExists(rootDir, caID) || simpleca.CheckOperable(dir) != nil) {
@@ -51,8 +51,14 @@ func serveTokenIssuer(w http.ResponseWriter, r *http.Request, rootDir, caID stri
 		http.Error(w, "could not read the settings", http.StatusInternalServerError)
 		return
 	}
-	issuer := tokens.Issuer(cfg, caID)
-	if issuer == "" {
+	fc, err := tokens.LoadFederation(dir)
+	if err != nil {
+		slog.Error("serve.error", "path", r.URL.Path, "error", err.Error())
+		http.Error(w, "could not read the settings", http.StatusInternalServerError)
+		return
+	}
+	issuer, err := tokens.Issuer(fc, cfg, caID)
+	if err != nil || issuer == "" {
 		http.NotFound(w, r)
 		return
 	}

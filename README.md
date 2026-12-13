@@ -20,7 +20,8 @@ Download the archive for your platform from the
 the archive also holds `request-cert`, the Go client of the signing API, `token-setup`, which
 exchanges a setup code for its token, `request-token`, which gets the JWTs of workload identity
 federation and the access tokens of Google Cloud and Microsoft Entra ID, `simple-ca-wif`, which
-sets up Google workload identity federation from the CA host, `simple-ca-trust`, which adds
+sets up the Google workload identity provider of a CA from the CA host and the access of a
+machine from anywhere, `simple-ca-trust`, which adds
 the CAs to the trust store, and `simple-ca-convert`, which converts a CA directory of
 `openssl ca`. `simple-ca-lite`, with the certificate commands alone, has an
 archive of its own, `simple-ca-lite-X.Y.Z-<goos>-<goarch>.tar.gz`.
@@ -34,7 +35,7 @@ An executable installed with `go install` has no `/help/` page of `serve`; the r
 
 `./build.py deb` builds a Debian package with the programs and the systemd units, installed with
 `dpkg -i`, and the releases hold it for amd64 and arm64;
-[systemd](src/docs/systemd.md#debian-package) describes it.
+[systemd](docs/systemd.md#debian-package) describes it.
 It also builds `simple-ca-lite`, the package of `simple-ca-lite` alone.
 
 ### Claude Code plugin
@@ -63,41 +64,41 @@ command of its own;
 
 ## Documentation
 
-- [Usage](src/docs/usage.md) - the commands: CAs, certificates, signing requests, PFX bundles,
+- [Usage](docs/usage.md) - the commands: CAs, certificates, signing requests, PFX bundles,
   revocation, CRLs and encrypted private keys.
-- [Directory layout](src/docs/directory-layout.md) - the files of a CA, their names, and the
+- [Directory layout](docs/directory-layout.md) - the files of a CA, their names, and the
   certificate and CRL databases.
-- [Converting an openssl ca directory](src/docs/convert.md) - `simple-ca-convert`, which converts
-  the `index.txt` and `crlnumber` of a CA of an earlier version to the JSON databases.
-- [Configuration](src/docs/configuration.md) - `simple-ca.json`: publish URL, default validity
+- [Migrations](MIGRATIONS.md) - the steps from an earlier version: the federation settings and
+  `request-token.env` of 1.36, and `simple-ca-convert`, which converts the `index.txt` and
+  `crlnumber` of a CA of a version before 1.34 to the JSON databases.
+- [Configuration](docs/configuration.md) - `simple-ca.json`: publish URL, default validity
   periods, certificate types and ACME.
-- [serve](src/docs/serve.md) - the HTTP server of the CA certificates, CRLs and the index page.
-- [ACME](src/docs/acme.md) - the ACME server of `serve`.
-- [Signing API](src/docs/signing-api.md) - tokens, the `/api/sign` API and the signing form.
-- [OIDC sign-in](src/docs/oidc.md) - tokens and user certificates for the users of a generic OIDC
+- [serve](docs/serve.md) - the HTTP server of the CA certificates, CRLs and the index page.
+- [ACME](docs/acme.md) - the ACME server of `serve`.
+- [Signing API](docs/signing-api.md) - tokens, the `/api/sign` API and the signing form.
+- [OIDC sign-in](docs/oidc.md) - tokens and user certificates for the users of a generic OIDC
   provider, Keycloak or Entra ID, given by `oidc-users.json`; `request-cert --oidc` and
   `--oidc-device` get the certificate from the command line.
-- [Workload identity federation](src/docs/workload-identity.md) - JWTs of token types that Google
+- [Workload identity federation](docs/workload-identity.md) - JWTs of token types that Google
   and Microsoft Entra exchange for their own credentials, issued to tokens with the scope
   `federate`.
-- [One-time secrets](src/docs/secrets.md) - values a token with the scope `secrets` creates, shown
+- [One-time secrets](docs/secrets.md) - values a token with the scope `secrets` creates, shown
   once to the holder of their one-time code on the page "Get a secret".
-- [Audit log](src/docs/audit.md) - what changed a CA and who changed it, in `audit.log`, the
+- [Audit log](docs/audit.md) - what changed a CA and who changed it, in `audit.log`, the
   systemd journal and container logs.
-- [Signing API clients](src/docs/examples.md) - the clients in `examples/`,
+- [Signing API clients](docs/examples.md) - the clients in `examples/`,
   `src/cmd/request-cert/`, `src/cmd/token-setup/` and `src/cmd/request-token/`, in Python,
   Node.js, Go and the shell.
-- [Trust stores](src/docs/trust.md) - `simple-ca-trust`, which adds the CAs to the trust store of
+- [Trust stores](docs/trust.md) - `simple-ca-trust`, which adds the CAs to the trust store of
   Windows, macOS or Linux.
-- [systemd](src/docs/systemd.md) - units for `serve` and the daily CRLs.
-- [Docker](src/docs/docker.md) - the container image.
-- [Simple CA Lite](src/docs/simple-ca-lite.md) - `simple-ca-lite`, the `ca`, `cert`, `crl` and
+- [systemd](docs/systemd.md) - units for `serve` and the daily CRLs.
+- [Docker](docs/docker.md) - the container image.
+- [Simple CA Lite](docs/simple-ca-lite.md) - `simple-ca-lite`, the `ca`, `cert`, `crl` and
   `key` commands of `simple-ca` alone, in a program and a Debian package of their own.
-- [Development](src/docs/development.md) - building, testing and releasing.
+- [Development](docs/development.md) - building, testing and releasing.
 
-The documentation reads in a browser with
-[serve-markdown](https://github.com/skoszewski/serve-markdown), also by the author of
-`simple-ca`.
+`simple-ca serve --docs` serves the guides of `docs/` as web pages at `/docs/`, with this list
+as their menu; see [serve](docs/serve.md#guides).
 
 ## Licence
 
@@ -106,6 +107,3 @@ MIT, see [LICENSE](LICENSE).
 `src/assets/tailwindcss-browser-4.3.3.js` is `dist/index.global.js` of the npm package
 `@tailwindcss/browser` 4.3.3, copyright Tailwind Labs, Inc., under the MIT licence of
 [src/assets/tailwindcss-browser-LICENSE](src/assets/tailwindcss-browser-LICENSE).
-
-The browser files of the `/help/` page, downloaded into `src/assets/markdown/`, are those of
-serve-markdown, bundled with the libraries its `LICENSES.md` names, each under its own licence.

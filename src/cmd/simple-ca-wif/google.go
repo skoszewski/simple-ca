@@ -79,11 +79,6 @@ var poolIDRE = regexp.MustCompile(`^[a-z0-9-]{4,32}$`)
 // accountIDRE matches the account ID of a service account, of 6 to 30 characters.
 var accountIDRE = regexp.MustCompile(`^[a-z]([-a-z0-9]{4,28}[a-z0-9])$`)
 
-// audienceRE matches the audience of a token type for a workload identity pool provider, with
-// the resource name of the provider, the project number and the pool.
-var audienceRE = regexp.MustCompile(
-	`^https://iam\.googleapis\.com/(projects/([0-9]+)/locations/global/workloadIdentityPools/([a-z0-9-]+)/providers/[a-z0-9-]+)$`)
-
 // googleError is an answer of a Google API that is not a success: its request, HTTP status, and
 // the message and status of its error.
 type googleError struct {
@@ -248,24 +243,22 @@ func grant(resource, getURL string, getBody any, setURL string, grants [][2]stri
 }
 
 // runGoogleSetup creates the workload identity pool and the OIDC provider of the CA, with its
-// keys, and the token type of the provider in simple-ca.json; an existing provider gets the
-// issuer, the keys and the attribute mapping that differ.
+// issuer and keys, and the token type of the provider in federation-config.json of the CA; an
+// existing provider gets the issuer, the keys and the attribute mapping that differ.
 func runGoogleSetup(args []string) error {
 	fs := newFlagSet("google setup", "",
 		"Creates the workload identity pool and the OIDC provider of the CA in --ca-dir in the Google Cloud\n"+
 			"project, or updates the issuer, the keys and the attribute mapping of the provider, and adds the\n"+
-			"token type of the provider to simple-ca.json. The account of the Google credentials needs\n"+
-			"roles/iam.workloadIdentityPoolAdmin.")
+			"token type of the provider to federation-config.json of the CA. The issuer is that of the CA:\n"+
+			"issuer of federation-config.json, else ca_publish_base_url of simple-ca.json. The account of the\n"+
+			"Google credentials needs roles/iam.workloadIdentityPoolAdmin.")
 	caDir := fs.String("ca-dir", "", "CA `directory`, root or issuing CA (default: SIMPLE_CA_DIR, else the working directory)")
 	accessFlag := fs.String("access-token", "", "Google access `token` (default: GOOGLE_OAUTH_ACCESS_TOKEN, else Application\n"+
 		"Default Credentials)")
 	project := fs.String("project", "", "`ID` of the Google Cloud project")
 	pool := fs.String("pool", "", "`ID` of the workload identity pool")
 	provider := fs.String("provider", "simple-ca", "`ID` of the workload identity pool provider")
-	issuer := fs.String("issuer", "", "`URL` of federation.issuer of simple-ca.json, set or replaced: the https URL of\n"+
-		"serve, scheme and host only, such as https://pki.example.com; the issuer of an issuing CA is that\n"+
-		"URL followed by /NAME of the CA")
-	typeName := fs.String("type", "gcp-wif", "`name` of the token type in federation.types of simple-ca.json")
+	typeName := fs.String("type", "gcp-wif", "`name` of the token type in federation-config.json of the CA")
 	mapping := fs.String("attribute-mapping", "google.subject=assertion.sub", "attribute mapping of the provider:\n"+
 		"comma-separated `pairs` attribute=expression")
 	fs.Parse(args)
@@ -309,27 +302,16 @@ func runGoogleSetup(args []string) error {
 	if err != nil {
 		return err
 	}
-	setIssuer := ""
-	if *issuer != "" {
-		if setIssuer, err = weburl.Server(*issuer, true); err != nil {
-			return fmt.Errorf("--issuer: %w", err)
-		}
+	fc, err := tokens.LoadFederation(dir)
+	if err != nil {
+		return err
 	}
-	issuerStatus := "unchanged"
-	switch {
-	case setIssuer == "" || strings.TrimSuffix(cfg.Federation.Issuer, "/") == setIssuer:
-		setIssuer = ""
-	case cfg.Federation.Issuer == "":
-		cfg.Federation.Issuer, issuerStatus = setIssuer, "created"
-	default:
-		cfg.Federation.Issuer, issuerStatus = setIssuer, "updated"
+	iss, err := tokens.Issuer(fc, cfg, caID)
+	if err != nil {
+		return err
 	}
-	iss := tokens.Issuer(cfg, caID)
-	switch {
-	case iss == "":
-		return fmt.Errorf("the CA has no issuer: give --issuer, or set federation.issuer or ca_publish_base_url of %q", cfg.Path)
-	case !strings.HasPrefix(iss, "https://"):
-		return fmt.Errorf("the issuer %q of the CA does not start with https://, which Google requires", iss)
+	if iss == "" {
+		return fmt.Errorf("the CA has no issuer: set issuer of %q or ca_publish_base_url of %q", fc.Path, cfg.Path)
 	}
 	jwks, err := tokens.CAJWKS(dir)
 	if err != nil {
@@ -355,14 +337,14 @@ func runGoogleSetup(args []string) error {
 	providerName := poolName + "/providers/" + *provider
 
 	// The token type is checked before any change in Google.
-	old, typeExists := cfg.Federation.Types[*typeName]
+	old, typeExists := fc.Types[*typeName]
 	def := old
 	def.Base, def.Audience = "google", "https://iam.googleapis.com/"+providerName
-	if cfg.Federation.Types == nil {
-		cfg.Federation.Types = map[string]simpleca.TokenTypeConfig{}
+	if fc.Types == nil {
+		fc.Types = map[string]tokens.TokenTypeConfig{}
 	}
-	cfg.Federation.Types[*typeName] = def
-	if _, err := tokens.Types(cfg); err != nil {
+	fc.Types[*typeName] = def
+	if _, err := tokens.Types(fc); err != nil {
 		return err
 	}
 
@@ -445,7 +427,7 @@ func runGoogleSetup(args []string) error {
 	}
 	fmt.Fprintf(stdout, "provider %q: %s\n", providerName, status)
 
-	// simple-ca.json.
+	// federation-config.json.
 	typeStatus := "unchanged"
 	switch {
 	case !typeExists:
@@ -453,75 +435,49 @@ func runGoogleSetup(args []string) error {
 	case old.Base != def.Base || old.Audience != def.Audience:
 		typeStatus = "updated"
 	}
-	if setIssuer != "" || typeStatus != "unchanged" {
-		if err := cfg.Save(); err != nil {
+	if typeStatus != "unchanged" {
+		// The type is written again into federation-config.json as it is now, under its lock.
+		err := tokens.UpdateFederation(dir, func(now *tokens.FederationConfig) error {
+			if now.Types == nil {
+				now.Types = map[string]tokens.TokenTypeConfig{}
+			}
+			now.Types[*typeName] = def
+			return nil
+		})
+		if err != nil {
 			return err
 		}
 	}
-	fmt.Fprintf(stdout, "issuer %q in %q: %s\n", iss, cfg.Path, issuerStatus)
-	fmt.Fprintf(stdout, "token type %q in %q: %s\n", *typeName, cfg.Path, typeStatus)
+	fmt.Fprintf(stdout, "token type %q in %q: %s, audience %q\n", *typeName, fc.Path, typeStatus, def.Audience)
 	return nil
 }
 
 // runGoogleMachine gives the machine NAME its access to Google Cloud as the principal of its
-// subject, or as a service account, then makes its token of the scope federate and writes its
-// federation.json.
+// subject, or as a service account, and writes its request-token.env; its token is made on the
+// CA host.
 func runGoogleMachine(args []string) error {
 	fs := newFlagSet("google machine", " NAME",
-		"Makes the token NAME and federation.json of a machine, and gives it the access of --role, or of\n"+
-			"--service-account. The account of the Google credentials needs roles/iam.serviceAccountAdmin for\n"+
-			"--service-account and roles/resourcemanager.projectIamAdmin for --role; an encrypted CA key needs\n"+
-			"its passphrase.")
-	caDir := fs.String("ca-dir", "", "CA `directory`, root or issuing CA (default: SIMPLE_CA_DIR, else the working directory)")
+		"Gives the machine NAME the access of --role, or of --service-account, as the principal of the\n"+
+			"subject NAME of the provider, writes its request-token.env, and prints the command making its\n"+
+			"token on the CA host. It reads no CA directory. The account of the Google credentials needs\n"+
+			"roles/iam.serviceAccountAdmin for --service-account and roles/resourcemanager.projectIamAdmin\n"+
+			"for --role.")
 	accessFlag := fs.String("access-token", "", "Google access `token` (default: GOOGLE_OAUTH_ACCESS_TOKEN, else Application\n"+
 		"Default Credentials)")
-	typeName := fs.String("type", "gcp-wif", "`name` of the token type in federation.types of simple-ca.json")
-	project := fs.String("project", "", "`ID` of the Google Cloud project of the service account and the roles")
+	project := fs.String("project", "", "`ID` of the Google Cloud project of the pool, the service account and the roles")
+	pool := fs.String("pool", "", "`ID` of the workload identity pool")
+	provider := fs.String("provider", "simple-ca", "`ID` of the workload identity pool provider")
 	serviceAccount := fs.String("service-account", "", "account `ID` of the service account the machine acts as, in --project")
 	displayName := fs.String("display-name", "", "display `name` of a new service account (default: simple-ca NAME)")
-	var roles, clients []string
+	var roles []string
 	fs.Func("role", "`role` granted on the project, such as roles/browser; may be specified multiple times", func(s string) error {
 		roles = append(roles, s)
 		return nil
 	})
-	valid := 2160 * time.Hour
-	fs.Func("valid", "validity `period` of the token: minutes, or a number with h, d, m (30 days) or y (365\n"+
-		"days), such as 30, 8h, 180d or 1y (default: 2160h)", func(s string) (err error) {
-		valid, err = simpleca.ParseDuration(s)
-		return err
-	})
-	fs.Func("host", "client IP `address` the token is accepted from; may be specified multiple times\n"+
-		"(default: any)", func(s string) error {
-		clients = append(clients, s)
-		return nil
-	})
-	// A prefix list flag adds each of its comma-separated prefixes to list.
-	prefixList := func(list *[]string) func(string) error {
-		return func(s string) error {
-			for p := range strings.SplitSeq(s, ",") {
-				if p = strings.TrimSpace(p); p == "" {
-					return fmt.Errorf("empty prefix in %q", s)
-				}
-				*list = append(*list, p)
-			}
-			return nil
-		}
-	}
-	fs.Func("network", "comma-separated client `prefixes` the token is accepted from, such as\n"+
-		"192.168.1.0/24,10.0.0.0/8; may be specified multiple times (default: any)", prefixList(&clients))
-	otc := fs.Bool("otc", false, "print a one-time setup code, exchanged for the token, instead of writing the token")
-	otcValid := 15 * time.Minute
-	fs.Func("otc-valid", "validity `period` of the setup code, such as 15 (minutes) or 1h (default: 15)", func(s string) (err error) {
-		otcValid, err = simpleca.ParseDuration(s)
-		return err
-	})
-	var setupClients []string
-	fs.Func("otc-network", "comma-separated client `prefixes` the setup code is exchanged from; may be\n"+
-		"specified multiple times (default: any)", prefixList(&setupClients))
 	caURL := fs.String("ca-url", "", "`URL` of the CA at serve, as the machine reaches it: the URL of serve for the root\n"+
-		"CA, followed by /NAME for the issuing CA NAME of --ca-dir (default: the issuer of the CA)")
-	outputDir := fs.String("output-dir", ".", "`directory` of NAME.token and federation.json")
-	force := fs.Bool("force", false, "overwrite NAME.token and federation.json when they exist")
+		"CA, followed by /NAME for the issuing CA NAME")
+	outputDir := fs.String("output-dir", ".", "`directory` of request-token.env")
+	force := fs.Bool("force", false, "overwrite request-token.env when it exists")
 	var rest []string
 	for fs.Parse(args); fs.NArg() > 0; fs.Parse(args) {
 		rest, args = append(rest, fs.Arg(0)), fs.Args()[1:]
@@ -531,164 +487,108 @@ func runGoogleMachine(args []string) error {
 	switch {
 	case len(rest) != 1:
 		return usageError(fs, "the name of the machine is the one argument")
-	case (*serviceAccount != "" || len(roles) > 0) && *project == "":
-		return usageError(fs, "--service-account and --role need --project")
+	case *project == "" || *pool == "" || *caURL == "":
+		return usageError(fs, "--project, --pool and --ca-url are required")
 	case given["display-name"] && *serviceAccount == "":
 		return usageError(fs, "--display-name needs --service-account")
-	case (given["otc-valid"] || given["otc-network"]) && !*otc:
-		return usageError(fs, "--otc-valid and --otc-network need --otc")
+	case !poolIDRE.MatchString(*pool) || strings.HasPrefix(*pool, "gcp-"):
+		return fmt.Errorf("pool ID %q must be 4 to 32 lower-case letters, digits and hyphens, not starting with gcp-", *pool)
+	case !poolIDRE.MatchString(*provider) || strings.HasPrefix(*provider, "gcp-"):
+		return fmt.Errorf("provider ID %q must be 4 to 32 lower-case letters, digits and hyphens, not starting with gcp-",
+			*provider)
 	case *serviceAccount != "" && !accountIDRE.MatchString(*serviceAccount):
 		return fmt.Errorf("service account ID %q must be 6 to 30 lower-case letters, digits and hyphens, starting "+
 			"with a letter and not ending with a hyphen", *serviceAccount)
 	}
 	name := rest[0]
-	var setupValid time.Duration
-	if *otc {
-		setupValid = otcValid
+	switch {
+	case !simpleca.KebabCaseRE.MatchString(name):
+		return fmt.Errorf("name %q is not a kebab-case name, such as build-01", name)
+	case len(name) > 127:
+		return fmt.Errorf("name %q is longer than the 127 bytes of a subject Google takes", name)
+	}
+	if _, _, err := weburl.CA(*caURL); err != nil {
+		return fmt.Errorf("--ca-url: %w", err)
 	}
 
-	// The files of the machine are made first, and put in place once their content is known.
+	// request-token.env is checked first, and written once its content is known.
 	configPath := filepath.Join(*outputDir, client.DefaultConfig)
-	tokenPath := filepath.Join(*outputDir, name+".token")
-	configFile, err := client.CreateFile(configPath, 0o644, *force)
-	if err != nil {
+	if err := client.CheckFile(configPath, *force); err != nil {
 		return err
 	}
-	defer configFile.Discard()
-	var tokenFile *client.PendingFile
-	if !*otc {
-		if tokenFile, err = client.CreateFile(tokenPath, 0o600, *force); err != nil {
-			return err
-		}
-		defer tokenFile.Discard()
+	if err := googleCredentials(*accessFlag); err != nil {
+		return err
 	}
 
-	// The token type gives the provider, and the principal the subject of NAME.
-	dir := resolveCADir(*caDir)
-	if err := simpleca.CheckOperable(dir); err != nil {
+	// The project number names the provider and the principal of the subject NAME.
+	var proj struct {
+		Name string `json:"name"`
+	}
+	if err := googleCall(http.MethodGet, resourceManagerURL+"projects/"+url.PathEscape(*project), nil, &proj); err != nil {
 		return err
 	}
-	if err := simpleca.ReadKeyPassphrase(filepath.Join(dir, "ca_key.pem")); err != nil {
-		return err
+	number, ok := strings.CutPrefix(proj.Name, "projects/")
+	if !ok || number == "" {
+		return fmt.Errorf("the project %q has the name %q, not projects/NUMBER", *project, proj.Name)
 	}
-	rootDir, caID, err := simpleca.LocateCA(dir)
-	if err != nil {
-		return err
-	}
-	if *caURL != "" {
-		urlCA, err := simpleca.CheckCAURL(rootDir, *caURL)
-		switch {
-		case err != nil:
-			return fmt.Errorf("--ca-url: %w", err)
-		case urlCA != caID && caID == "":
-			return fmt.Errorf("--ca-url %q names the issuing CA %q, not the root CA of --ca-dir", *caURL, urlCA)
-		case urlCA != caID:
-			return fmt.Errorf("--ca-url %q does not name the issuing CA %q of --ca-dir", *caURL, caID)
-		}
-	}
-	cfg, err := simpleca.LoadRootConfig(dir)
-	if err != nil {
-		return err
-	}
-	m := audienceRE.FindStringSubmatch(cfg.Federation.Types[*typeName].Audience)
-	if m == nil {
-		return fmt.Errorf("the token type %q of %q has no audience of a Google workload identity pool provider: "+
-			"run simple-ca-wif google setup", *typeName, cfg.Path)
-	}
-	fed := &tokens.TokenFederate{Type: *typeName}
-	resolved, err := fed.Resolve(cfg, caID, name)
-	if err != nil {
-		return err
-	}
-	if _, _, err := tokens.NewTokenSetup(valid, setupValid, setupClients); err != nil {
-		return err
-	}
-	if _, _, err := tokens.PrepareToken(dir, name, fed, valid, []string{"federate"}, nil, nil, nil, clients); err != nil {
-		return err
-	}
-	db, err := tokens.LoadTokens(dir)
-	if err != nil {
-		return err
-	}
-	if _, ok := db.Tokens[name]; ok {
-		return fmt.Errorf("token %q exists", name)
-	}
-	principal := "principal://iam.googleapis.com/projects/" + m[2] + "/locations/global/workloadIdentityPools/" + m[3] +
-		"/subject/" + resolved.Subject
-	settings := client.Settings{CAURL: cmp.Or(*caURL, resolved.Issuer), TokenFile: name + ".token",
-		Provider: "//iam.googleapis.com/" + m[1]}
+	poolName := "projects/" + number + "/locations/global/workloadIdentityPools/" + *pool
+	principal := "principal://iam.googleapis.com/" + poolName + "/subject/" + name
+	settings := client.Settings{CAURL: *caURL, TokenFile: name + ".token",
+		Provider: "//iam.googleapis.com/" + poolName + "/providers/" + *provider}
 
 	// The access of the machine.
-	if *serviceAccount != "" || len(roles) > 0 {
-		if err := googleCredentials(*accessFlag); err != nil {
+	member, newAccount := principal, false
+	if *serviceAccount != "" {
+		projectURL := iamURL + "projects/" + url.PathEscape(*project) + "/serviceAccounts"
+		email := *serviceAccount + "@" + *project + ".iam.gserviceaccount.com"
+		var account struct {
+			Email string `json:"email"`
+		}
+		status := "unchanged"
+		err := googleCall(http.MethodGet, projectURL+"/"+email, nil, &account)
+		if isNotFound(err) {
+			err = googleCall(http.MethodPost, projectURL, map[string]any{"accountId": *serviceAccount,
+				"serviceAccount": map[string]string{"displayName": cmp.Or(*displayName, "simple-ca "+name)}}, &account)
+			status = "created"
+		}
+		if err != nil {
 			return err
 		}
-		member, newAccount := principal, false
-		if *serviceAccount != "" {
-			projectURL := iamURL + "projects/" + url.PathEscape(*project) + "/serviceAccounts"
-			email := *serviceAccount + "@" + *project + ".iam.gserviceaccount.com"
-			var account struct {
-				Email string `json:"email"`
-			}
-			status := "unchanged"
-			err := googleCall(http.MethodGet, projectURL+"/"+email, nil, &account)
-			if isNotFound(err) {
-				err = googleCall(http.MethodPost, projectURL, map[string]any{"accountId": *serviceAccount,
-					"serviceAccount": map[string]string{"displayName": cmp.Or(*displayName, "simple-ca "+name)}}, &account)
-				status = "created"
-			}
-			if err != nil {
-				return err
-			}
-			email = cmp.Or(account.Email, email)
-			fmt.Fprintf(stdout, "service account %q: %s\n", email, status)
-			accountURL := projectURL + "/" + email
-			newAccount = status == "created"
-			if err := grant(strconv.Quote(email), accountURL+":getIamPolicy?options.requestedPolicyVersion=3", nil, accountURL+":setIamPolicy",
-				[][2]string{{"roles/iam.workloadIdentityUser", principal}}, newAccount); err != nil {
-				return err
-			}
-			member, settings.ServiceAccount = "serviceAccount:"+email, email
+		email = cmp.Or(account.Email, email)
+		fmt.Fprintf(stdout, "service account %q: %s\n", email, status)
+		accountURL := projectURL + "/" + email
+		newAccount = status == "created"
+		if err := grant(strconv.Quote(email), accountURL+":getIamPolicy?options.requestedPolicyVersion=3", nil, accountURL+":setIamPolicy",
+			[][2]string{{"roles/iam.workloadIdentityUser", principal}}, newAccount); err != nil {
+			return err
 		}
-		if len(roles) > 0 {
-			var grants [][2]string
-			for _, role := range roles {
-				grants = append(grants, [2]string{role, member})
-			}
-			projectURL := resourceManagerURL + "projects/" + url.PathEscape(*project)
-			if err := grant("project "+strconv.Quote(*project), projectURL+":getIamPolicy",
-				map[string]any{"options": map[string]int{"requestedPolicyVersion": 3}}, projectURL+":setIamPolicy",
-				grants, newAccount); err != nil {
-				return err
-			}
+		member, settings.ServiceAccount = "serviceAccount:"+email, email
+	}
+	if len(roles) > 0 {
+		var grants [][2]string
+		for _, role := range roles {
+			grants = append(grants, [2]string{role, member})
+		}
+		projectURL := resourceManagerURL + "projects/" + url.PathEscape(*project)
+		if err := grant("project "+strconv.Quote(*project), projectURL+":getIamPolicy",
+			map[string]any{"options": map[string]int{"requestedPolicyVersion": 3}}, projectURL+":setIamPolicy",
+			grants, newAccount); err != nil {
+			return err
 		}
 	}
 
-	// The token.
-	token, err := tokens.AddToken(dir, name, fed, valid, []string{"federate"}, nil, nil, nil, clients, setupValid, setupClients)
+	// request-token.env.
+	b, err := settings.EnvFile()
 	if err != nil {
 		return err
 	}
-	record := append([]any{"name", name, "scopes", "federate", "setup_code", setupValid > 0}, tokens.FederateAudit(fed)...)
-	simpleca.Audit(dir, "token.create", append(record, "via", "cli", "actor", simpleca.CLIActor())...)
-	if *otc {
-		fmt.Fprintf(stdout, "token %q: created, setup code %s\n", name, token)
-	} else {
-		if err := tokenFile.Commit(token + "\n"); err != nil {
-			return err
-		}
-		fmt.Fprintf(stdout, "token %q in %q: created\n", name, tokenPath)
-	}
-
-	// federation.json.
-	b, err := json.MarshalIndent(settings, "", "  ")
-	if err != nil {
-		return err
-	}
-	if err := configFile.Commit(string(b) + "\n"); err != nil {
+	if err := os.WriteFile(configPath, b, 0o644); err != nil {
 		return err
 	}
 	fmt.Fprintf(stdout, "%q: created\n", configPath)
+	fmt.Fprintf(stdout, "token %q: make it on the CA host, with the token type of google setup, and put it in %q:\n"+
+		"  simple-ca token create --scope federate --federate-type gcp-wif --valid 2160h %s > %s.token\n",
+		name, filepath.Join(*outputDir, name+".token"), name, name)
 	return nil
 }
 

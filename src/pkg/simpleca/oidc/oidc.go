@@ -57,6 +57,7 @@ import (
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca/jose"
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca/tokens"
 	"github.com/skoszewski/simple-ca/src/pkg/weburl"
+	"github.com/skoszewski/simple-storage/files"
 )
 
 // The hooks of the sign-in, which the program serving it sets.
@@ -944,21 +945,15 @@ func (c *Client) APISelfCert(w http.ResponseWriter, r *http.Request) {
 	}
 	// The token keeps the serial of the certificate, as a token of the signing API does.
 	tokDir := filepath.Join(c.rootDir, tokCA)
-	if err := func() error {
-		unlock, err := tokens.LockTokens(tokDir)
-		if err != nil {
-			return err
+	err = tokens.Update(tokDir, func(db *tokens.TokensDB) error {
+		t, ok := db.Tokens[tokName]
+		if !ok {
+			return files.SkipWrite
 		}
-		defer unlock()
-		db, err := tokens.LoadTokens(tokDir)
-		if err != nil {
-			return err
-		}
-		if t, ok := db.Tokens[tokName]; ok {
-			t.Certs = append(t.Certs, cert.SerialHex(crt.SerialNumber))
-		}
-		return db.Save(tokDir)
-	}(); err != nil {
+		t.Certs = append(t.Certs, cert.SerialHex(crt.SerialNumber))
+		return nil
+	})
+	if err != nil {
 		slog.Error("serve.error", "error", err.Error(), "token", tokName, "serial", cert.SerialHex(crt.SerialNumber))
 	}
 	via := "webui"
@@ -1007,29 +1002,32 @@ func (c *Client) CallbackPage(w http.ResponseWriter, r *http.Request) {
 // oidcToken stores tok as the token name of caDir and returns its JWT and the token given; an
 // active token of the same user is replaced with replace, or returned with reuse.
 func oidcToken(caDir, name string, tok *tokens.APIToken, caKey crypto.Signer, replace, reuse bool) (string, *tokens.APIToken, error) {
-	unlock, err := tokens.LockTokens(caDir)
+	var jwt string
+	given := tok
+	err := tokens.Update(caDir, func(db *tokens.TokensDB) error {
+		old, ok := db.Tokens[name]
+		switch {
+		case ok && !old.OwnedBy(tok.OIDC):
+			return StatusError(http.StatusConflict, "the token %q exists and is not the token of this user", name)
+		case ok && old.Active(time.Now()) && reuse:
+			var err error
+			if jwt, err = tokens.SignToken(caKey, name, old); err != nil {
+				return err
+			}
+			given = old
+			return files.SkipWrite
+		case ok && old.Active(time.Now()) && !replace:
+			return StatusError(http.StatusConflict, "the token %q of this user is active; replace it or use it", name)
+		}
+		var err error
+		if jwt, err = tokens.SignToken(caKey, name, tok); err != nil {
+			return err
+		}
+		db.Tokens[name] = tok
+		return nil
+	})
 	if err != nil {
 		return "", nil, err
 	}
-	defer unlock()
-	db, err := tokens.LoadTokens(caDir)
-	if err != nil {
-		return "", nil, err
-	}
-	old, ok := db.Tokens[name]
-	switch {
-	case ok && !old.OwnedBy(tok.OIDC):
-		return "", nil, StatusError(http.StatusConflict, "the token %q exists and is not the token of this user", name)
-	case ok && old.Active(time.Now()) && reuse:
-		jwt, err := tokens.SignToken(caKey, name, old)
-		return jwt, old, err
-	case ok && old.Active(time.Now()) && !replace:
-		return "", nil, StatusError(http.StatusConflict, "the token %q of this user is active; replace it or use it", name)
-	}
-	jwt, err := tokens.SignToken(caKey, name, tok)
-	if err != nil {
-		return "", nil, err
-	}
-	db.Tokens[name] = tok
-	return jwt, tok, db.Save(caDir)
+	return jwt, given, nil
 }

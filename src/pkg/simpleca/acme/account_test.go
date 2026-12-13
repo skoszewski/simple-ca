@@ -146,7 +146,7 @@ func TestMLDSAAccountKeyRefused(t *testing.T) {
 	if err := cert.MakeCA(caDir, "Test CA", 3650, "", "", "mldsa65"); err != nil {
 		t.Fatal(err)
 	}
-	srv := httptest.NewServer(testMux(caDir))
+	srv := httptest.NewServer(testMux(NewServer(), caDir))
 	defer srv.Close()
 	key, err := mldsa.GenerateKey(mldsa.MLDSA65())
 	if err != nil {
@@ -194,7 +194,7 @@ func TestAccountsAndOrders(t *testing.T) {
 	if err := cert.MakeCA(caDir, "Test CA", 3650, "", "", "ec"); err != nil {
 		t.Fatal(err)
 	}
-	srv := httptest.NewServer(testMux(caDir))
+	srv := httptest.NewServer(testMux(NewServer(), caDir))
 	defer srv.Close()
 
 	a := newACMEClient(t, srv)

@@ -23,6 +23,7 @@
 package cert
 
 import (
+	"bytes"
 	"cmp"
 	"crypto"
 	"crypto/rand"
@@ -32,14 +33,14 @@ import (
 	"fmt"
 	"math/big"
 	"os"
-	"path/filepath"
 
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca"
+	"github.com/skoszewski/simple-storage/files"
 )
 
 // DirExists reports whether path is a directory.
 func DirExists(path string) bool {
-	info, err := os.Stat(path)
+	info, err := simpleca.FS.Stat(path)
 	return err == nil && info.IsDir()
 }
 
@@ -49,12 +50,12 @@ func randomSerial() (*big.Int, error) {
 	return rand.Int(rand.Reader, limit)
 }
 
-// writeKey writes key to path as a PKCS#8 PEM file readable by the owner alone, encrypted with
-// the passphrase of the private keys when it is known.
-func writeKey(key crypto.Signer, path string) error {
+// encodeKey returns key as a PKCS#8 PEM file, encrypted with the passphrase of the private keys
+// when it is known.
+func encodeKey(key crypto.Signer) ([]byte, error) {
 	der, err := x509.MarshalPKCS8PrivateKey(key)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	blockType := "ENCRYPTED PRIVATE KEY"
 	pass, err := simpleca.KeyPassphrase(false)
@@ -62,23 +63,33 @@ func writeKey(key crypto.Signer, path string) error {
 	case errors.Is(err, simpleca.ErrNoPassphrase):
 		blockType = "PRIVATE KEY"
 	case err != nil:
-		return err
+		return nil, err
 	default:
 		if der, err = simpleca.EncryptKeyDER(der, pass); err != nil {
-			return err
+			return nil, err
 		}
 	}
-	// The key is written to a new file, which replaces the file at once.
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".key-*")
-	if err != nil {
-		return err
+	return pem.EncodeToMemory(&pem.Block{Type: blockType, Bytes: der}), nil
+}
+
+// openKey opens the key file at path for writing, of the private mode whatever the mode of the
+// file it replaces, holding its lock until it is closed or discarded; with excl, an existing file
+// is an error.
+func openKey(path string, excl bool) (files.File, error) {
+	flag := os.O_WRONLY | os.O_CREATE | os.O_TRUNC | files.O_SETPERM
+	if excl {
+		flag |= os.O_EXCL
 	}
-	defer os.Remove(tmp.Name())
-	err = cmp.Or(tmp.Chmod(simpleca.PrivateMode()), pem.Encode(tmp, &pem.Block{Type: blockType, Bytes: der}), tmp.Close())
-	if err != nil {
-		return err
+	return simpleca.FS.OpenFile(path, flag, simpleca.PrivateMode())
+}
+
+// commit writes data to the file f opened for writing and closes it, which replaces the file; on
+// an error of the write, f is discarded.
+func commit(f files.File, data []byte) error {
+	if _, err := f.Write(data); err != nil {
+		return errors.Join(err, f.Discard())
 	}
-	return os.Rename(tmp.Name(), path)
+	return f.Close()
 }
 
 // KeyStatus returns ENC for the encrypted private key file at path, PLAIN for an unencrypted one,
@@ -93,9 +104,14 @@ func KeyStatus(path string) string {
 	return "PLAIN"
 }
 
-// writeCert writes a DER certificate to path as a PEM file.
+// certPEM returns a DER certificate as a PEM file.
+func certPEM(der []byte) []byte {
+	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
+}
+
+// writeCert writes a DER certificate to path as a PEM file, replacing it under its lock.
 func writeCert(der []byte, path string) error {
-	return os.WriteFile(path, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o644)
+	return simpleca.FS.WriteFile(path, certPEM(der), 0o644)
 }
 
 // SerialHex formats a serial number the way `openssl x509 -serial` prints it.
@@ -108,8 +124,13 @@ func SerialHex(n *big.Int) string {
 }
 
 // ConvertKey rewrites the private key in path as encrypted PKCS#8, with encrypt, or unencrypted
-// PKCS#8, and reports whether it did; a key already in that form is left as it is.
+// PKCS#8, of the private mode, and reports whether it did; a key already in that form is left as
+// it is, and a key that changes while it is converted is an error.
 func ConvertKey(path string, encrypt bool) (bool, error) {
+	old, err := simpleca.FS.ReadFile(path)
+	if err != nil {
+		return false, err
+	}
 	if simpleca.KeyEncrypted(path) == encrypt {
 		return false, nil
 	}
@@ -132,22 +153,12 @@ func ConvertKey(path string, encrypt bool) (bool, error) {
 		}
 		blockType = "ENCRYPTED PRIVATE KEY"
 	}
-
-	// The key is written to a new file of the private mode, which then replaces it.
-	f, err := os.CreateTemp(filepath.Dir(path), ".key-*")
+	f, err := openKey(path, false)
 	if err != nil {
 		return false, err
 	}
-	defer os.Remove(f.Name())
-	if err := pem.Encode(f, &pem.Block{Type: blockType, Bytes: der}); err != nil {
-		f.Close()
-		return false, err
+	if now, err := simpleca.FS.ReadFile(path); err != nil || !bytes.Equal(now, old) {
+		return false, errors.Join(cmp.Or(err, fmt.Errorf("%q changed while it was converted", path)), f.Discard())
 	}
-	if err := f.Close(); err != nil {
-		return false, err
-	}
-	if err := os.Chmod(f.Name(), simpleca.PrivateMode()); err != nil {
-		return false, err
-	}
-	return true, os.Rename(f.Name(), path)
+	return true, commit(f, pem.EncodeToMemory(&pem.Block{Type: blockType, Bytes: der}))
 }

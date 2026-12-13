@@ -98,14 +98,24 @@ an issuer that signs nothing it accepts; `token describe --local` cannot check t
 such a CA, and `token describe --ca-dir` or the signing API checks them instead. `token jwks`
 refuses it too, so no key set of such a CA is published as static files either.
 
-Built-in token types, `google` and `azure`, carry what each verifier requires, and
-`federation.types` of `simple-ca.json` redefines them or adds types from them, as `types` does
-for certificates, so an operator names a target once. The issuer and the token types are one
-section, `federation`, apart from the `tokens` defaults of `token create`, as both concern the
-JWTs of other verifiers alone; the name avoids `oidc`, the sign-in where simple-ca is the client. The type is read when a JWT is issued, so a change of
-`simple-ca.json` applies to the next JWT. The longest validity of a type is at most that of its
+Built-in token types, `google` and `azure`, carry what each verifier requires, and the types of
+`federation-config.json` redefine them or add types from them, as `types` does for certificates,
+so an operator names a target once. The issuer and the token types are in a file of their own in
+each CA directory, not in `simple-ca.json`, which holds the settings of the core operations of
+simple-ca alone. The file is per CA, root or issuing, since each CA signs with its own key and is
+set up as a provider of its own, and the federation of one CA is changed without the others. The type is read when a JWT is issued, so a
+change of the file applies to the next JWT. The longest validity of a type is at most that of its
 base, such as the 24 hours of Google, and its validity bounds a JWT that outlives the revocation
 of its token.
+
+The issuer is an `https` URL without a query or a fragment, as OpenID Connect Discovery defines it
+and as Google requires of the `issuerUri` of a provider, even one given its keys, and Entra ID of
+the issuer it fetches. It is checked where `federation-config.json` is read, so a JWT never carries
+an issuer its verifier refuses. The verifier compares it with `iss` and need not reach it, so it
+may be made up, and several clusters may share one. Its default is the URL of the CA,
+`ca_publish_base_url` and `/NAME` of an issuing CA, and `issuer` of the file replaces it as it is,
+without `/NAME`, for the CA of that file alone; a default from an `http` `ca_publish_base_url` is
+refused as an issuer, since that URL serves the files of the CA, which need no TLS.
 
 The CA key signs these JWTs, as it signs every token, and its public key is published as a JWK;
 the key is public already in the CA certificate. The `kid` is the RFC 7638 thumbprint of the key,
@@ -116,13 +126,35 @@ verify still, as simple-ca reads only `alg` of the header.
 `--federate-type` and from `cert create --type`, the type of one certificate. A renamed option
 keeps no alias of its former name.
 
+## simple-ca-wif sets up the cloud and makes no token
+
+`simple-ca-wif` does the Google side of the federation of a CA, through the Google REST APIs, and
+nothing of simple-ca's own: the tokens of the machines are made by `simple-ca token create`, on the
+CA host or by `serve`, which audit them, and the JWTs without `serve` by `simple-ca token issue`. So
+it needs no CA key and writes no audit record, and the audit log keeps the events of `serve` and
+the CLIs of simple-ca alone.
+
+`google setup` runs on the CA host, since it reads the issuer and the key set of the CA and writes
+the token type of the provider into `federation-config.json` of the CA, through `simpleca.FS`
+under the lock of the file, the one file of the CA it changes; it never sets the issuer, which the
+operator owns. `google machine` grants the access of a machine and writes its `request-token.env`,
+reading no CA directory, so it runs wherever the Google credentials are; the project number it
+reads names the provider and the principal, and it prints the `token create` command to run on the
+CA host.
+
 ## request-token has one subcommand for each token it gets
 
 The machine of a workload needs one kind of token at a time: the api token of its setup code, the
 JWT, or the access token of one cloud. Each is a subcommand of `request-token`, so a command line
 names its result, and a subcommand takes its own options alone, without checks of which options
-exclude each other. One `federation.json` serves them all: each subcommand reads the keys it uses,
-so a credential file and the commands of an operator share one file.
+exclude each other. One `request-token.env` serves them all: each subcommand reads the settings it
+uses, so a credential file and the commands of an operator share one file. The file holds lines
+`NAME=VALUE` with the names of the environment variables of the settings, so one name is used in
+the file, the environment and the docs, and a systemd unit loads the same file with
+`EnvironmentFile=`. Values are taken as they stand, without quotes, a subset systemd reads alike;
+the settings are flat strings, so a structured format adds nothing. `client.ReadEnvFile` reads such
+a file for any program, and `client.ReadConfig` maps its names to the settings, refusing an
+unknown one.
 
 Google's client libraries and `gcloud` refresh their access tokens themselves from a credential
 file, so `request-token` writes that file instead of being a wrapper around each tool. Its JWT
@@ -134,7 +166,7 @@ the libraries run it from any directory.
 
 ## The session of simple-ca builds on x/term, and its contexts hold option values per CA
 
-`simple-ca` without arguments runs a session, so a sequence of commands shares one process and
+`simple-ca console` runs a session, so a sequence of commands shares one process and
 asks for the passphrase of encrypted keys once. Its line editing, history and completion are the
 `Terminal` of `golang.org/x/term`, a dependency already, instead of a readline library; reverse
 search and multi-line input are left out with it. The terminal is raw only while a line is
@@ -279,7 +311,24 @@ next to the index page, the signing form and the help, instead of commands of th
 server, one port and one certificate cover every page, the tokens that open the pages make a
 per-process key unnecessary, and the pages share its trusted proxies and its logging. The pages
 are off by default, as they change the CA directories, and their paths are names an issuing CA
-cannot take, as `/help/` and `/docs/` are.
+cannot take, as `help` and `docs` are.
+
+## The guides are compiled to pages at build time, and the help is a page of serve
+
+`serve --docs` serves the guides of `docs/` as static `html/template` pages, which
+`tools/docs-html` compiles from the Markdown with goldmark when the programs are built. The tool is
+a Go module of its own, so the module of `src/` and its executables gain no Markdown library, and
+it runs with `go run` in the release workflow, which has Go and needs no other toolchain. The
+pages are build output, not kept in git, so a guide is written once, in Markdown, which GitHub
+renders as well. The menu of the pages is the documentation list of the README, so the order of
+the guides is kept in one place that GitHub shows as well, and the build fails on a guide missing
+from it. The tool checks every relative link and heading of the guides, so a page with a broken
+link is never built. An executable built with `go build` alone has no guides and refuses
+`--docs` at start, rather than serving an empty or missing page.
+
+The one page clients of an instance need, `/help/`, is an `html/template` page like the apt page,
+drawn with the theme of the other pages, whose commands hold the origin of the request, so every
+`serve` has it, also one built with `go build`. `docs` stays a name an issuing CA cannot take.
 
 ## A setup code is exchanged for a token made at the exchange
 
@@ -337,20 +386,22 @@ mux, so it can hold `/` and `..`; checking its form, and not what it must not st
 every route inside the root CA directory. `simpleca.IssuingCAExists` is that test, for the
 routes and for the CA URLs of the commands.
 
-## Every URL is checked where it is read, in one of three shapes
+## Every URL is checked where it is read, in one of four shapes
 
 The programs append paths to the URLs they are given, so each URL has the shape its use needs,
 checked by `pkg/weburl`, which imports nothing of the module, so the client programs use it too:
 
-- a server URL, scheme and host with an optional port only: `ca_publish_base_url`,
-  `federation.issuer` and `token-setup --url`. The programs add `/NAME` of an issuing CA and the
+- a server URL, scheme and host with an optional port only: `ca_publish_base_url` and
+  `token-setup --url`. The programs add `/NAME` of an issuing CA and the
   paths of `serve`, so a path of its own would be doubled or point elsewhere;
-- a CA URL, a server URL or a server URL and `/NAME`: the `ca_url` of `request-token`, the
+- a CA URL, a server URL or a server URL and `/NAME`: `SIMPLE_CA_URL` of `request-token`, the
   `CA_URL` of `request-cert` and `google machine --ca-url`. A program that has the CA directory
   checks that `NAME` exists; a client learns it from the 404 of `serve`, which it reports as
   the missing issuing CA;
 - an endpoint of another service, whose path is kept: `oidc.issuer`, the endpoints of its
-  discovery document and the `token_uri` of a service account file.
+  discovery document and the `token_uri` of a service account file;
+- the issuer of the JWTs of token types, an `https` URL whose path is kept, without a query:
+  `issuer` of `federation-config.json` and the issuer made from `ca_publish_base_url`.
 
 A port is 1 to 65535, since `net/url` takes any digits. `simple-ca.json` is checked when it is
 loaded, so a wrong URL is an error of every command and of `serve`, not a wrong certificate
@@ -369,6 +420,17 @@ a backslash too, so paths and the quoted values of the audit log read as they ar
 a check limits already, such as kebab-case names, hex serials and addresses, are printed as
 they are, and the files the programs write keep their own formats.
 
+## The programs read the current files alone, and MIGRATIONS.md has the steps from earlier versions
+
+simple-ca, simple-ca-lite, the client programs and simple-storage read only the files, settings
+and lock files of the current version: no setting is read under a former name, no format of an
+earlier version is accepted beside the current one, and a setting that moved is refused as any
+unknown setting is. The steps that bring a CA tree, a client machine or a script to the current
+version are in `MIGRATIONS.md`, by the version before which they apply, so the code carries no
+branch for a state it no longer makes, and the documents of the current version describe it
+alone. The one change too large to make by hand, the database of `openssl ca`, has a program of its
+own, `simple-ca-convert`, whose guide is in the same file.
+
 ## The certificate and CRL databases are JSON, and openssl ca directories are converted by a program of their own
 
 A CA keeps its certificates in `certificates-db.json` and its CRLs in `crl-db.json`, in the shape
@@ -384,59 +446,97 @@ entries, instead of a counter of the next number: the next number follows from t
 history of the CRLs is kept. The CRL number stays a number, a `*big.Int` that JSON writes as a
 number, since RFC 5280 allows up to 20 octets.
 
-simple-ca and simple-ca-lite refuse a CA tree in which any CA directory holds the `index.txt` of
-`openssl ca` and no `certificates-db.json`, and the message names the command that converts it.
-The whole tree is checked, since a CA left unconverted would otherwise drop out of `crl create
---all` and `serve`, and its CRL would expire without a word. A silent conversion on first use
-would change the files of a running `serve` from a command, and keep the parser of `index.txt` in
-simple-ca for good. `simple-ca-convert` is a program of its own, installed with simple-ca so that a
+simple-ca and simple-ca-lite do not look for the `index.txt` of `openssl ca`: a CA directory
+without `certificates-db.json` is a CA without certificates, as the programs read the current
+files alone, and `MIGRATIONS.md` has the conversion run before the first command of 1.34 or later.
+A silent conversion on first use would change the files of a running `serve` from a command, and
+keep the parser of `index.txt` in simple-ca for good. `simple-ca-convert` is a program of its own, installed with simple-ca so that a
 tree is converted where it is served, without a Go toolchain; it uses the `cert` package, so its
-records are those simple-ca writes, and it needs no OpenSSL. It reads and checks every CA before it writes anything, and writes the JSON files before
-it renames the old ones, so an interrupted run is completed by the next.
+records are those simple-ca writes, and it needs no OpenSSL. It is offline maintenance, run once
+with `serve` and the CRL timer stopped, by an administrator who backs up the tree first and
+restores it if the conversion fails, so it uses plain writes and renames, with no lock, no
+temporary file and no recovery of an interrupted run. It reads and checks every CA before it
+writes anything, then asks for a confirmation on a terminal, and without one needs `--yes`, so that
+it is not run by accident.
 
-## The certificate database is changed under a lock and replaced at once
+## simple-ca keeps its files through simple-storage
 
-`serve`, its certificate page and the commands all add to `certificates-db.json` and mark
-revocations in it. Each change reads the file, changes it and writes it back, under the lock of
-`certificates-db.json.lock`, taken as that of `tokens-db.json.lock` is, and the new file replaces
-the old one by a rename, so two processes do not lose each other's records and an interrupted write
-leaves the file as it was. A request whose subject holds a control character is refused where it
-is read.
+Every file simple-ca reads and writes in a CA tree goes through simple-storage, a library of the
+same author, in place of `os`: `simpleca.FS` is a `localfs.OS`, which takes paths as `os` does and
+has its methods (`ReadFile`, `WriteFile`, `OpenFile`, `Stat`, `MkdirAll`, `Rename`, ...). One
+library then holds the copy-on-write, the lock, the modes and the owners that simple-ca kept in
+functions of its own, and a write handle is the lock: it is held from `OpenFile` until `Close`
+commits or `Discard` drops the write. Its errors name the path given. The options are
+`simpleca.FileOptions`, and the database store opened by `localfs.Open` uses them too.
 
-## The files of a CA are locked by the operating system
+The client programs (request-cert, token-setup, request-token and `request-token.env`, which
+`simple-ca-wif google machine` writes) and the history of the interactive session write outside any CA directory, with no other writer to
+keep apart, so they use plain `os` calls with no lock and no temporary file: before a step that
+cannot be repeated, such as the use of a setup code, `client.CheckFile` refuses a directory, a
+missing directory and an existing file without `--force`, and the file is then written with
+`os.WriteFile`; the history is appended to.
+
+`certificates-db.json` and `crl-db.json` are `records` collections of one document each, keyed by
+serial and number, with HTML escaped as `encoding/json` does, so their bytes are those
+`json.MarshalIndent` wrote. The other JSON files are whole documents changed by `files.UpdateJSON`, which
+reads, changes and writes under one lock and writes nothing when the change is `files.SkipWrite`.
+
+Files that stay on `os`: the inputs a user names (requests, `--tls-cert`, `--tls-key`, the key
+password file, `secret --file`, token files), which may be `/dev/stdin` or a pipe; the Google ADC
+file, which belongs to gcloud; the anchor directories of simple-ca-trust, where p11-kit would load
+a `NAME.tmp` left behind as a second anchor; `request-token.env` of the client programs, read only;
+and the directories of `--downloads` and `--packages`, which `serve` reads through `os.OpenRoot`,
+since `http.FileServerFS` needs an `fs.FS` and nothing there is written.
+
+## The files of a CA are locked by simple-storage's lock files and the operating system
 
 A lock that is the existence of a file outlives a process that is killed, and then blocks every
 issuance and revocation until someone removes it, ACME renewals unattended among them. The lock is
-`flock(2)`, on Windows `LockFileEx`, which the system releases with the process. `syscall.Flock`
-is in the standard library; `LockFileEx` is not, and comes from `golang.org/x/sys/windows`, a
-module `golang.org/x/term` already requires.
+the file `FILE.lock`, made exclusively and naming the process, its host and the kind of write, and
+on it the process holds `flock(2)`, on Windows `LockFileEx` on a byte past the content, which the
+system releases with the process. A lock file whose process lock can be taken is stale and taken
+over at once; a lock file holding the `PID` alone, as earlier versions wrote it, is read the same
+way, so one left by a killed process of such a version blocks nothing. The CLI is the tool of a
+lab and `serve` comes in for a long-lived lab or production, and the administrator keeps writing
+the CA directory with the CLI while `serve` runs, without its API; the locks serialize those
+writes and those of the requests `serve` answers at once. A lock per file, held only while its
+file changes, keeps the many clients of `serve` from waiting on each other more than they must,
+and is simpler to reason about than a lock of the whole directory with checks again at commit.
+The directory is for the processes of one host, not for a file share. A lock that names the
+process that asks for it
+counts as held, so a process never nests two locks on one file. Where a file system refuses these
+locks, a lock counts as held while its process runs on the same host.
 
-The lock stays on a file of its own, `FILE.lock`, since the files locked are replaced by a rename,
-and the file is removed on unlock. A waiter may hold the removed file open and lock it, so a lock
-counts only when the file locked is still the one at `FILE.lock`. On Windows the file is removed
-after it is closed, which fails while another process has it open. The Windows lock is of a byte
-past the content, since a locked byte cannot be read by others and the content names the holder.
+The locks are nested in
+one order only: `acme.json`, `crl.pem`, `ca_cert.pem` or `NAME_key.pem` and then `NAME_cert.pem`
+first, `certificates-db.json` and `crl-db.json` last, and `tokens-db.json` is released before the
+certificate signed is stored. A key password and the key of a CA are read before any lock is taken,
+so no lock waits on a person.
 
 ## The files that change are replaced, synced and keep their mode and owner
 
-`serve` reads `crl.pem` on every request, so it is written to a new file that replaces it. The
-stores that change with use, `certificates-db.json`, `crl-db.json`, the CRL, `tokens-db.json`,
-`secrets-db.json`, `acme.json` and `simple-ca.json`, are all written this way, by one function,
-`simpleca.ReplaceFile`. The new file is synced before the rename and the directory after it, since
-a rename that is not on the disk is lost with the power, and with it a revocation or a used code.
-A file system that cannot sync a directory says so, and that answer is ignored, as the rename has
-happened. Windows syncs no directory.
+`serve` reads `crl.pem` on every request, so every file is written to `NAME.tmp`, which replaces
+it. The new file is synced before the rename and the directory after it, since a rename that is
+not on the disk is lost with the power, and with it a revocation or a used code. Windows syncs no
+directory.
 
-One CRL of a CA is made at a time, under `crl-db.json.lock`, and `certificates-db.json` is read
-for it under its own lock. The record of the CRL is saved before the CRL is written: an interrupted
-run then skips a number, which RFC 5280 allows, rather than giving two CRLs the same one.
+`MakeCRL` takes the lock of `crl.pem` first, which makes one CRL of a CA at a time, reads
+`certificates-db.json` as last written, adds the record of the CRL to `crl-db.json`, writes the DER
+files and commits `crl.pem` last. The record is saved before the CRL: an interrupted run then skips
+a number, which RFC 5280 allows, rather than giving two CRLs the same one. `MakeCert` takes the
+lock of the key file first and checks under it that the certificate does not exist, so two
+issuances of one name make one certificate; `MarkRevoked` writes nothing for a certificate revoked
+already.
 
-An existing file keeps its mode and owner, so the new file is given both before the rename: a
+A replaced file keeps its mode, owner and group, so `NAME.tmp` is given them before the rename: a
 command run by root leaves the files of `serve` readable to it. Only root can give a file to
-another account, and a group only to a member of it, so another account writes the existing file in
-place: a command run by an administrator on the CA of `serve` then changes no owner and gives up
-the atomic replacement. Windows has no owner or mode to copy by these calls, so there the new file
-has those of its writer.
+another account, and a group only to a member of it, so another account cannot replace the file:
+the write is refused with a permission error. Writing it in place would give up the copy-on-write
+that `serve` relies on, so an administrator runs the commands that change the files of `serve` as
+its account or as root. A new file or directory gets exactly the mode given, whatever the umask,
+and the owner and group of its directory when the account may give them. Windows has no owner or
+mode to copy by these calls, so there the new file has those of its writer. The client programs
+keep the owner of their writer, since they write in the directories of their users.
 
 ## The certificates name the DER files of the CA
 
@@ -446,14 +546,23 @@ directory holds both files, written with each CRL, so that any web server can pu
 `simple-ca-lite`, which has no `serve`, among them. `serve` converts from the PEM files, `crl.pem`
 and `ca_cert.pem`, so that it publishes the CRL a CA directory holds whatever wrote its DER file.
 
-A new DER file takes the mode, owner and group of its PEM file, so that an account that can write
-the one can write the other: a file made by root for the CA of `serve` would otherwise stop the
-CRL runs of `serve`'s account.
+A new DER file takes the mode of its PEM file, and the owner and group of the CA directory, so that
+an account that can write the one can write the other: a file made by root for the CA of `serve`
+would otherwise stop the CRL runs of `serve`'s account.
 
-A symbolic link at the name of a DER file stays and its target is written, as for the other files,
-unless the target is a PEM file: certificates name `ca_cert.crt`, so an administrator can have
-linked it to `ca_cert.pem`, and writing through that link would overwrite the CA certificate with
-DER.
+## The CA directory is resolved, and a symbolic link beneath it stops a command
+
+The CA directory may be a symbolic link: `cli.ResolveCADir` and simple-ca-wif resolve `--ca-dir`,
+`SIMPLE_CA_DIR` or the working directory with `simpleca.RealDir` before anything else, and so are
+the directories a user names for output, `--cert-dir` and that of a certificate given to `cert
+pfx`. Beneath it no link is followed: simple-storage refuses a path with a link in any element with
+`storage.ErrSymlink`, so a file or an issuing CA that is a link stops the command, which names it
+and changes nothing; `crl create` checks `crl.crl` and `ca_cert.crt` before the databases change.
+simple-storage follows no link of its own accord and has no handling of links; the one directory a
+program trusts is resolved by the program. A link that another program makes in a directory of
+the path during a call is not seen, since `os.Root` follows links and has no option not to; a
+write checks its file under the lock, and a read checks that the file it opened is the file at the
+path.
 
 ## Every issued certificate is kept by its serial in newcerts
 
@@ -554,6 +663,40 @@ reads, and the journal gets the fields of every record. The default logger of `s
 handler, and the `log` package writes through it, so a message of the standard library, such as
 one of `net/http`, is a record too. The level of a record gives its journal priority and is left
 out of the line, as in the audit log. The request log is off unless asked for.
+
+## serve stops on SIGINT and SIGTERM by finishing what it started
+
+Without a handler, Go ends a program on `SIGINT` and `SIGTERM` at once, which cuts off a signing
+request after its token was used, an ACME validation before its result is recorded, and a purge of
+tokens. `serve` takes both signals with `signal.NotifyContext` and stops with
+`http.Server.Shutdown`, which closes the port and lets the requests in progress finish; then it
+waits for the ACME validations it started and for the purge loop. Copy-on-write already keeps the
+files whole when a process is killed, so the wait is for the work, not for the files.
+
+The wait for requests is bounded by 60 seconds, the `WriteTimeout` of the server, since no request
+may run longer anyway; the requests still running then are cut off and `serve` exits with an error,
+so the stop does not hang. systemd waits 90 seconds by default before it kills a unit, which covers
+the 60 seconds and the 10-second timeouts of an ACME validation. The handler is removed once the
+first signal arrives, so a second Ctrl-C ends `serve` at once, as a person at a terminal expects.
+`serve` exits 0 after a stop, so `Restart=on-failure` of its unit does not start it again.
+
+`runServeContext` is `serve` with a context in place of the signals, so the tests stop each server
+they start by cancelling its context, and wait for it, before they reset the settings of `serve`,
+which are package variables.
+
+## serve makes CRLs on a call to /api/crl, and the CRL timer writes them locally
+
+A process with access to the CA directory makes the CRLs itself, under the locks, whether `serve`
+runs or not, so `simple-ca-crl.service` runs `crl create --all` on `/etc/simple-ca` and works on
+a host without `serve`. `/api/crl` is for a machine without the CA directory: `crl create
+--ca-url` asks `serve` to make the CRLs there.
+
+The call has a scope of its own, `crl`, since a job that renews CRLs needs neither signing nor
+the certificate page, whose scope `certs` also issues and revokes certificates; a stolen token of
+the job can only make CRLs early. The endpoint is part of the API of `serve`, not of `--webui`,
+so it does not depend on the pages being served. `all` makes the CRLs of every CA in one call
+with one root CA token, as `crl create --all` does. The client mode lives in the main package,
+since `simple-ca-lite` has no `serve` to call and does not link `net/http`.
 
 ## The commands and serve share core functions that print nothing
 
@@ -696,7 +839,7 @@ so there are no import cycles:
 
 | Package | Holds |
 |---|---|
-| `pkg/simpleca`, the base | the settings of `simple-ca.json` and their types, keys and the passphrase, the helpers, the audit log and `LockFile` |
+| `pkg/simpleca`, the base | the settings of `simple-ca.json` and their types, keys and the passphrase, the helpers, the audit log and the storage functions over simple-storage |
 | `jose`, `cert` | JWS, JWK and the signing of JWTs; the certificate types, CAs, certificates, requests, revocation, CRLs, the certificate and CRL databases and PKCS#12 |
 | `tokens`, `acme` | the token store, setup codes, token types and the JWTs of federation; the ACME server with its handlers |
 | `secrets` | the store of the one-time secrets, encrypted with keys derived from their codes |
@@ -728,8 +871,8 @@ process of the test binary, so their exit codes are checked and the cache of one
 reach the others.
 
 The client code that `request-cert`, `token-setup`, `request-token` and `simple-ca-wif` share,
-the requests to `serve` and to the clouds and the keys of `federation.json`, is the package
-`pkg/client`, so each program reads and writes `federation.json` with the same code.
+the requests to `serve` and to the clouds and the settings of `request-token.env`, is the package
+`pkg/client`, so each program reads and writes `request-token.env` with the same code.
 
 ## The theme colours win by the specificity of their selectors
 
@@ -745,7 +888,7 @@ theme in the dark theme as well.
 A host that only makes and signs certificates, such as one keeping a root CA offline, needs no
 server, tokens, pages or session. `simple-ca-lite` is a program of its own, `cmd/simple-ca-lite`,
 rather than a build tag or a mode of `simple-ca`, so its archive and its Debian package hold one
-small executable with nothing of `serve`, embedded files or serve-markdown, and a release builds
+small executable with nothing of `serve` or its embedded files, and a release builds
 it as it builds the other programs. Its commands are the groups of `cli.CertGroups()`, the same
 functions `simple-ca` runs, so the two have the same options, help, files and audit records, and
 either works on the same CA.
@@ -891,3 +1034,15 @@ certificate, the top-level one of that hash with the prefix `simple-ca trust pro
 feed, so it differs from that of the root payload. A root CA reissued with the same key updates
 the installed profile, and one of a new key installs beside it, as a new trust anchor should. Two
 CAs of one key share a UUID, but not an identifier.
+
+## Times are shown in local time and kept in UTC
+
+The files of a CA, the audit log, the API answers, ACME and the `--json` outputs hold times in
+UTC, so they compare and sort the same on every host. What a person reads shows local time: the
+commands format with the time zone of the process (`TZ` or the system), and the pages of `serve`
+with that of the browser, since the reader of a page may be in another zone than the server.
+serve therefore puts the times of its own pages into `time` elements in UTC, which
+`/assets/webui/time.js` rewrites, and the tables of the pages format the UTC times of the API with
+the same script. Both use the layout `2006-01-02 15:04:05` followed by the short name of the zone.
+Token attributes carry their time apart from their text, so token describe and the setup code page
+share one list of attributes and still format the time each for its reader.

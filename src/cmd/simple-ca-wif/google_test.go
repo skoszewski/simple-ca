@@ -34,12 +34,12 @@ import (
 	"encoding/pem"
 	"fmt"
 	"io"
+	"maps"
 	"math/big"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -204,8 +204,6 @@ func newFakeGoogle(t *testing.T) *fakeGoogle {
 	iamURL, resourceManagerURL, pollInterval, stdout = srv.URL+"/iam/v1/", srv.URL+"/crm/v3/", time.Millisecond, &g.out
 	accountWait, accountWaitMax = time.Millisecond, 4*time.Millisecond
 	t.Setenv("GOOGLE_OAUTH_ACCESS_TOKEN", "test-token")
-	t.Setenv("SIMPLE_CA_KEY_PASSWORD", "")
-	t.Setenv("SIMPLE_CA_KEY_PASSWORD_FILE", "")
 	return g
 }
 
@@ -255,18 +253,33 @@ func newTestCA(t *testing.T) (string, string) {
 	return root, caDir
 }
 
-// setTokenType sets the issuer https://pki.example.com and the token type gcp-wif of the provider
-// in simple-ca.json of root.
-func setTokenType(t *testing.T, root string) {
-	cfg, err := simpleca.LoadConfig(root)
+// setIssuer sets the issuer https://pki.example.com/gcp-wif in federation-config.json of caDir.
+func setIssuer(t *testing.T, caDir string) {
+	err := tokens.UpdateFederation(caDir, func(f *tokens.FederationConfig) error {
+		f.Issuer = "https://pki.example.com/gcp-wif"
+		return nil
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg.Federation.Issuer = "https://pki.example.com"
-	cfg.Federation.Types = map[string]simpleca.TokenTypeConfig{"gcp-wif": {Base: "google", Audience: testAudience}}
-	if err := cfg.Save(); err != nil {
+}
+
+// snapshot returns the content of each file under root by its path, leaving out
+// federation-config.json of caDir.
+func snapshot(t *testing.T, root, caDir string) map[string]string {
+	files := map[string]string{}
+	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() || path == filepath.Join(caDir, tokens.FederationFile) {
+			return err
+		}
+		b, err := os.ReadFile(path)
+		files[path] = string(b)
+		return err
+	})
+	if err != nil {
 		t.Fatal(err)
 	}
+	return files
 }
 
 // wantLines fails t for each line not in out.
@@ -281,18 +294,26 @@ func wantLines(t *testing.T, out string, lines ...string) {
 
 func TestSetupCreatesThenLeavesAlone(t *testing.T) {
 	root, caDir := newTestCA(t)
+	err := tokens.UpdateFederation(caDir, func(f *tokens.FederationConfig) error {
+		f.Issuer = "https://pki.example.com/gcp-wif"
+		f.Types = map[string]tokens.TokenTypeConfig{"other": {Base: "azure"}}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := snapshot(t, root, caDir)
 	g := newFakeGoogle(t)
-	args := []string{"--ca-dir", caDir, "--project", "lab-project", "--pool", "lab-pool", "--issuer", "https://pki.example.com/"}
+	args := []string{"--ca-dir", caDir, "--project", "lab-project", "--pool", "lab-pool"}
 	if err := runGoogleSetup(args); err != nil {
 		t.Fatal(err)
 	}
-	cfgPath := filepath.Join(root, simpleca.ConfigFile)
+	fcPath := filepath.Join(caDir, tokens.FederationFile)
 	wantLines(t, g.out.String(),
 		`project "lab-project": number "123456789"`,
 		`pool "projects/123456789/locations/global/workloadIdentityPools/lab-pool": created`,
 		`provider "projects/123456789/locations/global/workloadIdentityPools/lab-pool/providers/simple-ca": created`,
-		fmt.Sprintf(`issuer "https://pki.example.com/gcp-wif" in %q: created`, cfgPath),
-		fmt.Sprintf(`token type "gcp-wif" in %q: created`, cfgPath))
+		fmt.Sprintf(`token type "gcp-wif" in %q: created, audience %q`, fcPath, testAudience))
 	if g.auth != "Bearer test-token" {
 		t.Errorf("Authorization %q", g.auth)
 	}
@@ -313,18 +334,25 @@ func TestSetupCreatesThenLeavesAlone(t *testing.T) {
 	if m := prov["attributeMapping"].(map[string]any); len(m) != 1 || m["google.subject"] != "assertion.sub" {
 		t.Errorf("attributeMapping %v", m)
 	}
-	cfg, err := simpleca.LoadConfig(root)
+	fc, err := tokens.LoadFederation(caDir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Federation.Issuer != "https://pki.example.com" {
-		t.Errorf("federation.issuer %q", cfg.Federation.Issuer)
+	if fc.Issuer != "https://pki.example.com/gcp-wif" {
+		t.Errorf("issuer %q", fc.Issuer)
 	}
-	if typ := cfg.Federation.Types["gcp-wif"]; typ.Base != "google" || typ.Audience != testAudience {
+	if typ := fc.Types["gcp-wif"]; typ.Base != "google" || typ.Audience != testAudience {
 		t.Errorf("token type %+v", typ)
+	}
+	if typ := fc.Types["other"]; typ.Base != "azure" {
+		t.Errorf("the other token type %+v", typ)
+	}
+	if after := snapshot(t, root, caDir); !maps.Equal(before, after) {
+		t.Errorf("setup changed a file of the CA other than %s", tokens.FederationFile)
 	}
 
 	// A second run finds everything and changes nothing.
+	written, _ := os.ReadFile(fcPath)
 	g.out.Reset()
 	n := len(g.requests)
 	if err := runGoogleSetup(args); err != nil {
@@ -336,12 +364,16 @@ func TestSetupCreatesThenLeavesAlone(t *testing.T) {
 	if out := g.out.String(); strings.Contains(out, "created") || strings.Contains(out, "updated") {
 		t.Errorf("the second run printed:\n%s", out)
 	}
+	if again, _ := os.ReadFile(fcPath); !bytes.Equal(again, written) {
+		t.Errorf("the second run changed %s", tokens.FederationFile)
+	}
 }
 
 func TestSetupPatchesKeys(t *testing.T) {
 	_, caDir := newTestCA(t)
+	setIssuer(t, caDir)
 	g := newFakeGoogle(t)
-	args := []string{"--ca-dir", caDir, "--project", "lab-project", "--pool", "lab-pool", "--issuer", "https://pki.example.com"}
+	args := []string{"--ca-dir", caDir, "--project", "lab-project", "--pool", "lab-pool"}
 	if err := runGoogleSetup(args); err != nil {
 		t.Fatal(err)
 	}
@@ -363,8 +395,9 @@ func TestSetupPatchesKeys(t *testing.T) {
 
 func TestSetupUpdatesProvider(t *testing.T) {
 	_, caDir := newTestCA(t)
+	setIssuer(t, caDir)
 	g := newFakeGoogle(t)
-	args := []string{"--ca-dir", caDir, "--project", "lab-project", "--pool", "lab-pool", "--issuer", "https://pki.example.com"}
+	args := []string{"--ca-dir", caDir, "--project", "lab-project", "--pool", "lab-pool"}
 	if err := runGoogleSetup(args); err != nil {
 		t.Fatal(err)
 	}
@@ -389,26 +422,32 @@ func TestSetupUpdatesProvider(t *testing.T) {
 	}
 }
 
-func TestSetupReplacesIssuer(t *testing.T) {
-	root, caDir := newTestCA(t)
+func TestSetupFollowsIssuer(t *testing.T) {
+	_, caDir := newTestCA(t)
+	setIssuer(t, caDir)
 	g := newFakeGoogle(t)
 	args := []string{"--ca-dir", caDir, "--project", "lab-project", "--pool", "lab-pool"}
-	if err := runGoogleSetup(append(args, "--issuer", "https://other.example.com")); err != nil {
+	if err := runGoogleSetup(args); err != nil {
+		t.Fatal(err)
+	}
+	err := tokens.UpdateFederation(caDir, func(f *tokens.FederationConfig) error {
+		f.Issuer = "https://wif.example.com/lab"
+		return nil
+	})
+	if err != nil {
 		t.Fatal(err)
 	}
 	g.out.Reset()
-	if err := runGoogleSetup(append(args, "--issuer", "https://pki.example.com")); err != nil {
+	if err := runGoogleSetup(args); err != nil {
 		t.Fatal(err)
 	}
-	cfg, _ := simpleca.LoadConfig(root)
-	if cfg.Federation.Issuer != "https://pki.example.com" {
-		t.Errorf("federation.issuer %q", cfg.Federation.Issuer)
-	}
 	wantLines(t, g.out.String(),
-		`provider "projects/123456789/locations/global/workloadIdentityPools/lab-pool/providers/simple-ca": updated`,
-		fmt.Sprintf(`issuer "https://pki.example.com/gcp-wif" in %q: updated`, filepath.Join(root, simpleca.ConfigFile)))
-	if got := g.resources[testProvider]["oidc"].(map[string]any)["issuerUri"]; got != "https://pki.example.com/gcp-wif" {
+		`provider "projects/123456789/locations/global/workloadIdentityPools/lab-pool/providers/simple-ca": updated`)
+	if got := g.resources[testProvider]["oidc"].(map[string]any)["issuerUri"]; got != "https://wif.example.com/lab" {
 		t.Errorf("issuerUri %v", got)
+	}
+	if fc, _ := tokens.LoadFederation(caDir); fc.Issuer != "https://wif.example.com/lab" {
+		t.Errorf("issuer %q", fc.Issuer)
 	}
 }
 
@@ -419,8 +458,7 @@ func TestSetupRefusesMLDSA(t *testing.T) {
 	}
 	g := newFakeGoogle(t)
 	seeded := len(g.resources)
-	err := runGoogleSetup([]string{"--ca-dir", root, "--project", "lab-project", "--pool", "lab-pool",
-		"--issuer", "https://pki.example.com"})
+	err := runGoogleSetup([]string{"--ca-dir", root, "--project", "lab-project", "--pool", "lab-pool"})
 	if err == nil || !strings.Contains(err.Error(), "issues no JWTs of token types") || len(g.resources) != seeded {
 		t.Errorf("setup with an ML-DSA CA: %v, %d resources, want a refusal before any call", err, len(g.resources))
 	}
@@ -429,9 +467,11 @@ func TestSetupRefusesMLDSA(t *testing.T) {
 func TestSetupPublishURLIssuer(t *testing.T) {
 	root, caDir := newTestCA(t)
 	g := newFakeGoogle(t)
-	cfg, _ := simpleca.LoadConfig(root)
-	cfg.CAPublishBaseURL = "https://pki.example.com"
-	if err := cfg.Save(); err != nil {
+	err := simpleca.UpdateConfig(root, func(cfg *simpleca.Config) error {
+		cfg.CAPublishBaseURL = "https://pki.example.com"
+		return nil
+	})
+	if err != nil {
 		t.Fatal(err)
 	}
 	if err := runGoogleSetup([]string{"--ca-dir", caDir, "--project", "lab-project", "--pool", "lab-pool"}); err != nil {
@@ -440,25 +480,34 @@ func TestSetupPublishURLIssuer(t *testing.T) {
 	if got := g.resources[testProvider]["oidc"].(map[string]any)["issuerUri"]; got != "https://pki.example.com/gcp-wif" {
 		t.Errorf("issuerUri %v", got)
 	}
-	cfg, _ = simpleca.LoadConfig(root)
-	if cfg.Federation.Issuer != "" {
-		t.Errorf("federation.issuer %q", cfg.Federation.Issuer)
+	fc, err := tokens.LoadFederation(caDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fc.Issuer != "" || fc.Types["gcp-wif"].Audience != testAudience {
+		t.Errorf("federation-config.json %+v", fc)
 	}
 }
 
 func TestSetupRefusals(t *testing.T) {
 	tests := []struct {
-		name, issuer, want string
-		seed               map[string]map[string]any
-		googleCalls        bool
+		name, want  string
+		publish     string
+		federation  string
+		extra       []string
+		seed        map[string]map[string]any
+		googleCalls bool
 	}{
-		{name: "http issuer", issuer: "http://pki.example.com", want: "not an https URL"},
-		{name: "issuer of an issuing CA", issuer: "https://pki.example.com/gcp-wif", want: `--issuer: "https://pki.example.com/gcp-wif" has a path`},
-		{name: "issuer port", issuer: "https://pki.example.com:0", want: "--issuer"},
+		{name: "http issuer", publish: "http://pki.example.com", want: "not an https URL"},
 		{name: "no issuer", want: "has no issuer"},
-		{name: "deleted pool", issuer: "https://pki.example.com", want: "undelete it first", googleCalls: true,
+		{name: "invalid federation-config.json", federation: `{"issuer": "https://pki.example.com", "types": {"bad": {"base": "nope"}}}`,
+			want: `unknown base "nope"`},
+		{name: "unknown setting", federation: `{"issuer": "https://pki.example.com", "audience": "x"}`, want: "unknown field"},
+		{name: "reserved type name", federation: `{"issuer": "https://pki.example.com"}`, extra: []string{"--type", "api"},
+			want: "api names the tokens of simple-ca", googleCalls: true},
+		{name: "deleted pool", federation: `{"issuer": "https://pki.example.com"}`, want: "undelete it first", googleCalls: true,
 			seed: map[string]map[string]any{testPool: {"state": "DELETED"}}},
-		{name: "deleted provider", issuer: "https://pki.example.com", want: "undelete it first", googleCalls: true,
+		{name: "deleted provider", federation: `{"issuer": "https://pki.example.com"}`, want: "undelete it first", googleCalls: true,
 			seed: map[string]map[string]any{testPool: {"state": "ACTIVE"}, testProvider: {"state": "DELETED"}}},
 	}
 	for _, tt := range tests {
@@ -468,10 +517,21 @@ func TestSetupRefusals(t *testing.T) {
 			for k, v := range tt.seed {
 				g.resources[k] = v
 			}
-			args := []string{"--ca-dir", caDir, "--project", "lab-project", "--pool", "lab-pool"}
-			if tt.issuer != "" {
-				args = append(args, "--issuer", tt.issuer)
+			if tt.publish != "" {
+				if err := simpleca.UpdateConfig(root, func(cfg *simpleca.Config) error {
+					cfg.CAPublishBaseURL = tt.publish
+					return nil
+				}); err != nil {
+					t.Fatal(err)
+				}
 			}
+			fcPath := filepath.Join(caDir, tokens.FederationFile)
+			if tt.federation != "" {
+				if err := os.WriteFile(fcPath, []byte(tt.federation), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			args := append([]string{"--ca-dir", caDir, "--project", "lab-project", "--pool", "lab-pool"}, tt.extra...)
 			err := runGoogleSetup(args)
 			if err == nil || !strings.Contains(err.Error(), tt.want) {
 				t.Fatalf("error %v, want %q", err, tt.want)
@@ -482,34 +542,36 @@ func TestSetupRefusals(t *testing.T) {
 			if c := g.changes(0); len(c) > 0 {
 				t.Errorf("changes %v", c)
 			}
-			cfg, _ := simpleca.LoadConfig(root)
-			if len(cfg.Federation.Types) > 0 {
-				t.Errorf("simple-ca.json changed: %+v", cfg.Federation)
+			if b, _ := os.ReadFile(fcPath); string(b) != tt.federation {
+				t.Errorf("%s changed: %s", tokens.FederationFile, b)
 			}
 		})
 	}
 }
 
+// machineArgs are the options of google machine every test gives, with the output directory out.
+func machineArgs(out string, more ...string) []string {
+	return append([]string{"--project", "lab-project", "--pool", "lab-pool", "--ca-url", "https://pki.example.com/gcp-wif",
+		"--output-dir", out}, more...)
+}
+
 func TestMachineServiceAccount(t *testing.T) {
-	root, caDir := newTestCA(t)
-	setTokenType(t, root)
 	g := newFakeGoogle(t)
 	g.policies[testProject] = &policy{Version: 1, Etag: "e-project",
 		Bindings: []binding{{Role: "roles/browser", Members: []string{"user:alice@example.com"}}}}
 	out := t.TempDir()
-	args := []string{"--ca-dir", caDir, "--project", "lab-project", "--service-account", "build-01", "build-01",
-		"--role", "roles/browser", "--role", "roles/viewer", "--network", "10.20.0.0/16", "--output-dir", out}
+	args := machineArgs(out, "--service-account", "build-01", "build-01", "--role", "roles/browser", "--role", "roles/viewer")
 	if err := runGoogleMachine(args); err != nil {
 		t.Fatal(err)
 	}
-	tokenPath, configPath := filepath.Join(out, "build-01.token"), filepath.Join(out, "federation.json")
+	configPath := filepath.Join(out, client.DefaultConfig)
 	wantLines(t, g.out.String(),
 		fmt.Sprintf("service account %q: created", testEmail),
 		fmt.Sprintf(`role "roles/iam.workloadIdentityUser" of %q on %q: created`, testPrincipal, testEmail),
 		fmt.Sprintf(`role "roles/browser" of %q on project "lab-project": created`, "serviceAccount:"+testEmail),
 		fmt.Sprintf(`role "roles/viewer" of %q on project "lab-project": created`, "serviceAccount:"+testEmail),
-		fmt.Sprintf(`token "build-01" in %q: created`, tokenPath),
-		fmt.Sprintf("%q: created", configPath))
+		fmt.Sprintf("%q: created", configPath),
+		"  simple-ca token create --scope federate --federate-type gcp-wif --valid 2160h build-01 > build-01.token")
 
 	if dn := g.resources[testAccount]["displayName"]; dn != "simple-ca build-01" {
 		t.Errorf("displayName %v", dn)
@@ -539,85 +601,56 @@ func TestMachineServiceAccount(t *testing.T) {
 		}
 	}
 
-	b, err := os.ReadFile(tokenPath)
+	b, err := os.ReadFile(configPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Count(strings.TrimSpace(string(b)), ".") != 2 {
-		t.Errorf("token file %q", b)
+	wantEnv := "SIMPLE_CA_URL=https://pki.example.com/gcp-wif\n" +
+		"SIMPLE_CA_TOKEN_FILE=build-01.token\n" +
+		"SIMPLE_CA_PROVIDER=//iam.googleapis.com/" + strings.TrimPrefix(testProvider, "/iam/v1/") + "\n" +
+		"SIMPLE_CA_SERVICE_ACCOUNT=" + testEmail + "\n"
+	if string(b) != wantEnv {
+		t.Errorf("request-token.env:\n%s\nwant:\n%s", b, wantEnv)
 	}
-	if info, _ := os.Stat(tokenPath); runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
-		t.Errorf("token file mode %v", info.Mode())
-	}
-	db, err := tokens.LoadTokens(caDir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	tok := db.Tokens["build-01"]
-	if tok == nil || tok.Federate == nil || tok.Federate.Type != "gcp-wif" || !slices.Equal(tok.Scopes, []string{"federate"}) ||
-		!slices.Equal(tok.Clients, []string{"10.20.0.0/16"}) || tok.Expires.Sub(tok.Issued) != 2160*time.Hour {
-		t.Errorf("token %+v", tok)
-	}
-	var s client.Settings
-	b, err = os.ReadFile(configPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := json.Unmarshal(b, &s); err != nil {
-		t.Fatal(err)
-	}
-	wantSettings := client.Settings{CAURL: "https://pki.example.com/gcp-wif", TokenFile: "build-01.token",
-		Provider: "//iam.googleapis.com/" + strings.TrimPrefix(testProvider, "/iam/v1/"), ServiceAccount: testEmail}
-	if s != wantSettings {
-		t.Errorf("federation.json %+v", s)
-	}
-	audit, err := os.ReadFile(filepath.Join(root, simpleca.AuditFile))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, field := range []string{"event=token.create", "name=build-01", "scopes=federate", "federate=gcp-wif", "via=cli"} {
-		if !strings.Contains(string(audit), field) {
-			t.Errorf("audit log lacks %s: %s", field, audit)
-		}
+	entries, _ := os.ReadDir(out)
+	if len(entries) != 1 {
+		t.Errorf("files written %v, want request-token.env alone", entries)
 	}
 
-	// A second run is refused before any request, federation.json being there.
+	// A second run is refused before any request, request-token.env being there.
 	n := len(g.requests)
-	if err := runGoogleMachine(args); err == nil || !strings.Contains(err.Error(), `federation.json" already exists; use --force to overwrite it`) {
+	if err := runGoogleMachine(args); err == nil || !strings.Contains(err.Error(), `request-token.env" already exists; use --force to overwrite it`) {
 		t.Errorf("second run: %v", err)
-	}
-	// --force passes the files, not the token the CA has.
-	if err := runGoogleMachine(append([]string{"--force"}, args...)); err == nil || !strings.Contains(err.Error(), `token "build-01" exists`) {
-		t.Errorf("second run with --force: %v", err)
-	}
-	if after, err := os.ReadFile(configPath); err != nil || !bytes.Equal(after, b) {
-		t.Errorf("the second run changed federation.json: %v", err)
 	}
 	if len(g.requests) != n {
 		t.Errorf("the second run made requests %v", g.requests[n:])
 	}
+	if after, err := os.ReadFile(configPath); err != nil || !bytes.Equal(after, b) {
+		t.Errorf("the second run changed request-token.env: %v", err)
+	}
+	// --force runs it again, the access being there.
+	g.out.Reset()
+	if err := runGoogleMachine(append([]string{"--force"}, args...)); err != nil {
+		t.Fatal(err)
+	}
+	wantLines(t, g.out.String(), fmt.Sprintf("service account %q: unchanged", testEmail),
+		fmt.Sprintf(`role "roles/browser" of %q on project "lab-project": unchanged`, "serviceAccount:"+testEmail))
 }
 
 func TestMachineWaitsForNewAccount(t *testing.T) {
-	root, caDir := newTestCA(t)
-	setTokenType(t, root)
 	g := newFakeGoogle(t)
 	g.hideNew, g.missingMember = 2, 1
-	// --force replaces the files an earlier machine left.
+	// --force replaces the file an earlier machine left.
 	out := t.TempDir()
-	for _, name := range []string{client.DefaultConfig, "build-01.token"} {
-		if err := os.WriteFile(filepath.Join(out, name), []byte("old\n"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := runGoogleMachine([]string{"--ca-dir", caDir, "--project", "lab-project", "--service-account", "build-01",
-		"--role", "roles/browser", "--output-dir", out, "--force", "build-01"}); err != nil {
+	if err := os.WriteFile(filepath.Join(out, client.DefaultConfig), []byte("old\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{client.DefaultConfig, "build-01.token"} {
-		if b, err := os.ReadFile(filepath.Join(out, name)); err != nil || string(b) == "old\n" {
-			t.Errorf("%s not overwritten with --force: %q, %v", name, b, err)
-		}
+	if err := runGoogleMachine(machineArgs(out, "--service-account", "build-01", "--role", "roles/browser", "--force",
+		"build-01")); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(filepath.Join(out, client.DefaultConfig)); err != nil || string(b) == "old\n" {
+		t.Errorf("request-token.env not overwritten with --force: %q, %v", b, err)
 	}
 	count := func(request string) int {
 		n := 0
@@ -639,160 +672,121 @@ func TestMachineWaitsForNewAccount(t *testing.T) {
 		fmt.Sprintf(`role "roles/browser" of %q on project "lab-project": created`, "serviceAccount:"+testEmail))
 }
 
-func TestMachinePrincipalWithSetupCode(t *testing.T) {
-	root, caDir := newTestCA(t)
-	setTokenType(t, root)
+func TestMachinePrincipal(t *testing.T) {
 	g := newFakeGoogle(t)
 	out := t.TempDir()
-	if err := runGoogleMachine([]string{"--ca-dir", caDir, "--project", "lab-project", "--role", "roles/browser",
-		"--otc", "--otc-network", "10.30.0.0/16,192.0.2.1", "--output-dir", out, "build-01"}); err != nil {
+	if err := runGoogleMachine(machineArgs(out, "--role", "roles/browser", "build-01")); err != nil {
 		t.Fatal(err)
 	}
 	wantLines(t, g.out.String(), fmt.Sprintf(`role "roles/browser" of %q on project "lab-project": created`, testPrincipal))
-	if !strings.Contains(g.out.String(), `token "build-01": created, setup code `) {
-		t.Errorf("output:\n%s", g.out.String())
-	}
 	if p := g.policies[testProject]; len(p.Bindings) != 1 || !slices.Equal(p.Bindings[0].Members, []string{testPrincipal}) {
 		t.Errorf("policy of the project %+v", p)
 	}
-	if _, err := os.Stat(filepath.Join(out, "build-01.token")); !os.IsNotExist(err) {
-		t.Errorf("token file: %v", err)
-	}
-	db, _ := tokens.LoadTokens(caDir)
-	if tok := db.Tokens["build-01"]; tok == nil || !tok.Pending() ||
-		!slices.Equal(tok.Setup.Clients, []string{"10.30.0.0/16", "192.0.2.1/32"}) {
-		t.Errorf("token %+v", tok)
-	}
-	b, err := os.ReadFile(filepath.Join(out, "federation.json"))
+	b, err := os.ReadFile(filepath.Join(out, client.DefaultConfig))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(b), "service_account") {
-		t.Errorf("federation.json %s", b)
+	if strings.Contains(string(b), "SIMPLE_CA_SERVICE_ACCOUNT") {
+		t.Errorf("request-token.env %s", b)
+	}
+}
+
+func TestMachineWithoutAccess(t *testing.T) {
+	g := newFakeGoogle(t)
+	out := t.TempDir()
+	if err := runGoogleMachine(machineArgs(out, "build-01")); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(g.requests, []string{"GET " + testProject}) {
+		t.Errorf("requests %v, want the project alone", g.requests)
+	}
+	s, _, err := client.ReadConfig(filepath.Join(out, client.DefaultConfig))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.Provider != "//iam.googleapis.com/"+strings.TrimPrefix(testProvider, "/iam/v1/") || s.CAURL != "https://pki.example.com/gcp-wif" {
+		t.Errorf("settings %+v", s)
 	}
 }
 
 func TestMachineRefusals(t *testing.T) {
-	t.Run("no token type", func(t *testing.T) {
-		_, caDir := newTestCA(t)
+	for _, tt := range []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"no --ca-url", []string{"--project", "lab-project", "--pool", "lab-pool", "build-01"}, ""},
+		{"no --pool", []string{"--project", "lab-project", "--ca-url", "https://pki.example.com/gcp-wif", "build-01"}, ""},
+		{"display-name without service account", nil, ""},
+		{"--ca-url path", []string{"--ca-url", "https://pki.example.com/gcp-wif/gcp-wif"}, "not /NAME of an issuing CA"},
+		{"--ca-url port", []string{"--ca-url", "https://pki.example.com:99999/gcp-wif"}, "has the port"},
+		{"name", []string{"Build_01"}, "not a kebab-case name"},
+		{"pool", []string{"--pool", "gcp-pool"}, "pool ID"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			g := newFakeGoogle(t)
+			out := t.TempDir()
+			var args []string
+			switch {
+			case tt.name == "display-name without service account":
+				args = machineArgs(out, "--display-name", "Build", "build-01")
+			case tt.want == "":
+				args = append(append([]string{}, tt.args...), "--output-dir", out)
+			case tt.name == "name":
+				args = machineArgs(out, tt.args...)
+			default:
+				args = append(machineArgs(out, tt.args...), "build-01")
+			}
+			err := runGoogleMachine(args)
+			switch {
+			case tt.want == "" && err != errUsage:
+				t.Errorf("error %v, want the usage", err)
+			case tt.want != "" && (err == nil || !strings.Contains(err.Error(), tt.want)):
+				t.Errorf("error %v, want %q", err, tt.want)
+			}
+			entries, _ := os.ReadDir(out)
+			if len(g.requests) > 0 || len(entries) > 0 {
+				t.Errorf("requests %v, files %v", g.requests, entries)
+			}
+		})
+	}
+	t.Run("output directory missing", func(t *testing.T) {
 		g := newFakeGoogle(t)
-		err := runGoogleMachine([]string{"--ca-dir", caDir, "--project", "lab-project", "--role", "roles/browser",
-			"--output-dir", t.TempDir(), "build-01"})
-		if err == nil || !strings.Contains(err.Error(), "run simple-ca-wif google setup") {
+		err := runGoogleMachine(machineArgs(filepath.Join(t.TempDir(), "missing"), "--role", "roles/browser", "build-01"))
+		if err == nil || !strings.Contains(err.Error(), client.DefaultConfig) {
 			t.Errorf("error %v", err)
 		}
 		if len(g.requests) > 0 {
 			t.Errorf("requests %v", g.requests)
 		}
 	})
-	t.Run("otc-network without otc", func(t *testing.T) {
-		root, caDir := newTestCA(t)
-		setTokenType(t, root)
-		g := newFakeGoogle(t)
-		out := t.TempDir()
-		err := runGoogleMachine([]string{"--ca-dir", caDir, "--project", "lab-project", "--role", "roles/browser",
-			"--otc-network", "10.30.0.0/16", "--output-dir", out, "build-01"})
-		if err != errUsage {
-			t.Errorf("error %v", err)
-		}
-		db, _ := tokens.LoadTokens(caDir)
-		entries, _ := os.ReadDir(out)
-		if len(g.requests) > 0 || len(db.Tokens) > 0 || len(entries) > 0 {
-			t.Errorf("requests %v, tokens %v, files %v", g.requests, db.Tokens, entries)
-		}
-	})
-	for caURL, want := range map[string]string{
-		"https://pki.example.com/gcp-wif/gcp-wif": "not /NAME of an issuing CA",
-		"https://pki.example.com/other":           "does not have",
-		"https://pki.example.com":                 `does not name the issuing CA "gcp-wif"`,
-		"https://pki.example.com:99999/gcp-wif":   "has the port",
-	} {
-		t.Run("--ca-url "+caURL, func(t *testing.T) {
-			root, caDir := newTestCA(t)
-			setTokenType(t, root)
-			g := newFakeGoogle(t)
-			out := t.TempDir()
-			err := runGoogleMachine([]string{"--ca-dir", caDir, "--project", "lab-project", "--role", "roles/browser",
-				"--ca-url", caURL, "--output-dir", out, "build-01"})
-			if err == nil || !strings.Contains(err.Error(), want) {
-				t.Errorf("error %v, want %q", err, want)
-			}
-			db, _ := tokens.LoadTokens(caDir)
-			entries, _ := os.ReadDir(out)
-			if len(g.requests) > 0 || len(db.Tokens) > 0 || len(entries) > 0 {
-				t.Errorf("requests %v, tokens %v, files %v", g.requests, db.Tokens, entries)
-			}
-		})
-	}
-	t.Run("output directory missing", func(t *testing.T) {
-		root, caDir := newTestCA(t)
-		setTokenType(t, root)
-		g := newFakeGoogle(t)
-		err := runGoogleMachine([]string{"--ca-dir", caDir, "--project", "lab-project", "--role", "roles/browser",
-			"--output-dir", filepath.Join(t.TempDir(), "missing"), "build-01"})
-		if err == nil || !strings.Contains(err.Error(), "federation.json") {
-			t.Errorf("error %v", err)
-		}
-		db, _ := tokens.LoadTokens(caDir)
-		if len(g.requests) > 0 || len(db.Tokens) > 0 {
-			t.Errorf("requests %v, tokens %v", g.requests, db.Tokens)
-		}
-	})
 	t.Run("Google failure leaves no files", func(t *testing.T) {
-		root, caDir := newTestCA(t)
-		setTokenType(t, root)
 		g := newFakeGoogle(t)
 		g.failAccount = true
 		out := t.TempDir()
-		err := runGoogleMachine([]string{"--ca-dir", caDir, "--project", "lab-project", "--service-account", "build-01",
-			"--output-dir", out, "build-01"})
+		err := runGoogleMachine(machineArgs(out, "--service-account", "build-01", "build-01"))
 		if err == nil || !strings.Contains(err.Error(), "denied") {
 			t.Errorf("error %v", err)
 		}
-		db, _ := tokens.LoadTokens(caDir)
-		entries, _ := os.ReadDir(out)
-		if len(db.Tokens) > 0 || len(entries) > 0 {
-			t.Errorf("tokens %v, files %v", db.Tokens, entries)
+		if entries, _ := os.ReadDir(out); len(entries) > 0 {
+			t.Errorf("files %v", entries)
 		}
 	})
 	t.Run("existing account not retried", func(t *testing.T) {
-		root, caDir := newTestCA(t)
-		setTokenType(t, root)
 		g := newFakeGoogle(t)
 		g.resources[testAccount] = map[string]any{"email": testEmail}
 		g.hidden = 1
-		err := runGoogleMachine([]string{"--ca-dir", caDir, "--project", "lab-project", "--service-account", "build-01",
-			"--output-dir", t.TempDir(), "build-01"})
+		err := runGoogleMachine(machineArgs(t.TempDir(), "--service-account", "build-01", "build-01"))
 		if err == nil || !strings.Contains(err.Error(), "404") {
 			t.Errorf("error %v", err)
 		}
 	})
-	t.Run("federation.json exists", func(t *testing.T) {
-		root, caDir := newTestCA(t)
-		setTokenType(t, root)
+	t.Run("request-token.env exists", func(t *testing.T) {
 		g := newFakeGoogle(t)
 		out := t.TempDir()
-		os.WriteFile(filepath.Join(out, "federation.json"), []byte("{}\n"), 0o644)
-		err := runGoogleMachine([]string{"--ca-dir", caDir, "--project", "lab-project", "--role", "roles/browser",
-			"--output-dir", out, "build-01"})
+		os.WriteFile(filepath.Join(out, client.DefaultConfig), []byte("SIMPLE_CA_URL=x\n"), 0o644)
+		err := runGoogleMachine(machineArgs(out, "--role", "roles/browser", "build-01"))
 		if err == nil || !strings.Contains(err.Error(), "exists") {
-			t.Errorf("error %v", err)
-		}
-		db, _ := tokens.LoadTokens(caDir)
-		if len(g.requests) > 0 || len(db.Tokens) > 0 {
-			t.Errorf("requests %v, tokens %v", g.requests, db.Tokens)
-		}
-	})
-	t.Run("token exists", func(t *testing.T) {
-		root, caDir := newTestCA(t)
-		setTokenType(t, root)
-		g := newFakeGoogle(t)
-		if _, err := tokens.MakeToken(caDir, "build-01", time.Hour, []string{"tokens"}, nil, nil, nil, nil); err != nil {
-			t.Fatal(err)
-		}
-		err := runGoogleMachine([]string{"--ca-dir", caDir, "--project", "lab-project", "--role", "roles/browser",
-			"--output-dir", t.TempDir(), "build-01"})
-		if err == nil || !strings.Contains(err.Error(), `token "build-01" exists`) {
 			t.Errorf("error %v", err)
 		}
 		if len(g.requests) > 0 {
@@ -800,21 +794,16 @@ func TestMachineRefusals(t *testing.T) {
 		}
 	})
 	t.Run("etag conflict, then run again", func(t *testing.T) {
-		root, caDir := newTestCA(t)
-		setTokenType(t, root)
 		g := newFakeGoogle(t)
 		g.conflict = true
 		out := t.TempDir()
-		args := []string{"--ca-dir", caDir, "--project", "lab-project", "--service-account", "build-01",
-			"--role", "roles/browser", "--output-dir", out, "build-01"}
+		args := machineArgs(out, "--service-account", "build-01", "--role", "roles/browser", "build-01")
 		err := runGoogleMachine(args)
 		if err == nil || !strings.Contains(err.Error(), "run the command again") {
 			t.Fatalf("error %v", err)
 		}
-		db, _ := tokens.LoadTokens(caDir)
-		entries, _ := os.ReadDir(out)
-		if len(db.Tokens) > 0 || len(entries) > 0 {
-			t.Fatalf("tokens %v, files %v", db.Tokens, entries)
+		if entries, _ := os.ReadDir(out); len(entries) > 0 {
+			t.Fatalf("files %v", entries)
 		}
 		g.conflict = false
 		g.out.Reset()
@@ -825,13 +814,10 @@ func TestMachineRefusals(t *testing.T) {
 			fmt.Sprintf(`role "roles/browser" of %q on project "lab-project": created`, "serviceAccount:"+testEmail))
 	})
 	t.Run("members left alone", func(t *testing.T) {
-		root, caDir := newTestCA(t)
-		setTokenType(t, root)
 		g := newFakeGoogle(t)
 		g.policies[testProject] = &policy{Etag: "e-project",
 			Bindings: []binding{{Role: "roles/browser", Members: []string{testPrincipal}}}}
-		if err := runGoogleMachine([]string{"--ca-dir", caDir, "--project", "lab-project", "--role", "roles/browser",
-			"--output-dir", t.TempDir(), "build-01"}); err != nil {
+		if err := runGoogleMachine(machineArgs(t.TempDir(), "--role", "roles/browser", "build-01")); err != nil {
 			t.Fatal(err)
 		}
 		wantLines(t, g.out.String(), fmt.Sprintf(`role "roles/browser" of %q on project "lab-project": unchanged`, testPrincipal))

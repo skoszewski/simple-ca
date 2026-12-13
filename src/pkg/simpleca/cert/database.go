@@ -26,17 +26,19 @@ import (
 	"crypto/sha256"
 	"crypto/x509"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"math/big"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca"
+	"github.com/skoszewski/simple-storage/files"
+	"github.com/skoszewski/simple-storage/files/localfs"
+	"github.com/skoszewski/simple-storage/records"
+	"github.com/skoszewski/simple-storage/records/recordfs"
 )
 
 const (
@@ -104,24 +106,55 @@ func (db *Database) Find(serial string) *Record {
 	return db.Certificates[i]
 }
 
-// makeNewCertsDir makes NewCertsDir of the CA directory dir when it is missing, of the directory
-// mode and, when the account may give it, of the owner and group of dir, and returns its path.
+// caRecords are the databases of a CA directory: DatabaseFile and CRLDatabaseFile as collections
+// of simple-storage, the JSON indented by two spaces with HTML characters escaped, a new file of
+// mode 0644.
+type caRecords struct {
+	fsys  files.Files
+	certs *records.Collection[*Record]
+	crls  *records.Collection[*CRLRecord]
+}
+
+// openRecords opens the databases of the CA directory dir; the caller closes them.
+func openRecords(dir string) (*caRecords, error) {
+	fsys, err := localfs.Open(dir, simpleca.FileOptions)
+	if err != nil {
+		return nil, err
+	}
+	certsName := strings.TrimSuffix(DatabaseFile, ".json")
+	crlsName := strings.TrimSuffix(CRLDatabaseFile, ".json")
+	d, err := recordfs.Open(fsys, recordfs.Options{
+		Layouts: map[string]recordfs.Layout{
+			certsName: {Member: "certificates"},
+			crlsName:  {Member: "crls"},
+		},
+		EscapeHTML: true,
+		Perm:       0o644,
+	})
+	if err != nil {
+		return nil, errors.Join(err, fsys.Close())
+	}
+	certs, err := records.Open[*Record](d, certsName, records.Options{Key: "serial"})
+	if err != nil {
+		return nil, errors.Join(err, fsys.Close())
+	}
+	crls, err := records.Open[*CRLRecord](d, crlsName, records.Options{Key: "number"})
+	if err != nil {
+		return nil, errors.Join(err, fsys.Close())
+	}
+	return &caRecords{fsys: fsys, certs: certs, crls: crls}, nil
+}
+
+// Close releases the databases.
+func (r *caRecords) Close() error {
+	return r.fsys.Close()
+}
+
+// makeNewCertsDir makes NewCertsDir of the CA directory dir of simpleca.DirMode when it is
+// missing, and returns its path.
 func makeNewCertsDir(dir string) (string, error) {
 	path := filepath.Join(dir, NewCertsDir)
-	if DirExists(path) {
-		return path, nil
-	}
-	info, err := os.Stat(dir)
-	if err != nil {
-		return "", err
-	}
-	if err := simpleca.MkdirAll(path); err != nil {
-		return "", err
-	}
-	if err := simpleca.KeepOwner(path, info); err != nil && !errors.Is(err, os.ErrPermission) {
-		return "", err
-	}
-	return path, nil
+	return path, simpleca.FS.MkdirAll(path, simpleca.DirMode())
 }
 
 // initCADatabase writes an empty DatabaseFile and CRLDatabaseFile and an empty NewCertsDir to the
@@ -130,30 +163,34 @@ func initCADatabase(dir string) error {
 	if _, err := makeNewCertsDir(dir); err != nil {
 		return err
 	}
-	if err := WriteDatabase(dir, &Database{}, ""); err != nil {
+	r, err := openRecords(dir)
+	if err != nil {
 		return err
 	}
-	return WriteCRLDatabase(dir, &CRLDatabase{}, "")
+	defer r.Close()
+	if err := r.certs.Update(func([]*Record) ([]*Record, error) { return []*Record{}, nil }); err != nil {
+		return err
+	}
+	return r.crls.Update(func([]*CRLRecord) ([]*CRLRecord, error) { return []*CRLRecord{}, nil })
 }
 
 // LoadDatabase reads DatabaseFile of the CA directory dir, or returns an empty database when it
-// does not exist; an unconverted tree is the error of simpleca.CheckConverted.
+// does not exist.
 func LoadDatabase(dir string) (*Database, error) {
-	if err := simpleca.CheckConverted(dir); err != nil {
-		return nil, err
-	}
-	path := filepath.Join(dir, DatabaseFile)
-	b, err := os.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) {
+	if !DirExists(dir) {
 		return &Database{Certificates: []*Record{}}, nil
 	}
+	r, err := openRecords(dir)
 	if err != nil {
 		return nil, err
 	}
-	db := &Database{}
-	if err := json.Unmarshal(b, db); err != nil {
+	defer r.Close()
+	path := filepath.Join(dir, DatabaseFile)
+	list, err := r.certs.List()
+	if err != nil {
 		return nil, fmt.Errorf("%q: %w", path, err)
 	}
+	db := &Database{Certificates: list}
 	if err := db.check(); err != nil {
 		return nil, fmt.Errorf("%q: %w", path, err)
 	}
@@ -197,35 +234,21 @@ func (db *Database) check() error {
 	return nil
 }
 
-// WriteDatabase writes db to DatabaseFile of the CA directory dir, replacing it at once as
-// simpleca.ReplaceFile does with model.
-func WriteDatabase(dir string, db *Database, model string) error {
-	if db.Certificates == nil {
-		db.Certificates = []*Record{}
-	}
-	return writeJSON(filepath.Join(dir, DatabaseFile), db, model)
-}
-
-// updateDatabase runs fn on DatabaseFile of the CA directory dir under its lock and writes the
-// result.
-func updateDatabase(dir string, fn func(*Database) error) error {
-	unlock, err := simpleca.LockFile(filepath.Join(dir, DatabaseFile))
+// WriteDatabase replaces the certificates of DatabaseFile of the CA directory dir with those of db,
+// under the lock of the file.
+func WriteDatabase(dir string, db *Database) error {
+	r, err := openRecords(dir)
 	if err != nil {
 		return err
 	}
-	defer unlock()
-	db, err := LoadDatabase(dir)
-	if err != nil {
-		return err
-	}
-	if err := fn(db); err != nil {
-		return err
-	}
-	return WriteDatabase(dir, db, "")
+	defer r.Close()
+	return r.certs.Update(func([]*Record) ([]*Record, error) {
+		return append([]*Record{}, db.Certificates...), nil
+	})
 }
 
 // recordIssued writes cert to SERIAL.pem of NewCertsDir of the CA directory dir and adds it as a
-// valid certificate to DatabaseFile.
+// valid certificate to DatabaseFile, which is read and written under its lock.
 func recordIssued(dir string, cert *x509.Certificate) error {
 	newCerts, err := makeNewCertsDir(dir)
 	if err != nil {
@@ -234,22 +257,21 @@ func recordIssued(dir string, cert *x509.Certificate) error {
 	if err := writeCert(cert.Raw, filepath.Join(newCerts, SerialHex(cert.SerialNumber)+".pem")); err != nil {
 		return err
 	}
-	return updateDatabase(dir, func(db *Database) error {
-		r := NewRecord(cert)
-		if db.Find(r.Serial) != nil {
-			return fmt.Errorf("serial %s is recorded already in %q", r.Serial, filepath.Join(dir, DatabaseFile))
-		}
-		db.Certificates = append(db.Certificates, r)
-		return nil
-	})
-}
-
-// writeJSON writes v as indented JSON with a final line end to path, replacing it at once as
-// simpleca.ReplaceFile does with model.
-func writeJSON(path string, v any, model string) error {
-	b, err := json.MarshalIndent(v, "", "  ")
+	r, err := openRecords(dir)
 	if err != nil {
 		return err
 	}
-	return simpleca.ReplaceFile(path, append(b, '\n'), 0o644, model)
+	defer r.Close()
+	path := filepath.Join(dir, DatabaseFile)
+	rec := NewRecord(cert)
+	return r.certs.Update(func(list []*Record) ([]*Record, error) {
+		db := &Database{Certificates: list}
+		if err := db.check(); err != nil {
+			return nil, fmt.Errorf("%q: %w", path, err)
+		}
+		if db.Find(rec.Serial) != nil {
+			return nil, fmt.Errorf("serial %s is recorded already in %q", rec.Serial, path)
+		}
+		return append(db.Certificates, rec), nil
+	})
 }

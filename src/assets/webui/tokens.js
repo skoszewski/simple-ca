@@ -67,10 +67,10 @@ async function showCA() {
           { name: "status", label: "Status", multiple: true, match: (t, values) => values.includes(tokenStatus(t)),
             choices: [["", "all"], ["active", "active"], ["pending", "waiting for a setup code"], ["expired", "expired"], ["revoked", "revoked"]] },
           { name: "scope", label: "Scope", multiple: true, match: (t, values) => values.every((scope) => scope === "sign-ca" ? t.scopes.includes(scope) : allowsScope(t.scopes, scope)),
-            choices: [["", "all"], ...["sign", "sign-ca", "tokens", "certs", "audit", "secrets", "federate"].map((s) => [s, s])] },
+            choices: [["", "all"], ...["sign", "sign-ca", "tokens", "certs", "crl", "audit", "secrets", "federate"].map((s) => [s, s])] },
           { name: "federates", label: "Federates", multiple: true,
             match: (t, values) => values.includes(t.federate ? t.federate.type : "none"),
-            choices: [["", "all"], ...info.token_types.map((type) => [type.name, typeLabel(type.name)]), ["none", "none"]] },
+            choices: [["", "all"], ...tokenTypes().map((type) => [type.name, typeLabel(type.name)]), ["none", "none"]] },
           { name: "kind", label: "Made by", match: (t, [value]) => (value === "oidc") === Boolean(t.oidc),
             choices: [["", "all"], ["oidc", "OIDC sign-in"], ["other", "other"]] },
         ] }),
@@ -193,15 +193,18 @@ function showFederation(t) {
   $("federate-dialog").showModal();
 }
 
+// tokenTypes returns the token types of the CA shown, from its federation-config.json.
+const tokenTypes = () => (info.cas.find((ca) => ca.id === caID) || {}).token_types || [];
+
 // typeLabel returns the token type named name followed by the built-in type it is based on, as
 // gcp-wif (google), or the name alone for a built-in type or a type without a base.
 function typeLabel(name) {
-  const type = info.token_types.find((t) => t.name === name);
+  const type = tokenTypes().find((t) => t.name === name);
   return type && type.base && type.base !== name ? `${name} (${type.base})` : name;
 }
 
 // audienceOf returns the audience of the token type named name, empty for none.
-const audienceOf = (name) => (info.token_types.find((t) => t.name === name) || {}).audience || "";
+const audienceOf = (name) => (tokenTypes().find((t) => t.name === name) || {}).audience || "";
 
 // claims returns the claims of the lines name=value of text, or throws for a line without =.
 function claims(text) {
@@ -238,14 +241,14 @@ function signFields() {
   showGroup("sign-fields", scopes.some((scope) => allowsScope([scope], "sign")));
   const federate = scopes.some((scope) => allowsScope([scope], "federate"));
   showGroup("federate-fields", federate);
-  const choices = [["", "none"], ...info.token_types.map((t) => [t.name, typeLabel(t.name)])];
+  const choices = [["", "none"], ...tokenTypes().map((t) => [t.name, typeLabel(t.name)])];
   if (federate && JSON.stringify(choices) !== federateChoices) {
     const current = fields.federate ? fields.federate.value : "";
     federateChoices = JSON.stringify(choices);
     $("create-federate").replaceChildren(picker({ name: "federate", labelledBy: "create-federate-label", choices,
       value: choices.some(([v]) => v === current) ? current : choices[0][0], onchange: signFields }));
   }
-  const type = federate && fields.federate ? info.token_types.find((t) => t.name === fields.federate.value) : null;
+  const type = federate && fields.federate ? tokenTypes().find((t) => t.name === fields.federate.value) : null;
   $("federate-audience").classList.toggle("hidden", !type);
   $("federate-claims").classList.toggle("hidden", !type);
   fields.audience.disabled = fields.claims.disabled = !type;

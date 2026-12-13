@@ -25,7 +25,6 @@ package cert
 import (
 	"crypto/rand"
 	"crypto/x509"
-	"encoding/json"
 	"encoding/pem"
 	"errors"
 	"fmt"
@@ -37,6 +36,8 @@ import (
 	"time"
 
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca"
+	"github.com/skoszewski/simple-storage"
+	"github.com/skoszewski/simple-storage/records"
 )
 
 // CRLDatabaseFile is the record of the CRLs a CA made.
@@ -109,43 +110,57 @@ func NewCRLRecord(crl *x509.RevocationList) *CRLRecord {
 // LoadCRLDatabase reads CRLDatabaseFile of the CA directory dir, or returns an empty database
 // when it does not exist.
 func LoadCRLDatabase(dir string) (*CRLDatabase, error) {
-	path := filepath.Join(dir, CRLDatabaseFile)
-	b, err := os.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) {
+	if !DirExists(dir) {
 		return &CRLDatabase{CRLs: []*CRLRecord{}}, nil
 	}
+	r, err := openRecords(dir)
 	if err != nil {
 		return nil, err
 	}
-	db := &CRLDatabase{}
-	if err := json.Unmarshal(b, db); err != nil {
+	defer r.Close()
+	path := filepath.Join(dir, CRLDatabaseFile)
+	list, err := r.crls.List()
+	if err != nil {
 		return nil, fmt.Errorf("%q: %w", path, err)
 	}
+	db := &CRLDatabase{CRLs: list}
+	if err := db.check(); err != nil {
+		return nil, fmt.Errorf("%q: %w", path, err)
+	}
+	return db, nil
+}
+
+// check validates the numbers of db.
+func (db *CRLDatabase) check() error {
 	if db.CRLs == nil {
 		db.CRLs = []*CRLRecord{}
 	}
 	for i, c := range db.CRLs {
 		if c == nil || c.Number == nil || c.Number.Sign() < 0 {
-			return nil, fmt.Errorf("%q: CRL %d has no valid number", path, i+1)
+			return fmt.Errorf("CRL %d has no valid number", i+1)
 		}
 	}
-	return db, nil
+	return nil
 }
 
-// WriteCRLDatabase writes db to CRLDatabaseFile of the CA directory dir, replacing it at once as
-// simpleca.ReplaceFile does with model.
-func WriteCRLDatabase(dir string, db *CRLDatabase, model string) error {
-	if db.CRLs == nil {
-		db.CRLs = []*CRLRecord{}
+// WriteCRLDatabase replaces the CRLs of CRLDatabaseFile of the CA directory dir with those of db,
+// under the lock of the file.
+func WriteCRLDatabase(dir string, db *CRLDatabase) error {
+	r, err := openRecords(dir)
+	if err != nil {
+		return err
 	}
-	return writeJSON(filepath.Join(dir, CRLDatabaseFile), db, model)
+	defer r.Close()
+	return r.crls.Update(func([]*CRLRecord) ([]*CRLRecord, error) {
+		return append([]*CRLRecord{}, db.CRLs...), nil
+	})
 }
 
 // MakeCRL writes crl.pem of the CA in caDir, listing the certificates its DatabaseFile marks as
 // revoked, with the next number of its CRLDatabaseFile, to which it adds the CRL first, and the
 // DER files crl.crl and ca_cert.crt of the CRL and the CA certificate. One CRL of a CA is made at
-// a time, under the lock of CRLDatabaseFile, and the files are replaced as simpleca.ReplaceFile
-// does, except that a DER file that is a link to a PEM file takes the place of the link.
+// a time, under the lock of crl.pem, which is replaced last; a DER file that is a link to a PEM
+// file takes the place of the link.
 func MakeCRL(caDir string, days int) error {
 	if days < 1 {
 		return errors.New("the validity in days must be a positive integer")
@@ -172,24 +187,20 @@ func MakeCRL(caDir string, days int) error {
 	if err != nil {
 		return err
 	}
-	unlock, err := simpleca.LockFile(filepath.Join(signingDir, CRLDatabaseFile))
-	if err != nil {
-		return err
+	// A symbolic link at a DER file stops the CRL before the databases change.
+	for _, name := range []string{"crl.crl", "ca_cert.crt"} {
+		if _, err := simpleca.FS.Stat(filepath.Join(signingDir, name)); errors.Is(err, storage.ErrSymlink) {
+			return err
+		}
 	}
-	defer unlock()
-	crls, err := LoadCRLDatabase(signingDir)
-	if err != nil {
-		return err
-	}
-	// DatabaseFile is read under its own lock, which its writers hold.
-	unlockDB, err := simpleca.LockFile(filepath.Join(signingDir, DatabaseFile))
+	crlPath := filepath.Join(signingDir, "crl.pem")
+	crlFile, err := simpleca.FS.OpenFile(crlPath, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644)
 	if err != nil {
 		return err
 	}
 	db, err := LoadDatabase(signingDir)
-	unlockDB()
 	if err != nil {
-		return err
+		return errors.Join(err, crlFile.Discard())
 	}
 	var revoked []x509.RevocationListEntry
 	for _, r := range db.Certificates {
@@ -201,65 +212,73 @@ func MakeCRL(caDir string, days int) error {
 		revoked = append(revoked, x509.RevocationListEntry{SerialNumber: serial, RevocationTime: r.Revoked, ReasonCode: code})
 	}
 
-	now := time.Now().UTC().Truncate(time.Second)
-	template := &x509.RevocationList{
-		Number:                    crls.Next(),
-		ThisUpdate:                now,
-		NextUpdate:                now.AddDate(0, 0, days),
-		RevokedCertificateEntries: revoked,
-	}
-	der, err := x509.CreateRevocationList(rand.Reader, template, caCert, caKey)
+	r, err := openRecords(signingDir)
 	if err != nil {
-		return err
+		return errors.Join(err, crlFile.Discard())
 	}
+	defer r.Close()
 	// The CRL is recorded before it is written.
-	crls.CRLs = append(crls.CRLs, NewCRLRecord(template))
-	if err := WriteCRLDatabase(signingDir, crls, ""); err != nil {
-		return err
+	now := time.Now().UTC().Truncate(time.Second)
+	var der []byte
+	err = r.crls.Update(func(list []*CRLRecord) ([]*CRLRecord, error) {
+		crls := &CRLDatabase{CRLs: list}
+		if err := crls.check(); err != nil {
+			return nil, fmt.Errorf("%q: %w", filepath.Join(signingDir, CRLDatabaseFile), err)
+		}
+		template := &x509.RevocationList{
+			Number:                    crls.Next(),
+			ThisUpdate:                now,
+			NextUpdate:                now.AddDate(0, 0, days),
+			RevokedCertificateEntries: revoked,
+		}
+		var err error
+		if der, err = x509.CreateRevocationList(rand.Reader, template, caCert, caKey); err != nil {
+			return nil, err
+		}
+		return append(crls.CRLs, NewCRLRecord(template)), nil
+	})
+	if err != nil {
+		return errors.Join(err, crlFile.Discard())
 	}
-	crlPath := filepath.Join(signingDir, "crl.pem")
-	if err := simpleca.ReplaceFile(crlPath, pem.EncodeToMemory(&pem.Block{Type: "X509 CRL", Bytes: der}), 0o644, ""); err != nil {
-		return err
-	}
-	// The DER files the certificates name.
+	// The DER files the certificates name; a new one gets the mode of its PEM file.
 	for _, file := range []struct {
 		name, model string
 		data        []byte
 	}{{"crl.crl", crlPath, der}, {"ca_cert.crt", caCertPath, caCert.Raw}} {
 		path := filepath.Join(signingDir, file.name)
-		// A link to a PEM file is removed.
-		if info, err := os.Lstat(path); err == nil && info.Mode()&os.ModeSymlink != 0 {
-			b, err := os.ReadFile(path)
-			if err != nil && !errors.Is(err, os.ErrNotExist) {
-				return err
-			}
-			if block, _ := pem.Decode(b); block != nil {
-				if err := os.Remove(path); err != nil {
-					return err
-				}
-			}
-		} else if err != nil && !errors.Is(err, os.ErrNotExist) {
-			return err
+		perm := os.FileMode(0o644)
+		if info, err := simpleca.FS.Stat(file.model); err == nil {
+			perm = info.Mode().Perm()
 		}
-		if err := simpleca.ReplaceFile(path, file.data, 0o644, file.model); err != nil {
-			return err
+		if err := simpleca.FS.WriteFile(path, file.data, perm); err != nil {
+			return errors.Join(err, crlFile.Discard())
 		}
 	}
-	return nil
+	return commit(crlFile, pem.EncodeToMemory(&pem.Block{Type: "X509 CRL", Bytes: der}))
 }
 
 // AuditCRL audits the CRL of the CA in caDir that MakeCRL wrote, by its number, with the actor
 // pairs of args.
 func AuditCRL(caDir string, args ...any) {
 	number := ""
-	if b, err := os.ReadFile(filepath.Join(caDir, "crl.pem")); err == nil {
-		if block, _ := pem.Decode(b); block != nil {
-			if crl, err := x509.ParseRevocationList(block.Bytes); err == nil {
-				number = crl.Number.String()
-			}
-		}
+	if crl, err := ReadCRL(caDir); err == nil {
+		number = crl.Number.String()
 	}
 	simpleca.Audit(caDir, "crl.write", append([]any{"number", number}, args...)...)
+}
+
+// ReadCRL returns the CRL in crl.pem of the CA in caDir.
+func ReadCRL(caDir string) (*x509.RevocationList, error) {
+	path := filepath.Join(caDir, "crl.pem")
+	b, err := simpleca.FS.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	block, _ := pem.Decode(b)
+	if block == nil || block.Type != "X509 CRL" {
+		return nil, fmt.Errorf("%q holds no PEM block X509 CRL", path)
+	}
+	return x509.ParseRevocationList(block.Bytes)
 }
 
 // MarkRevoked marks the certificate with the serial number serial, in hex of any letter case, as
@@ -272,20 +291,30 @@ func MarkRevoked(caDir, serial, reason string) (bool, error) {
 	if _, err := ReasonCode(reason); err != nil {
 		return false, err
 	}
+	r, err := openRecords(caDir)
+	if err != nil {
+		return false, err
+	}
+	defer r.Close()
+	path := filepath.Join(caDir, DatabaseFile)
 	changed := false
-	err := updateDatabase(caDir, func(db *Database) error {
-		r := db.Find(serial)
-		if r == nil {
-			return fmt.Errorf("certificate with serial %q not found in %q", serial, filepath.Join(caDir, DatabaseFile))
+	err = r.certs.Update(func(list []*Record) ([]*Record, error) {
+		db := &Database{Certificates: list}
+		if err := db.check(); err != nil {
+			return nil, fmt.Errorf("%q: %w", path, err)
 		}
-		if r.Status == "revoked" {
-			return nil
+		rec := db.Find(serial)
+		if rec == nil {
+			return nil, fmt.Errorf("certificate with serial %q not found in %q", serial, path)
 		}
-		r.Status = "revoked"
-		r.Revoked = time.Now().UTC().Truncate(time.Second)
-		r.Reason = reason
+		if rec.Status == "revoked" {
+			return nil, records.SkipUpdate
+		}
+		rec.Status = "revoked"
+		rec.Revoked = time.Now().UTC().Truncate(time.Second)
+		rec.Reason = reason
 		changed = true
-		return nil
+		return db.Certificates, nil
 	})
 	return changed, err
 }

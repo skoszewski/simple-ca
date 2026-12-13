@@ -110,6 +110,7 @@ simple-ca cert pfx --ca-dir /etc/simple-ca/servers --password "$PFX_PASSWORD" /e
 ```sh
 simple-ca cert revoke  [--ca-dir DIR] [--reason REASON] CERT
 simple-ca crl create   [--ca-dir DIR] [--days N] [--all]
+simple-ca crl create   --ca-url URL [--token-file FILE] [--days N] [--all]
 ```
 
 - Revoke from the directory of the CA that signed the certificate; `CERT` is selected as for
@@ -120,6 +121,11 @@ simple-ca crl create   [--ca-dir DIR] [--days N] [--all]
 - `crl create` writes `crl.pem`, `crl.crl` and `ca_cert.crt` of the CA; `--all` does the root CA
   and every issuing CA whose key is there. `--days` defaults to `days.crl` of `simple-ca.json`,
   else 30. Relying parties see a revocation only after this.
+- `crl create` works while `serve` runs on the same directory (per-file locks);
+  `simple-ca-crl.service` runs `crl create --all` daily. Without the CA directory, use `--ca-url`
+  (the CA URL of `serve`, `/NAME` for an issuing CA, `--all` only at the root CA URL), which asks
+  `serve` to make the CRLs at `/api/crl`, with a token of that CA with the scope `crl` in
+  `SIMPLE_CA_TOKEN` or `--token-file` (`SIMPLE_CA_TOKEN_FILE`).
 
 ## Tokens
 
@@ -148,6 +154,7 @@ Scopes (`--scope`, repeatable, default `sign`):
 | `sign-ca` | `/NAME/api/sign-ca`, CA certificates of path length 0 for another PKI; only an issuing CA of path length 1 |
 | `tokens` | the token page of `serve --webui` and its API |
 | `certs` | the certificate page of `serve --webui` and its API |
+| `crl` | `/api/crl`, the CRLs made by `serve` (`crl create --ca-url`) |
 | `audit` | the audit page |
 | `secrets` | the secret page (one-time secrets) |
 | `federate` | `/api/federation-token`, JWTs of a token type |
@@ -246,11 +253,13 @@ openssl pkey -in web_key.pem -passin env:SIMPLE_CA_KEY_PASSWORD -out /etc/ssl/pr
 ```
 
 Accounts sharing a CA directory (such as `serve` and an administrator) each need
-`SIMPLE_CA_PRIVATE_GROUP_WRITE` set, so private files get mode 0660 instead of 0600.
+`SIMPLE_CA_PRIVATE_GROUP_WRITE` set, so private files get mode 0660 instead of 0600. Commands
+may run on the directory while `serve` runs; the per-file locks keep the writes apart.
 
 ## Sessions and scripts
 
-`simple-ca` without arguments reads commands from standard input: a line is `GROUP COMMAND` with
+`simple-ca console` reads commands from standard input, on the CA of `--ca-dir`, else of
+`SIMPLE_CA_DIR` or the working directory: a line is `GROUP COMMAND` with
 options as `NAME=VALUE` (no dashes, no spaces around `=`), and `context use NAME` (short: `use
 NAME`) switches to the issuing CA `NAME`. The `context` group also has `set`, `add`, `delete`,
 `list` and `show`. `help` and `help GROUP` list the commands; at a prompt, Tab completes groups,
@@ -260,8 +269,7 @@ failing line, with the exit status 2 for a wrong command line, else 1. Its comma
 input, so use `force=true` for `cert sign` and set the passphrase variables.
 
 ```sh
-cd /etc/simple-ca
-simple-ca <<'EOF'
+simple-ca console --ca-dir /etc/simple-ca <<'EOF'
 context use servers
 cert create web.example.com days=30
 cert create mail.example.com days=30
@@ -273,7 +281,8 @@ EOF
 In each CA directory: `ca_cert.pem`, `ca_key.pem`, `certificates-db.json` (the certificates the
 CA issued), `newcerts/{serial}.pem`, `crl-db.json`, `crl.pem` (and `crl.crl`, `ca_cert.crt` in
 DER), `acme.json`, `tokens-db.json`, `secrets-db.json`, and the issued `{name}_cert.pem` /
-`{name}_key.pem` / `{name}.pfx`. The `.lock` files beside the databases are normal. The root CA
+`{name}_key.pem` / `{name}.pfx`. A `.lock` or `.tmp` file beside a file is normal while it is
+written, and one left behind by a process that ended is taken over by the next write. The root CA
 directory also holds `ca_bundle.pem` (root and every issuing CA), `audit.log`, and the optional
 `simple-ca.json`, `theme.json` and `oidc-users.json`. Every issuing CA is a subdirectory of the
 root CA directory, also one signed by another issuing CA. `tokens-db.json`, `secrets-db.json` and
@@ -281,8 +290,10 @@ the keys are private; do not copy them off the host.
 
 ## Converting an old CA tree
 
-A CA tree made before 1.34.0, with the `index.txt` and `crlnumber` of `openssl ca`, is refused by
-`simple-ca` and `simple-ca-lite` until it is converted:
+A CA tree made before 1.34.0 holds the `index.txt` and `crlnumber` of `openssl ca`, which
+`simple-ca` and `simple-ca-lite` do not read: they take such a CA as one without certificates, so
+its next certificate starts an empty `certificates-db.json` and its next CRL lists none of the
+earlier revocations. Convert it before any other command:
 
 ```sh
 simple-ca-convert [--ca-dir DIR]

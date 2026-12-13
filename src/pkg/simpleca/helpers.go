@@ -26,12 +26,9 @@ import (
 	"crypto/rand"
 	"crypto/x509"
 	"encoding/base64"
-	"errors"
 	"fmt"
 	"math"
 	"net/netip"
-	"os"
-	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -125,64 +122,4 @@ func RandomID() string {
 	b := make([]byte, 16)
 	rand.Read(b)
 	return base64.RawURLEncoding.EncodeToString(b)
-}
-
-// TokensLockWait is how long a command or serve waits for the lock of a file.
-var TokensLockWait = 10 * time.Second
-
-// LockFile locks the file for the commands and serve with a lock of the operating system on
-// FILE.lock, which it creates when missing and which holds the PID of the locker. The system
-// releases the lock when the process ends; a FILE.lock left behind holds no lock. It waits up
-// to TokensLockWait for the lock, and returns the function that unlocks it and removes FILE.lock.
-func LockFile(file string) (func(), error) {
-	path := file + ".lock"
-	deadline := time.Now().Add(TokensLockWait)
-	for {
-		f, err := CreatePrivateFile(path, os.O_RDWR)
-		switch {
-		case err == nil:
-			locked, err := tryLockFile(f)
-			if err != nil {
-				f.Close()
-				return nil, fmt.Errorf("could not lock %q: %w", path, err)
-			}
-			if locked {
-				// The lock is taken only when the file opened here is still the one at path.
-				opened, openedErr := f.Stat()
-				named, namedErr := os.Stat(path)
-				if openedErr == nil && namedErr == nil && os.SameFile(opened, named) {
-					err := f.Truncate(0)
-					if err == nil {
-						_, err = fmt.Fprintf(f, "%d\n", os.Getpid())
-					}
-					if err != nil {
-						releaseLockFile(f)
-						return nil, err
-					}
-					return func() { releaseLockFile(f) }, nil
-				}
-			}
-			f.Close()
-		case errors.Is(err, os.ErrPermission):
-			// Another account's lock file is waited for; a directory that takes no file is not.
-			if _, statErr := os.Lstat(path); errors.Is(statErr, os.ErrNotExist) {
-				return nil, err
-			}
-		case errors.Is(err, os.ErrNotExist):
-			// A missing lock file is opened again while its directory exists.
-			if _, statErr := os.Stat(filepath.Dir(path)); statErr != nil {
-				return nil, err
-			}
-		default:
-			return nil, err
-		}
-		if time.Now().After(deadline) {
-			if err != nil {
-				return nil, fmt.Errorf("could not lock %q: %w; remove %q if no process uses it", file, err, path)
-			}
-			pid, _ := os.ReadFile(path)
-			return nil, fmt.Errorf("%q is locked by process %q, which holds %q", file, strings.TrimSpace(string(pid)), path)
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
 }

@@ -160,8 +160,7 @@ function named(name, attributes) {
 }
 
 
-// time shows a time of the API in UTC, and address a prefix of a single address as that address.
-const time = (value) => new Date(value).toISOString().replace("T", " ").replace(/\.\d+Z$/, " UTC");
+// address shows a prefix of a single address as that address.
 const address = (prefix) => prefix.replace(prefix.includes(":") ? /\/128$/ : /\/32$/, "");
 
 // tokenAttributes returns the attributes of the token u, as the API answers with it, each a label

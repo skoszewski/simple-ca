@@ -33,39 +33,52 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/skoszewski/simple-storage/files"
+	"github.com/skoszewski/simple-storage/files/localfs"
 )
 
-// lockHolderEnv names the file the test binary locks and holds when TestLockHolder runs in it.
+// lockHolderEnv names the file the test binary opens for writing and holds when TestLockHolder
+// runs in it.
 const lockHolderEnv = "SIMPLE_CA_TEST_LOCK_FILE"
 
-// setLockWait sets TokensLockWait for the test.
+// setLockWait gives FS a lock wait of wait for the test.
 func setLockWait(t *testing.T, wait time.Duration) {
 	t.Helper()
-	saved := TokensLockWait
-	TokensLockWait = wait
-	t.Cleanup(func() { TokensLockWait = saved })
+	saved := FS
+	opts := FileOptions
+	opts.LockTimeout = wait
+	FS = localfs.NewOS(opts)
+	t.Cleanup(func() { FS = saved })
 }
 
-func TestStaleLockFile(t *testing.T) {
+// hold opens the file at path for writing, which holds its lock until the file is discarded.
+func hold(path string) (files.File, error) {
+	return FS.OpenFile(path, os.O_WRONLY|os.O_CREATE, 0o644)
+}
+
+func TestLockHeldAndDiscarded(t *testing.T) {
 	file := filepath.Join(t.TempDir(), CertificatesDBFile)
-	// A lock file left behind with the PID of a process that is gone.
-	if err := os.WriteFile(file+".lock", []byte("999999999\n"), 0o600); err != nil {
-		t.Fatal(err)
+	setLockWait(t, time.Minute)
+	f, err := hold(file)
+	if err != nil {
+		t.Fatalf("a write: %v", err)
+	}
+	if b, err := os.ReadFile(file + ".lock"); err != nil || !strings.HasPrefix(string(b), fmt.Sprintf("%d ", os.Getpid())) {
+		t.Errorf("lock file: %q, %v, want the PID of the writer first", b, err)
 	}
 	setLockWait(t, 200*time.Millisecond)
-	unlock, err := LockFile(file)
-	if err != nil {
-		t.Fatalf("LockFile with a stale lock file: %v", err)
+	if _, err := hold(file); err == nil || !strings.Contains(err.Error(), fmt.Sprintf("held by process %d", os.Getpid())) ||
+		!strings.Contains(err.Error(), file) {
+		t.Errorf("a write while locked: %v, want a lock error naming this process and the file", err)
 	}
-	if b, err := os.ReadFile(file + ".lock"); err != nil || string(b) != fmt.Sprintf("%d\n", os.Getpid()) {
-		t.Errorf("lock file: %q, %v, want the PID of the locker", b, err)
+	if err := f.Discard(); err != nil {
+		t.Fatal(err)
 	}
-	if _, err := LockFile(file); err == nil || !strings.Contains(err.Error(), fmt.Sprintf("locked by process \"%d\"", os.Getpid())) {
-		t.Errorf("LockFile while locked: %v, want a lock error naming this process", err)
-	}
-	unlock()
-	if FileExists(file + ".lock") {
-		t.Error("the lock file is left after unlocking")
+	for _, left := range []string{file + ".lock", file + ".tmp", file} {
+		if FileExists(left) {
+			t.Errorf("%s is left after the discard", left)
+		}
 	}
 }
 
@@ -78,7 +91,7 @@ func TestLockExcludes(t *testing.T) {
 	for range 8 {
 		wg.Go(func() {
 			for range 10 {
-				unlock, err := LockFile(file)
+				f, err := hold(file)
 				if err != nil {
 					t.Error(err)
 					return
@@ -93,7 +106,9 @@ func TestLockExcludes(t *testing.T) {
 				mu.Lock()
 				held--
 				mu.Unlock()
-				unlock()
+				if err := f.Discard(); err != nil {
+					t.Error(err)
+				}
 			}
 		})
 	}
@@ -106,7 +121,7 @@ func TestLockHolder(t *testing.T) {
 	if file == "" {
 		t.Skip("run by TestLockOfKilledProcess")
 	}
-	if _, err := LockFile(file); err != nil {
+	if _, err := hold(file); err != nil {
 		t.Fatal(err)
 	}
 	fmt.Println("locked")
@@ -134,8 +149,8 @@ func TestLockOfKilledProcess(t *testing.T) {
 		t.Fatalf("the holder printed %q, %v", line, err)
 	}
 	setLockWait(t, 200*time.Millisecond)
-	if _, err := LockFile(file); err == nil || !strings.Contains(err.Error(), fmt.Sprintf("locked by process \"%d\"", holder.Process.Pid)) {
-		t.Fatalf("LockFile while another process holds it: %v", err)
+	if _, err := hold(file); err == nil || !strings.Contains(err.Error(), fmt.Sprintf("held by process %d", holder.Process.Pid)) {
+		t.Fatalf("a write while another process holds the lock: %v", err)
 	}
 	if err := holder.Process.Kill(); err != nil {
 		t.Fatal(err)
@@ -144,19 +159,21 @@ func TestLockOfKilledProcess(t *testing.T) {
 	if !FileExists(file + ".lock") {
 		t.Fatal("the killed process left no lock file")
 	}
-	unlock, err := LockFile(file)
+	f, err := hold(file)
 	if err != nil {
-		t.Fatalf("LockFile after the holder was killed: %v", err)
+		t.Fatalf("a write after the holder was killed: %v", err)
 	}
-	unlock()
+	if err := f.Discard(); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestLockInMissingDirectory(t *testing.T) {
 	start := time.Now()
-	if _, err := LockFile(filepath.Join(t.TempDir(), "missing", CertificatesDBFile)); err == nil {
-		t.Fatal("LockFile in a missing directory succeeded")
+	if _, err := hold(filepath.Join(t.TempDir(), "missing", CertificatesDBFile)); err == nil {
+		t.Fatal("a write in a missing directory succeeded")
 	}
-	if time.Since(start) >= TokensLockWait {
-		t.Error("LockFile in a missing directory waited for the lock")
+	if time.Since(start) >= FileOptions.LockTimeout {
+		t.Error("a write in a missing directory waited for the lock")
 	}
 }

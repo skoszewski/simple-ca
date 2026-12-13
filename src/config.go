@@ -34,6 +34,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/skoszewski/simple-ca/src/pkg/simpleca"
 )
 
 // ---- configuration ----------------------------------------------------------
@@ -54,7 +56,7 @@ type themeConfig struct {
 func loadTheme(caDir string) (themeConfig, error) {
 	var theme themeConfig
 	path := filepath.Join(caDir, themeFile)
-	b, err := os.ReadFile(path)
+	b, err := simpleca.FS.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return theme, nil
 	}

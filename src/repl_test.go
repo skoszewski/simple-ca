@@ -30,7 +30,7 @@ func newHierarchy(t *testing.T) string {
 	if err := cert.MakeCA(caDir, "Servers CA", 0, "servers", "", "rsa"); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { sessionRoot, sessionCA = "", "" })
+	t.Cleanup(func() { sessionRoot, sessionCA, sessionStart = "", "", "" })
 	return caDir
 }
 
@@ -176,6 +176,8 @@ func TestRunScript(t *testing.T) {
 		{"ca show\nnosuch\nca show\n", cli.ErrUsage},
 		{"ca show\nserve\n", errReported},
 		{"simple-ca serve --port 8080\n", errReported},
+		{"console\n", errReported},
+		{"simple-ca console --ca-dir .\n", errReported},
 		{"exit\nnosuch\n", nil},
 		{"ca create \"unclosed\n", errReported},
 		{"context use servers\ncert create web.example.com days=30\n", nil},
@@ -343,14 +345,13 @@ func TestOptionNames(t *testing.T) {
 
 func TestContextValues(t *testing.T) {
 	caDir := newHierarchy(t)
-	cfg, err := simpleca.LoadConfig(caDir)
+	err := simpleca.UpdateConfig(caDir, func(cfg *simpleca.Config) error {
+		cfg.SetContextValues("", map[string][]string{"valid": {"45d"}, "domain": {"a.example", "b.example"},
+			"days": {"x"}})
+		cfg.SetContextValues("servers", map[string][]string{"valid": {"8h"}})
+		return nil
+	})
 	if err != nil {
-		t.Fatal(err)
-	}
-	cfg.SetContextValues("", map[string][]string{"valid": {"45d"}, "domain": {"a.example", "b.example"},
-		"days": {"x"}})
-	cfg.SetContextValues("servers", map[string][]string{"valid": {"8h"}})
-	if err := cfg.Save(); err != nil {
 		t.Fatal(err)
 	}
 
@@ -450,7 +451,7 @@ func TestComplete(t *testing.T) {
 	}
 
 	lists("", "audit", "cert", "context", "token", "help", "use", "exit", "quit")
-	lists("c", "ca  cert  context  crl")
+	lists("c", "ca  cert  console  context  crl")
 	completes("ce", 2, "cert ")
 	completes("cert cr", 7, "cert create ")
 	completes("cert cr x.pem", 7, "cert create  x.pem")
@@ -500,19 +501,32 @@ func TestComplete(t *testing.T) {
 	completes("context delete otc-valid ", 25, "context delete otc-valid otc-valid ")
 }
 
-func TestRunREPLScript(t *testing.T) {
+func TestRunConsole(t *testing.T) {
 	t.Chdir(".")
 	caDir := newHierarchy(t)
-	t.Setenv("SIMPLE_CA_DIR", "")
+	root := simpleca.RealDir(caDir)
+	other := t.TempDir()
 	stdin, input := os.Stdin, cli.Input
 	t.Cleanup(func() { os.Stdin, cli.Input, cli.Session = stdin, input, false })
 	for _, c := range []struct {
-		script string
-		want   error
+		args    []string
+		env     string
+		wd      string
+		script  string
+		want    error
+		ca      string
+		created bool
 	}{
-		{"context use servers\ncontext list\nexit\nnosuch\n", nil},
-		{"context use nosuch\n", errReported},
+		{nil, "", caDir, "context use servers\ncontext list\nexit\nnosuch\n", nil, "servers", false},
+		{nil, "", caDir, "context use nosuch\n", errReported, "", false},
+		{nil, filepath.Join(caDir, "servers"), other, "context list\n", nil, "servers", false},
+		{[]string{"--ca-dir", filepath.Join(caDir, "servers")}, "", other, "context list\n", nil, "servers", false},
+		{[]string{"--ca-dir", caDir}, filepath.Join(caDir, "servers"), other, "context list\n", nil, "", false},
+		{[]string{"--ca-dir", other}, caDir, caDir, "ca create \"Other CA\"\n", nil, "", true},
+		{[]string{"servers"}, "", caDir, "", cli.ErrUsage, "", false},
 	} {
+		sessionRoot, sessionCA, sessionStart, cli.Session = "", "", "", false
+		t.Setenv("SIMPLE_CA_DIR", c.env)
 		script := filepath.Join(t.TempDir(), "script")
 		if err := os.WriteFile(script, []byte(c.script), 0o600); err != nil {
 			t.Fatal(err)
@@ -521,16 +535,25 @@ func TestRunREPLScript(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		os.Chdir(caDir)
+		os.Chdir(c.wd)
 		os.Stdin = f
-		err = runREPL()
+		err = runConsole(c.args)
 		f.Close()
-		if !errors.Is(err, c.want) || !cli.Session {
-			t.Errorf("runREPL of %q: %v, session %v, want %v in a session", c.script, err, cli.Session, c.want)
+		if !errors.Is(err, c.want) {
+			t.Errorf("console %q of %q: %v, want %v", c.args, c.script, err, c.want)
+			continue
 		}
-	}
-	if sessionRoot == "" {
-		t.Error("runREPL in a CA directory has no CA in its session")
+		if c.want != nil {
+			continue
+		}
+		wantRoot := root
+		if c.created {
+			wantRoot = simpleca.RealDir(other)
+		}
+		if !cli.Session || sessionRoot != wantRoot || sessionCA != c.ca {
+			t.Errorf("console %q with SIMPLE_CA_DIR %q: session %v, CA %q %q, want %q %q", c.args, c.env,
+				cli.Session, sessionRoot, sessionCA, wantRoot, c.ca)
+		}
 	}
 }
 

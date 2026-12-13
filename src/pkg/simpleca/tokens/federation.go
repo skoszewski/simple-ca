@@ -23,12 +23,14 @@
 package tokens
 
 import (
+	"bytes"
 	"cmp"
 	"crypto"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
+	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -37,7 +39,90 @@ import (
 
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca"
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca/jose"
+	"github.com/skoszewski/simple-ca/src/pkg/weburl"
+	"github.com/skoszewski/simple-storage/files"
 )
+
+// FederationFile is the file of a CA directory holding the issuer and the token types of the JWTs
+// of that CA.
+const FederationFile = "federation-config.json"
+
+// TokenTypeConfig is a token type of federation-config.json: the built-in type a new type starts
+// from, and the audience, the subject template, the validity, the longest validity and the claims
+// of its JWTs; a field left out keeps the value of the built-in type.
+type TokenTypeConfig struct {
+	Base     string            `json:"base,omitempty"`
+	Audience string            `json:"audience,omitempty"`
+	Subject  string            `json:"subject,omitempty"`
+	Valid    string            `json:"valid,omitempty"`
+	MaxValid string            `json:"max_valid,omitempty"`
+	Claims   map[string]string `json:"claims,omitempty"`
+}
+
+// FederationConfig is the federation-config.json file of a CA directory: the issuer of the JWTs of
+// the CA, an https URL used as it is, and its token types by name.
+type FederationConfig struct {
+	Path   string                     `json:"-"`
+	Issuer string                     `json:"issuer,omitempty"`
+	Types  map[string]TokenTypeConfig `json:"types,omitempty"`
+}
+
+// LoadFederation reads federation-config.json of caDir, refusing unknown settings, an issuer that
+// is not an https URL and invalid token types, or returns an empty one when the file does not
+// exist.
+func LoadFederation(caDir string) (*FederationConfig, error) {
+	path := filepath.Join(caDir, FederationFile)
+	b, err := simpleca.FS.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return &FederationConfig{Path: path}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return parseFederation(path, b)
+}
+
+/*
+UpdateFederation reads federation-config.json of caDir under its lock, an empty one when it does
+not exist, lets fn change it, checks its token types, and writes it, indented by two spaces; an
+error of fn or of the check writes nothing and is returned, except files.SkipWrite, which writes
+nothing.
+*/
+func UpdateFederation(caDir string, fn func(*FederationConfig) error) error {
+	path := filepath.Join(caDir, FederationFile)
+	return files.UpdateJSON(simpleca.FS, path, 0o644, func(b []byte) (*FederationConfig, error) { return parseFederation(path, b) },
+		func(f *FederationConfig) error {
+			if err := fn(f); err != nil {
+				return err
+			}
+			_, err := Types(f)
+			return err
+		})
+}
+
+// parseFederation reads the content b of the federation-config.json at path, refusing unknown
+// settings, an issuer that is not an https URL and invalid token types; empty content is an empty
+// one.
+func parseFederation(path string, b []byte) (*FederationConfig, error) {
+	f := &FederationConfig{Path: path}
+	if len(bytes.TrimSpace(b)) == 0 {
+		return f, nil
+	}
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(f); err != nil {
+		return nil, fmt.Errorf("could not read %q: %w", path, err)
+	}
+	if f.Issuer != "" {
+		if _, err := weburl.Issuer(f.Issuer); err != nil {
+			return nil, fmt.Errorf("issuer of %q: %w", path, err)
+		}
+	}
+	if _, err := Types(f); err != nil {
+		return nil, err
+	}
+	return f, nil
+}
 
 // TokenTypeDef is a token type, the kind of the JWTs simple-ca issues for a verifier other than
 // itself: the built-in type it is, or is based on, empty for none, the audience of its JWTs,
@@ -54,10 +139,11 @@ type TokenTypeDef struct {
 	Claims        map[string]string
 }
 
-// newTokenType is the token type a type of simple-ca.json without a base starts from.
+// newTokenType is the token type a type of federation-config.json without a base starts from.
 var newTokenType = TokenTypeDef{Subject: "{name}", Valid: time.Hour}
 
-// builtinTokenTypes are the token types simple-ca.json can redefine and base its own types on.
+// builtinTokenTypes are the token types federation-config.json can redefine and base its own types
+// on.
 var builtinTokenTypes = map[string]TokenTypeDef{
 	"google": {Base: "google", NeedsAudience: true, Subject: "{name}", Valid: time.Hour, MaxValid: 24 * time.Hour, MaxSubject: 127},
 	"azure":  {Base: "azure", Audience: "api://AzureADTokenExchange", Subject: "{name}", Valid: time.Hour, MaxSubject: 600},
@@ -87,14 +173,14 @@ func checkClaims(where string, claims map[string]string) error {
 	return nil
 }
 
-// Types returns the built-in token types with federation.types of simple-ca.json defined or
+// Types returns the built-in token types with the types of federation-config.json f defined or
 // redefined over them. A type of the file redefines only the fields it gives; a new type starts
 // from the built-in type its base names, or from newTokenType without one.
-func Types(c *simpleca.Config) (map[string]TokenTypeDef, error) {
+func Types(f *FederationConfig) (map[string]TokenTypeDef, error) {
 	types := maps.Clone(builtinTokenTypes)
-	for _, name := range slices.Sorted(maps.Keys(c.Federation.Types)) {
-		t := c.Federation.Types[name]
-		where := fmt.Sprintf("token type %q in %q", name, c.Path)
+	for _, name := range slices.Sorted(maps.Keys(f.Types)) {
+		t := f.Types[name]
+		where := fmt.Sprintf("token type %q in %q", name, f.Path)
 		if !simpleca.KebabCaseRE.MatchString(name) {
 			return nil, fmt.Errorf("%s: the name is not a kebab-case name, such as gcp-deploy", where)
 		}
@@ -171,15 +257,25 @@ func tokenTypeNames(types map[string]TokenTypeDef) string {
 	return strings.Join(slices.Sorted(maps.Keys(types)), ", ")
 }
 
-// Issuer returns the issuer of the JWTs of the CA caID, empty for the root CA:
-// federation.issuer, else ca_publish_base_url, followed by /caID for an issuing CA, or empty
-// without both.
-func Issuer(c *simpleca.Config, caID string) string {
-	base := strings.TrimSuffix(cmp.Or(c.Federation.Issuer, c.CAPublishBaseURL), "/")
-	if base == "" || caID == "" {
-		return base
+// Issuer returns the issuer of the JWTs of the CA caID, empty for the root CA: the issuer of its
+// federation-config.json f as it is, else ca_publish_base_url of simple-ca.json c of the root CA,
+// followed by /caID for an issuing CA, or empty without both; it returns an error when the issuer
+// is not an https URL.
+func Issuer(f *FederationConfig, c *simpleca.Config, caID string) (string, error) {
+	if f.Issuer != "" {
+		return weburl.Issuer(f.Issuer)
 	}
-	return base + "/" + caID
+	issuer := strings.TrimSuffix(c.CAPublishBaseURL, "/")
+	if issuer == "" {
+		return "", nil
+	}
+	if caID != "" {
+		issuer += "/" + caID
+	}
+	if _, err := weburl.Issuer(issuer); err != nil {
+		return "", fmt.Errorf("the issuer from ca_publish_base_url of %q: %w; set issuer of %q", c.Path, err, f.Path)
+	}
+	return issuer, nil
 }
 
 // TokenFederate is the JWT a token with the scope federate gets: its token type, the audience
@@ -198,10 +294,11 @@ type Federation struct {
 	Valid, MaxValid                     time.Duration
 }
 
-// Resolve returns the federation of f for the name of the CA caID, as cfg defines its token type,
-// or why a JWT of f cannot be issued.
-func (f TokenFederate) Resolve(cfg *simpleca.Config, caID, name string) (*Federation, error) {
-	types, err := Types(cfg)
+// Resolve returns the federation of f for the name of the CA caID, as federation-config.json fc of
+// that CA defines its token type and issuer, with simple-ca.json cfg of the root CA, or why a JWT
+// of f cannot be issued.
+func (f TokenFederate) Resolve(fc *FederationConfig, cfg *simpleca.Config, caID, name string) (*Federation, error) {
+	types, err := Types(fc)
 	if err != nil {
 		return nil, err
 	}
@@ -216,10 +313,13 @@ func (f TokenFederate) Resolve(cfg *simpleca.Config, caID, name string) (*Federa
 	if err := checkClaims("the claims", f.Claims); err != nil {
 		return nil, err
 	}
-	issuer := Issuer(cfg, caID)
+	issuer, err := Issuer(fc, cfg, caID)
+	if err != nil {
+		return nil, err
+	}
 	if issuer == "" {
-		return nil, fmt.Errorf("the token type %s needs an issuer: set federation.issuer or ca_publish_base_url of %q",
-			f.Type, cfg.Path)
+		return nil, fmt.Errorf("the token type %s needs an issuer: set issuer of %q or ca_publish_base_url of %q",
+			f.Type, fc.Path, cfg.Path)
 	}
 	subject := strings.NewReplacer("{name}", name, "{ca}", caID).Replace(def.Subject)
 	if def.MaxSubject > 0 && len(subject) > def.MaxSubject {

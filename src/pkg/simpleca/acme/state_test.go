@@ -38,7 +38,7 @@ func TestSharedState(t *testing.T) {
 			t.Fatal(err)
 		}
 		st.Accounts[[]string{"a", "b", "c"}[i]] = &acmeAccount{Status: "valid"}
-		err = s.save(dir, st)
+		err = s.save(st)
 		unlock()
 		if err != nil {
 			t.Fatal(err)

@@ -150,6 +150,14 @@ func writeConfig(t *testing.T, dir, settings string) {
 	}
 }
 
+// writeFederation writes the JSON settings to federation-config.json of dir.
+func writeFederation(t *testing.T, dir, settings string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(dir, FederationFile), []byte(settings), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // samePublic reports whether the keys a and b have the same public key.
 func samePublic(a, b crypto.Signer) bool {
 	return a.Public().(interface{ Equal(crypto.PublicKey) bool }).Equal(b.Public())

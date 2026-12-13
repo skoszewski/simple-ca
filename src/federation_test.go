@@ -121,12 +121,7 @@ func TestAPIFederationToken(t *testing.T) {
 
 	// A token type the settings no longer resolve is refused, and a tokens-db.json that cannot be
 	// read is an internal error.
-	cfg, err := simpleca.LoadConfig(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	cfg.Federation.Issuer = ""
-	if err := cfg.Save(); err != nil {
+	if err := os.WriteFile(filepath.Join(servers, tokens.FederationFile), []byte("{}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if status, answer := tokDo(t, "POST", endpoint, fed, "", ""); status != http.StatusBadRequest || !strings.Contains(answer, "needs an issuer") {
@@ -187,6 +182,40 @@ func TestTokenIssuerRoutes(t *testing.T) {
 	}
 	if status, _ := tokDo(t, "GET", tokServer(t, broken).URL+"/jwks.json", "", "", ""); status != http.StatusInternalServerError {
 		t.Errorf("GET /jwks.json with a malformed %s: %d, want 500", simpleca.ConfigFile, status)
+	}
+	brokenFed := newHierarchy(t)
+	if err := os.WriteFile(filepath.Join(brokenFed, tokens.FederationFile), []byte("{"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if status, _ := tokDo(t, "GET", tokServer(t, brokenFed).URL+"/jwks.json", "", "", ""); status != http.StatusInternalServerError {
+		t.Errorf("GET /jwks.json with a malformed %s: %d, want 500", tokens.FederationFile, status)
+	}
+
+	// A made-up https issuer of the root CA alone has both documents; the issuing CA has none.
+	named := newHierarchy(t)
+	if err := os.WriteFile(filepath.Join(named, tokens.FederationFile), []byte(`{"issuer": "https://lab-cluster.example.com/k8s"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	namedSrv := tokServer(t, named)
+	for _, path := range []string{"/.well-known/openid-configuration", "/jwks.json"} {
+		if status, _ := tokDo(t, "GET", namedSrv.URL+path, "", "", ""); status != http.StatusOK {
+			t.Errorf("GET %s of a made-up issuer: %d, want 200", path, status)
+		}
+	}
+	if status, _ := tokDo(t, "GET", namedSrv.URL+"/servers/jwks.json", "", "", ""); status != http.StatusNotFound {
+		t.Errorf("GET /servers/jwks.json, the issuer of the root CA alone set: %d, want 404", status)
+	}
+
+	// An issuer from an http ca_publish_base_url has neither document.
+	httpBase := newHierarchy(t)
+	if err := os.WriteFile(filepath.Join(httpBase, simpleca.ConfigFile), []byte(`{"ca_publish_base_url": "http://pki.example.com"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	httpSrv := tokServer(t, httpBase)
+	for _, path := range []string{"/.well-known/openid-configuration", "/jwks.json"} {
+		if status, _ := tokDo(t, "GET", httpSrv.URL+path, "", "", ""); status != http.StatusNotFound {
+			t.Errorf("GET %s of an http issuer: %d, want 404", path, status)
+		}
 	}
 }
 
@@ -297,7 +326,7 @@ func TestTokenDescribeLocal(t *testing.T) {
 		want string
 	}{
 		{[]string{"--ca-url", srv.URL, "--local", token}, "the token is not one signed by a key of"},
-		{[]string{"--ca-url", plain.URL + "/servers", "--local", token}, "serve publishes the JWKS of a CA with federation.issuer"},
+		{[]string{"--ca-url", plain.URL + "/servers", "--local", token}, "serve publishes the JWKS of a CA with an https issuer"},
 		{[]string{"--local", token}, "--local checks the token with the JWKS of the CA of --ca-url"},
 	} {
 		if _, err := tokCapture(t, append([]string{"token", "describe"}, c.args...)...); err == nil || !strings.Contains(err.Error(), c.want) {

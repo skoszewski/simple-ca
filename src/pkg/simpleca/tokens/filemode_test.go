@@ -31,7 +31,7 @@ import (
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca"
 )
 
-func TestSaveMode(t *testing.T) {
+func TestUpdateMode(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Windows has no group modes")
 	}
@@ -45,12 +45,8 @@ func TestSaveMode(t *testing.T) {
 		if err := os.WriteFile(stale, []byte("stale"), 0o400); err != nil {
 			t.Fatal(err)
 		}
-		db, err := LoadTokens(dir)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := db.Save(dir); err != nil {
-			t.Fatalf("%s=%q: Save with a stale %s: %v", simpleca.PrivateGroupWriteEnv, tt.env, stale, err)
+		if err := Update(dir, func(*TokensDB) error { return nil }); err != nil {
+			t.Fatalf("%s=%q: Update with a stale %s: %v", simpleca.PrivateGroupWriteEnv, tt.env, stale, err)
 		}
 		info, err := os.Stat(filepath.Join(dir, TokensFile))
 		if err != nil || info.Mode().Perm() != tt.want {

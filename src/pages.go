@@ -24,70 +24,107 @@ package main
 
 import (
 	"embed"
+	"errors"
+	"fmt"
+	"html/template"
 	"io/fs"
+	"log/slog"
 	"net/http"
+	"path"
+	"path/filepath"
 
-	"github.com/skoszewski/serve-markdown/v3/render"
+	"github.com/skoszewski/simple-ca/src/pkg/simpleca"
 )
 
 // ---- help and docs ----------------------------------------------------------
 
-// helpPath is the route serve shows its help for the clients of the signing API under, and
-// docsPath the route serve --docs shows the guides under.
+// helpPath is the route of the help page for the clients of the signing API, and docsPath that of
+// the guides of serve --docs.
 const (
 	helpPath = "/help/"
 	docsPath = "/docs/"
 )
 
-// helpPages is the help serve shows: how a client requests a certificate.
+// docsFiles holds the pages of the guides, which tools/docs-html writes to docs/ through
+// ./build.py docs, and only docs/.gitkeep in an executable built without them.
 //
-//go:embed help
-var helpPages embed.FS
+//go:embed all:docs
+var docsFiles embed.FS
 
-// docsPages are the guides of docs/, with the walkthroughs of docs/workload-identity/, which serve
-// --docs shows.
-//
-//go:embed docs/*.md docs/workload-identity/*.md
-var docsPages embed.FS
+// docsSite is the directory of the pages of the guides.
+var docsSite, _ = fs.Sub(docsFiles, "docs")
 
-// docsMenu is the menu of the guides, in the order of the README.
-var docsMenu = []render.MenuEntry{{Path: "usage.md"}, {Path: "directory-layout.md"},
-	{Path: "convert.md"}, {Path: "configuration.md"}, {Path: "serve.md"}, {Path: "acme.md"}, {Path: "signing-api.md"},
-	{Path: "oidc.md"}, {Label: "Workload identity federation", Entries: []render.MenuEntry{
-		{Label: "Overview", Path: "workload-identity.md"}, {Label: "Google Cloud", Path: "workload-identity/google.md"},
-		{Label: "Microsoft Entra ID", Path: "workload-identity/entra.md"}}}, {Path: "audit.md"}, {Path: "examples.md"}, {Path: "trust.md"}, {Path: "systemd.md"}, {Path: "docker.md"}, {Path: "simple-ca-lite.md"},
-	{Path: "development.md"}}
+// errNoGuides is the error of docsPages for a site without the index of the guides.
+var errNoGuides = errors.New("this executable has no guides; build it with ./build.py")
 
-// markdownAssets holds the browser files of serve-markdown's page, which ./build.py assets
-// unpacks from the serve-markdown release in go.mod; without them it holds .gitkeep alone.
-//
-//go:embed all:assets/markdown
-var markdownAssets embed.FS
-
-// newPages returns the handler drawing the Markdown documents of directory in files under
-// prefix with serve-markdown's render package, as options say, or nil
-// for an executable built without the page's browser files.
-func newPages(files embed.FS, directory, prefix string, options render.Options) http.Handler {
-	assets, err := fs.Sub(markdownAssets, "assets/markdown")
-	if err != nil {
-		panic(err)
-	}
-	if _, err := fs.Stat(assets, "page.js"); err != nil {
+// docsPages returns the pages of the guides of site, each an html/template page parsed with the
+// templates of the pages of serve and named after its path; it fails with errNoGuides when site has
+// no index.html, and when a page does not parse.
+func docsPages(site fs.FS) (map[string]*template.Template, error) {
+	pages := map[string]*template.Template{}
+	err := fs.WalkDir(site, ".", func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || path.Ext(p) != ".html" {
+			return err
+		}
+		content, err := fs.ReadFile(site, p)
+		if err != nil {
+			return err
+		}
+		t, err := template.New("").Funcs(pageFuncs).ParseFS(templateFiles, "templates/*.html")
+		if err != nil {
+			return err
+		}
+		if pages[p], err = t.New(p).Parse(string(content)); err != nil {
+			return fmt.Errorf("the guide %s: %w", p, err)
+		}
 		return nil
-	}
-	pages, err := fs.Sub(files, directory)
+	})
 	if err != nil {
-		panic(err)
+		return nil, err
 	}
-	options.Prefix, options.Assets, options.Banner = prefix, assets, "simple-ca "+version()
-	return render.New(pages, options)
+	if pages["index.html"] == nil {
+		return nil, errNoGuides
+	}
+	return pages, nil
 }
 
-// helpSite is the handler of helpPath, and docsSite of docsPath; each is nil for an executable
-// built without the page's browser files.
-var (
-	helpSite = newPages(helpPages, "help", helpPath, render.Options{Search: render.IndexSearch{"index.md"},
-		Outline: render.DefaultOutline})
-	docsSite = newPages(docsPages, "docs", docsPath, render.Options{Search: render.IndexSearch{"usage.md"},
-		Menu: docsMenu, List: render.DefaultList, Outline: render.DefaultOutline})
-)
+// docsPage writes the page of the guides at path value page of r, index.html for none, or 404 Not
+// Found for a path that is not one of pages.
+func docsPage(w http.ResponseWriter, r *http.Request, rootDir string, pages map[string]*template.Template) {
+	name := r.PathValue("page")
+	if name == "" {
+		name = "index.html"
+	}
+	page := pages[name]
+	if page == nil {
+		http.NotFound(w, r)
+		return
+	}
+	title := ""
+	if caCert, err := simpleca.LoadCert(filepath.Join(rootDir, "ca_cert.pem")); err == nil {
+		title = caCert.Subject.CommonName
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	if err := page.ExecuteTemplate(w, name, struct {
+		Title string
+		Theme template.CSS
+	}{title, pageTheme(rootDir)}); err != nil {
+		slog.Error("serve.error", "path", r.URL.Path, "error", err.Error())
+	}
+}
+
+// helpPage writes the page telling a client how to request a certificate from this server, with
+// the origin of the request in its commands.
+func helpPage(w http.ResponseWriter, r *http.Request, rootDir string) {
+	title := ""
+	if caCert, err := simpleca.LoadCert(filepath.Join(rootDir, "ca_cert.pem")); err == nil {
+		title = caCert.Subject.CommonName
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	if err := pageTemplates.ExecuteTemplate(w, "help.html", struct {
+		Title, Origin string
+		Theme         template.CSS
+	}{title, requestOrigin(r), pageTheme(rootDir)}); err != nil {
+		slog.Error("serve.error", "path", r.URL.Path, "error", err.Error())
+	}
+}

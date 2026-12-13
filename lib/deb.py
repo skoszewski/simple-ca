@@ -7,6 +7,7 @@ import shutil
 
 from .context import (CHANGELOG_ENTRY, CHANGELOG_SUMMARY, CHANGELOG_VERSION, ROOT, SRC, fail, run, scratch_dir, step,
                       tagged, written)
+from .docs import docs
 
 #: The Debian package directories of src/ and source package names.
 DEB_PACKAGES = (("debian-package", "simple-ca"), ("debian-package-lite", "simple-ca-lite"))
@@ -14,9 +15,10 @@ DEB_PACKAGES = (("debian-package", "simple-ca"), ("debian-package-lite", "simple
 
 def build_deb(directory, source, internal=False):
     """Build the Debian package of directory, the source package source, to dist/ with docker, for the
-    architecture of the Docker engine."""
+    architecture of the Docker engine, with the guides."""
     if not CHANGELOG_VERSION:
         fail('CHANGELOG.md has no "## x.y.z" entry')
+    docs(None)
     # debian/changelog from the newest CHANGELOG.md entry.
     items = [f"  * {line[2:]}" if line.startswith("- ") else f"    {line.strip()}"
              for line in CHANGELOG_ENTRY[1:] if re.match(r"- |  \S", line)]

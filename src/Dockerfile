@@ -22,14 +22,7 @@ COPY cmd/simple-ca-wif ./cmd/simple-ca-wif
 COPY pkg ./pkg
 COPY assets ./assets
 COPY templates ./templates
-COPY help ./help
-COPY docs/*.md ./docs/
-COPY docs/workload-identity/*.md ./docs/workload-identity/
-# The browser files of serve-markdown's page for /help/ and /docs/, from the release go.mod names.
-RUN tag="$(go list -m -f '{{.Version}}' github.com/skoszewski/serve-markdown/v3)" \
-    && find assets/markdown -mindepth 1 ! -name .gitkeep -delete \
-    && curl -fsSL "https://github.com/skoszewski/serve-markdown/releases/download/$tag/serve-markdown-assets-${tag#v}.tar.gz" \
-    | tar -xz -C assets/markdown
+COPY docs ./docs
 ARG VERSION=""
 ENV CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH}
 RUN --mount=type=tmpfs,target=/tmp \

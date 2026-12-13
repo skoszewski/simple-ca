@@ -3,11 +3,13 @@ package main
 import (
 	"errors"
 	"flag"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"testing"
 
+	"github.com/skoszewski/simple-ca/src/internal/testtmp"
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca/cli"
 )
 
@@ -19,6 +21,11 @@ func TestMain(m *testing.M) {
 		os.Exit(0)
 	}
 	authFreeFailures = 1 << 30
+	// The temporary directories are named without symbolic links, as a resolved CA directory is.
+	if err := testtmp.Resolve(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
 	os.Exit(m.Run())
 }
 

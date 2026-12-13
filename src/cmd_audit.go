@@ -38,20 +38,20 @@ import (
 func runAuditList(args []string) error {
 	fs := cli.NewFlagSet("audit list", "",
 		"Prints the records of the audit log of the root CA of the CA in --ca-dir, in the order they\n"+
-			"were written, or those of the filters given alone.")
+			"were written, or those of the filters given alone, with their times in local time.")
 	caDir := fs.String("ca-dir", "", "CA `directory`, root or issuing CA")
 	event := fs.String("event", "", "`event`, such as cert.issue, or the start of events, such as token.")
 	ca := fs.String("ca", "", "issuing CA `name`; / or empty for the root CA")
 	actor := fs.String("actor", "", "`actor`: an OS user, a token name, an OIDC user or an ACME account")
-	since := fs.String("since", "", "records from this `time` on: RFC 3339, such as 2026-11-03T21:00:00Z, or a date")
-	until := fs.String("until", "", "records before this `time`: RFC 3339 or a date")
+	since := fs.String("since", "", "records from this `time` on: RFC 3339, such as 2026-11-03T21:00:00Z, or a local date")
+	until := fs.String("until", "", "records before this `time`: RFC 3339 or a local date")
 	_, given, err := cli.ParseArgs(fs, args, 0, 0)
 	if err != nil {
 		return err
 	}
 	parse := func(option, value string) (time.Time, error) {
 		for _, layout := range []string{time.RFC3339, time.DateOnly} {
-			if t, err := time.Parse(layout, value); err == nil {
+			if t, err := time.ParseInLocation(layout, value, time.Local); err == nil {
 				return t, nil
 			}
 		}
@@ -88,7 +88,11 @@ func runAuditList(args []string) error {
 		case !from.IsZero() && e.Time.Before(from):
 		case !to.IsZero() && !e.Time.Before(to):
 		default:
-			fmt.Println(simpleca.Printable(e.Line))
+			line := e.Line
+			if _, rest, ok := strings.Cut(line, " "); ok && !e.Time.IsZero() && strings.HasPrefix(line, "time=") {
+				line = "time=" + e.Time.Local().Format(simpleca.AuditTimeFormat) + " " + rest
+			}
+			fmt.Println(simpleca.Printable(line))
 		}
 	}
 	return nil

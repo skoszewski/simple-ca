@@ -47,7 +47,7 @@ import (
 // other one as a com.apple.security.pkcs1 payload. Its identifiers and UUIDs are derived from the
 // SHA-256 of the public keys of the certificates.
 func trustProfile(w http.ResponseWriter, r *http.Request, rootDir string) {
-	b, err := os.ReadFile(filepath.Join(rootDir, "ca_bundle.pem"))
+	b, err := simpleca.FS.ReadFile(filepath.Join(rootDir, "ca_bundle.pem"))
 	if errors.Is(err, os.ErrNotExist) {
 		http.NotFound(w, r)
 		return
@@ -83,7 +83,7 @@ func trustProfile(w http.ResponseWriter, r *http.Request, rootDir string) {
 
 	// The directory names of the issuing and external CAs, by the DER of their certificates.
 	names := map[string]string{}
-	entries, _ := os.ReadDir(rootDir)
+	entries, _ := simpleca.FS.ReadDir(rootDir)
 	for _, e := range entries {
 		if !e.IsDir() {
 			continue

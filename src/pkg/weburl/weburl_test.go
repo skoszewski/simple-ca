@@ -132,3 +132,26 @@ func TestEndpoint(t *testing.T) {
 		t.Errorf("Endpoint of http: %v", err)
 	}
 }
+
+func TestIssuer(t *testing.T) {
+	for _, raw := range []string{"https://pki.example.com", "https://pki.example.com/servers",
+		"https://lab-cluster.example.com:8443/k8s/"} {
+		if got, err := Issuer(raw); err != nil || got != raw {
+			t.Errorf("Issuer(%q) = %q, %v", raw, got, err)
+		}
+	}
+	refused := map[string]string{
+		"lab-cluster":                 "not an https URL such as https://pki.example.com",
+		"http://pki.example.com":      "not an https URL such as https://pki.example.com",
+		"https://pki.example.com?a=b": "has a query: it must be an issuer such as https://pki.example.com",
+		"https://pki.example.com?":    "has a query",
+		"https://pki.example.com#x":   "has a fragment",
+		"https://u@pki.example.com":   "has a user name",
+		"https:///servers":            "has no host",
+	}
+	for raw, want := range refused {
+		if _, err := Issuer(raw); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("Issuer(%q): %v, want %q", raw, err, want)
+		}
+	}
+}

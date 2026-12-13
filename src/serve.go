@@ -23,6 +23,7 @@
 package main
 
 import (
+	"context"
 	"crypto"
 	"crypto/sha256"
 	"crypto/tls"
@@ -99,11 +100,20 @@ func (w *statusWriter) WriteHeader(status int) {
 	w.ResponseWriter.WriteHeader(status)
 }
 
-// runHTTPServer serves handler on the TCP port of address, over HTTPS with the certificate chain
-// in the PEM file tlsCert and its key in tlsKey when they are given, logging each request with
-// requestLog, until it fails; listening is called with the origin of the server, such as
-// http://127.0.0.1:8080, once it listens.
-func runHTTPServer(handler http.Handler, address string, port int, tlsCert, tlsKey string, listening func(origin string)) error {
+// shutdownWait is how long serve waits for the requests in progress when it stops, the
+// WriteTimeout of its server.
+const shutdownWait = 60 * time.Second
+
+/*
+runHTTPServer serves handler on the TCP port of address, over HTTPS with the certificate chain in
+the PEM file tlsCert and its key in tlsKey when they are given, logging each request with
+requestLog; listening is called with the origin of the server, such as http://127.0.0.1:8080, once
+it listens. It returns the error of the server when it fails, and nil when ctx is done and the
+requests in progress have finished; those still running after shutdownWait are cut off, and that
+is an error.
+*/
+func runHTTPServer(ctx context.Context, handler http.Handler, address string, port int, tlsCert, tlsKey string,
+	listening func(origin string)) error {
 	if address == "" {
 		return errors.New("--address must not be empty; 0.0.0.0 is all interfaces")
 	}
@@ -157,12 +167,31 @@ func runHTTPServer(handler http.Handler, address string, port int, tlsCert, tlsK
 	if err != nil {
 		return err
 	}
+	served := make(chan error, 1)
 	if server.TLSConfig != nil {
 		listening("https://" + listener.Addr().String())
-		return server.ServeTLS(listener, "", "")
+		go func() { served <- server.ServeTLS(listener, "", "") }()
+	} else {
+		listening("http://" + listener.Addr().String())
+		go func() { served <- server.Serve(listener) }()
 	}
-	listening("http://" + listener.Addr().String())
-	return server.Serve(listener)
+	select {
+	case err := <-served:
+		return err
+	case <-ctx.Done():
+	}
+
+	// The listener is closed at once, and the requests in progress get shutdownWait to finish.
+	wait, cancel := context.WithTimeout(context.Background(), shutdownWait)
+	defer cancel()
+	if err := server.Shutdown(wait); err != nil {
+		return errors.Join(fmt.Errorf("the requests still running after %v were cut off: %w", shutdownWait, err),
+			server.Close())
+	}
+	if err := <-served; !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	return nil
 }
 
 // templateFiles are the pages of serve, in the style of Tailwind CSS from its browser build:
@@ -170,27 +199,21 @@ func runHTTPServer(handler http.Handler, address string, port int, tlsCert, tlsK
 // audit.html and secrets.html, the tokens, the certificates, the audit log and the secrets of the
 // CAs, with the parts they share in webui-common.html; token-setup.html, the setup code page;
 // get-secret.html, the page showing a secret once; token-describe.html, the page describing a token;
-// downloads.html, the downloads page; apt.html, the apt page; oidc-callback.html, the page the OIDC provider sends the
+// downloads.html, the downloads page; apt.html, the apt page; help.html, the help page; oidc-callback.html, the page the OIDC provider sends the
 // browser back to; self-cert.html, the page of the user certificate of the OIDC user signed in; and theme.html, the colours all of them share and the version line below each
 // of them.
 //
 //go:embed templates/*.html
 var templateFiles embed.FS
 
-// pageTemplates are templateFiles parsed, each named after its file, with the functions json,
-// which writes a value as JSON, version, the version of simple-ca, tailwind, tailwindPath,
-// helpLink, the route of the help page, empty for an executable without it, docsLink, the route
-// of the guides, empty unless they are served, downloadsLink, the route of the downloads page,
-// and aptLink, the route of the apt page, each empty unless it is served.
-var pageTemplates = template.Must(template.New("").Funcs(template.FuncMap{"json": func(v any) (string, error) {
+// pageFuncs are the functions of the templates of the pages: json, which writes a value as JSON,
+// version, the version of simple-ca, tailwind, tailwindPath, helpLink, the route of the help page,
+// docsLink, the route of the guides, downloadsLink, the route of the downloads page, and aptLink,
+// the route of the apt page, each of the last three empty unless it is served.
+var pageFuncs = template.FuncMap{"json": func(v any) (string, error) {
 	b, err := json.Marshal(v)
 	return string(b), err
-}, "version": version, "tailwind": func() string { return tailwindPath }, "helpLink": func() string {
-	if helpSite == nil {
-		return ""
-	}
-	return helpPath
-}, "docsLink": func() string {
+}, "version": version, "tailwind": func() string { return tailwindPath }, "helpLink": func() string { return helpPath }, "docsLink": func() string {
 	if !docsServed {
 		return ""
 	}
@@ -205,9 +228,12 @@ var pageTemplates = template.Must(template.New("").Funcs(template.FuncMap{"json"
 		return ""
 	}
 	return aptPath
-}}).ParseFS(templateFiles, "templates/*.html"))
+}}
 
-// docsServed tells that serve shows the guides at docsPath.
+// pageTemplates are templateFiles parsed with pageFuncs, each named after its file.
+var pageTemplates = template.Must(template.New("").Funcs(pageFuncs).ParseFS(templateFiles, "templates/*.html"))
+
+// docsServed tells that serve serves the guides at docsPath.
 var docsServed bool
 
 // pageTheme returns the CSS of the colours of theme.json of the CA in caDir for its pages, empty
@@ -221,16 +247,17 @@ func pageTheme(caDir string) template.CSS {
 	return css
 }
 
-// indexCA is a CA of the index page: its subject, the fields of its certificate, its role,
-// Root CA, Subordinate CA or External CA, its expiry as "expired" or the days left, whether fewer than 30 days
-// are left, its SHA-256 fingerprint in four groups of eight bytes, its CRL, the URL path of its
-// files, the URLs of its ACME directory and signing API, and the ID of its row, the name of an
-// issuing CA.
+// indexCA is a CA of the index page: its subject, the fields of its certificate, its role, Root
+// CA, Subordinate CA or External CA, its expiry as "expired" or the days left, whether fewer than
+// 30 days are left, its SHA-256 fingerprint in four groups of eight bytes, its CRL, with the time
+// of its next update and whether that time has passed, the URL path of its files, the URLs of its
+// ACME directory and signing API, and the ID of its row, the name of an issuing CA.
 type indexCA struct {
 	cert.SubjectView
-	Role, Issuer, Serial, NotBefore, NotAfter, Expiry, Key, CRL, Path, ACME, API, SignForm, ID string
-	ExpiresSoon                                                                                bool
-	Fingerprint                                                                                []string
+	Role, Issuer, Serial, Expiry, Key, CRL, Path, ACME, API, SignForm, ID string
+	NotBefore, NotAfter, CRLNext                                          time.Time
+	ExpiresSoon, CRLOverdue                                               bool
+	Fingerprint                                                           []string
 }
 
 // issuingCADir returns the directory of the issuing CA the path value ca of r names, and false
@@ -250,14 +277,14 @@ func issuingCADir(rootDir string, r *http.Request) (string, bool) {
 // trust.mobileconfig. The files are read on each request. With
 // acme.domains in simple-ca.json, it also serves the ACME server of each CA whose key is there.
 // The signing API and form take the client of a request from the X-Forwarded-For header of
-// trustedProxies. An executable built with serve-markdown's page assets shows the help of the
-// signing API at /help/ and, with docs, the guides at /docs/. With webui, it serves the token
+// trustedProxies. It shows the help of the signing API at helpPath and, with docs, the guides of
+// docsSite at docsPath. With webui, it serves the token
 // page at tokensPath and the certificate page at certsPath. The setup codes of the tokens are
 // exchanged for them at /api/token-setup and on the page /token-setup, and with oidc in
 // simple-ca.json, the ID tokens of the OIDC sign-in at /api/oidc-token, and their tokens of the scope self-cert at /api/self-cert. With downloadsDir, it
 // serves the downloads page at downloadsPath, and with packagesDir the apt repository at aptPath.
-func newServeMux(rootDir string, docs, webui bool) *http.ServeMux {
-	docsServed = docs && docsSite != nil
+func newServeMux(rootDir string, docs, webui bool) *serveMux {
+	docsServed = docs
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		var cas []indexCA
@@ -270,7 +297,7 @@ func newServeMux(rootDir string, docs, webui bool) *http.ServeMux {
 		}
 		origin := requestOrigin(r)
 		dirs := []string{""}
-		entries, _ := os.ReadDir(rootDir)
+		entries, _ := simpleca.FS.ReadDir(rootDir)
 		for _, e := range entries {
 			if e.IsDir() && !strings.HasPrefix(e.Name(), ".") && simpleca.FileExists(filepath.Join(rootDir, e.Name(), "ca_cert.pem")) {
 				dirs = append(dirs, e.Name())
@@ -290,8 +317,8 @@ func newServeMux(rootDir string, docs, webui bool) *http.ServeMux {
 				Role:        "Root CA",
 				Issuer:      cert.NameString(crt.Issuer),
 				Serial:      cert.SerialHex(crt.SerialNumber),
-				NotBefore:   crt.NotBefore.UTC().Format(cert.DisplayTimeFormat),
-				NotAfter:    crt.NotAfter.UTC().Format(cert.DisplayTimeFormat),
+				NotBefore:   crt.NotBefore,
+				NotAfter:    crt.NotAfter,
 				Expiry:      "expired",
 				Key:         cert.KeyOf(crt).String(),
 				Fingerprint: []string{cert.ColonHex(fingerprint[:8]), cert.ColonHex(fingerprint[8:16]),
@@ -323,15 +350,12 @@ func newServeMux(rootDir string, docs, webui bool) *http.ServeMux {
 			if simpleca.CheckOperable(dir) != nil {
 				ca.Role = "External CA"
 			}
-			if b, err := os.ReadFile(filepath.Join(dir, "crl.pem")); err == nil && ca.Role != "External CA" {
+			if b, err := simpleca.FS.ReadFile(filepath.Join(dir, "crl.pem")); err == nil && ca.Role != "External CA" {
 				ca.CRL = "unreadable"
 				if block, _ := pem.Decode(b); block != nil {
 					if crl, err := x509.ParseRevocationList(block.Bytes); err == nil {
-						ca.CRL = fmt.Sprintf("number %s, %d revoked, next update %s", crl.Number,
-							len(crl.RevokedCertificateEntries), crl.NextUpdate.UTC().Format(cert.DisplayTimeFormat))
-						if time.Now().After(crl.NextUpdate) {
-							ca.CRL += " (overdue)"
-						}
+						ca.CRL = fmt.Sprintf("number %s, %d revoked", crl.Number, len(crl.RevokedCertificateEntries))
+						ca.CRLNext, ca.CRLOverdue = crl.NextUpdate, time.Now().After(crl.NextUpdate)
 					}
 				}
 			}
@@ -359,7 +383,7 @@ func newServeMux(rootDir string, docs, webui bool) *http.ServeMux {
 			http.NotFound(w, r)
 			return
 		}
-		b, err := os.ReadFile(filepath.Join(dir, f.source))
+		b, err := simpleca.FS.ReadFile(filepath.Join(dir, f.source))
 		if errors.Is(err, os.ErrNotExist) {
 			http.NotFound(w, r)
 			return
@@ -386,7 +410,7 @@ func newServeMux(rootDir string, docs, webui bool) *http.ServeMux {
 		serve(w, r, rootDir, "ca_bundle.pem")
 	})
 	mux.HandleFunc("GET /ca_bundle.p7b", func(w http.ResponseWriter, r *http.Request) {
-		b, err := os.ReadFile(filepath.Join(rootDir, "ca_bundle.pem"))
+		b, err := simpleca.FS.ReadFile(filepath.Join(rootDir, "ca_bundle.pem"))
 		if errors.Is(err, os.ErrNotExist) {
 			http.NotFound(w, r)
 			return
@@ -584,6 +608,31 @@ func newServeMux(rootDir string, docs, webui bool) *http.ServeMux {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 	})
 
+	// The CRLs of the root CA at /api/crl and of each issuing CA at /CA/api/crl.
+	mux.HandleFunc("POST /api/crl", func(w http.ResponseWriter, r *http.Request) {
+		apiCRL(w, r, rootDir, rootDir)
+	})
+	mux.HandleFunc("GET /api/crl", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Allow", http.MethodPost)
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+	})
+	mux.HandleFunc("POST /{ca}/api/crl", func(w http.ResponseWriter, r *http.Request) {
+		dir, ok := issuingCADir(rootDir, r)
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		apiCRL(w, r, rootDir, dir)
+	})
+	mux.HandleFunc("GET /{ca}/api/crl", func(w http.ResponseWriter, r *http.Request) {
+		if _, ok := issuingCADir(rootDir, r); !ok {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Allow", http.MethodPost)
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+	})
+
 	// The CA certificates an issuing CA of path length 1 signs at /CA/api/sign-ca.
 	mux.HandleFunc("POST /{ca}/api/sign-ca", func(w http.ResponseWriter, r *http.Request) {
 		dir, ok := issuingCADir(rootDir, r)
@@ -628,14 +677,23 @@ func newServeMux(rootDir string, docs, webui bool) *http.ServeMux {
 		})
 	}
 
-	// The help at /help/, the guides at /docs/ and the token, certificate, audit and secret pages are
-	// served by a mux in front of the routes of the CAs.
+	// The help at helpPath and the token, certificate, audit and secret pages are served by a mux in
+	// front of the routes of the CAs.
 	top := http.NewServeMux()
-	if helpSite != nil {
-		top.Handle(helpPath, helpSite)
-	}
-	if docsServed {
-		top.Handle(docsPath, docsSite)
+	top.HandleFunc("GET "+helpPath+"{$}", func(w http.ResponseWriter, r *http.Request) {
+		helpPage(w, r, rootDir)
+	})
+	top.Handle("GET "+strings.TrimSuffix(helpPath, "/"), http.RedirectHandler(helpPath, http.StatusTemporaryRedirect))
+	if docs {
+		// serve checks the guides at its start; a page that does not parse here is logged.
+		pages, err := docsPages(docsSite)
+		if err != nil {
+			slog.Error("serve.error", "path", docsPath, "error", err.Error())
+		}
+		top.HandleFunc("GET "+docsPath+"{page...}", func(w http.ResponseWriter, r *http.Request) {
+			docsPage(w, r, rootDir, pages)
+		})
+		top.Handle("GET "+strings.TrimSuffix(docsPath, "/"), http.RedirectHandler(docsPath, http.StatusTemporaryRedirect))
 	}
 	if downloadsDir != "" {
 		top.HandleFunc("GET "+downloadsPath+"{$}", func(w http.ResponseWriter, r *http.Request) {
@@ -657,7 +715,14 @@ func newServeMux(rootDir string, docs, webui bool) *http.ServeMux {
 		}
 	}
 	top.Handle("/", mux)
-	return top
+	return &serveMux{ServeMux: top, acme: acmeServer}
+}
+
+// serveMux is the handler of serve with the ACME server it holds, whose validations serve waits
+// for when it stops.
+type serveMux struct {
+	*http.ServeMux
+	acme *acme.Server
 }
 
 // init sets the hooks of the ACME server and the OIDC sign-in.

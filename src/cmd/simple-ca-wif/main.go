@@ -20,9 +20,10 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-// Command simple-ca-wif sets up workload identity federation of a cloud with the CA of
-// simple-ca, on the CA host: the workload identity pool and provider of Google Cloud with the
-// keys of the CA, and the token, the access and federation.json of a machine.
+// Command simple-ca-wif sets up workload identity federation of a cloud with a CA of simple-ca:
+// on the CA host, the workload identity pool and provider of Google Cloud with the issuer and the
+// keys of the CA, and its token type in federation-config.json; anywhere, the access and
+// request-token.env of a machine.
 package main
 
 import (
@@ -35,7 +36,6 @@ import (
 	"runtime/debug"
 
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca"
-	"golang.org/x/term"
 )
 
 // buildVersion is the version a release build is given at link time with
@@ -58,7 +58,7 @@ var clouds = []struct {
 }{
 	{"google", []command{
 		{"setup", "Create the workload identity pool and provider of the CA in Google Cloud.", runGoogleSetup},
-		{"machine", "Make the token, the access and federation.json of a machine.", runGoogleMachine},
+		{"machine", "Give a machine its access and write its request-token.env.", runGoogleMachine},
 	}},
 }
 
@@ -136,22 +136,9 @@ func usageError(fs *flag.FlagSet, msg string) error {
 }
 
 // resolveCADir returns the CA directory of --ca-dir, else of SIMPLE_CA_DIR, else the working
-// directory.
+// directory, resolved by simpleca.RealDir.
 func resolveCADir(flagVal string) string {
-	return cmp.Or(flagVal, os.Getenv("SIMPLE_CA_DIR"), ".")
-}
-
-// init lets simpleca.KeyPassphrase read the passphrase of the private keys from a terminal.
-func init() {
-	simpleca.PromptPassphrase = func(prompt string) ([]byte, error) {
-		if !term.IsTerminal(int(os.Stdin.Fd())) {
-			return nil, simpleca.ErrNoPassphrase
-		}
-		fmt.Fprint(os.Stderr, prompt)
-		b, err := term.ReadPassword(int(os.Stdin.Fd()))
-		fmt.Fprintln(os.Stderr)
-		return b, err
-	}
+	return simpleca.RealDir(cmp.Or(flagVal, os.Getenv("SIMPLE_CA_DIR"), "."))
 }
 
 func main() {

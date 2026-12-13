@@ -191,8 +191,8 @@ func WriteCertFields(w io.Writer, cert *x509.Certificate, now time.Time) {
 	fmt.Fprintf(w, "Subject:\t%s\n", simpleca.Printable(NameString(cert.Subject)))
 	fmt.Fprintf(w, "Issuer:\t%s\n", simpleca.Printable(NameString(cert.Issuer)))
 	fmt.Fprintf(w, "Serial:\t%s\n", c.Serial)
-	fmt.Fprintf(w, "Valid from:\t%s\n", c.NotBefore.Format(DisplayTimeFormat))
-	fmt.Fprintf(w, "Valid until:\t%s\n", c.NotAfter.Format(DisplayTimeFormat))
+	fmt.Fprintf(w, "Valid from:\t%s\n", c.NotBefore.Local().Format(DisplayTimeFormat))
+	fmt.Fprintf(w, "Valid until:\t%s\n", c.NotAfter.Local().Format(DisplayTimeFormat))
 	fmt.Fprintf(w, "Validity:\t%s\n", c.Validity)
 	fmt.Fprintf(w, "Signature algorithm:\t%s\n", c.SignatureAlgorithm)
 	fmt.Fprintf(w, "Key:\t%s\n", c.Key)
@@ -297,9 +297,6 @@ func ShowInfo(w io.Writer, caDir string) error {
 	if err != nil {
 		return err
 	}
-	if err := simpleca.CheckConverted(signingDir); err != nil {
-		return err
-	}
 	// An external CA has its certificate alone.
 	if simpleca.CheckOperable(signingDir) != nil {
 		tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
@@ -327,7 +324,7 @@ func ShowInfo(w io.Writer, caDir string) error {
 
 	// The CRL last written by crl create and the number of the next one.
 	crlPath := filepath.Join(signingDir, "crl.pem")
-	b, err := os.ReadFile(crlPath)
+	b, err := simpleca.FS.ReadFile(crlPath)
 	switch {
 	case errors.Is(err, os.ErrNotExist):
 		fmt.Fprintf(tw, "CRL:\tnone\n")
@@ -343,8 +340,8 @@ func ShowInfo(w io.Writer, caDir string) error {
 			return fmt.Errorf("could not read %q: %w", crlPath, err)
 		}
 		fmt.Fprintf(tw, "CRL:\tnumber %s, %d revoked, updated %s, next update %s\n", crl.Number,
-			len(crl.RevokedCertificateEntries), crl.ThisUpdate.UTC().Format(DisplayTimeFormat),
-			crl.NextUpdate.UTC().Format(DisplayTimeFormat))
+			len(crl.RevokedCertificateEntries), crl.ThisUpdate.Local().Format(DisplayTimeFormat),
+			crl.NextUpdate.Local().Format(DisplayTimeFormat))
 	}
 	crls, err := LoadCRLDatabase(signingDir)
 	if err != nil {
@@ -354,7 +351,7 @@ func ShowInfo(w io.Writer, caDir string) error {
 
 	if issuingCA == "" {
 		var names []string
-		dirs, _ := os.ReadDir(caDir)
+		dirs, _ := simpleca.FS.ReadDir(caDir)
 		for _, d := range dirs {
 			if d.IsDir() && simpleca.FileExists(filepath.Join(caDir, d.Name(), "ca_cert.pem")) {
 				names = append(names, d.Name())
@@ -395,7 +392,7 @@ func ListCerts(w io.Writer, caDir string, statuses []string) error {
 		}
 		revoked, reason := "-", "-"
 		if !r.Revoked.IsZero() {
-			revoked = r.Revoked.UTC().Format(DisplayTimeFormat)
+			revoked = r.Revoked.Local().Format(DisplayTimeFormat)
 		}
 		if r.Reason != "" {
 			reason = r.Reason
@@ -404,7 +401,7 @@ func ListCerts(w io.Writer, caDir string, statuses []string) error {
 		if path, ok := keys[r.Serial]; ok {
 			key = KeyStatus(path)
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", status, r.Expires.UTC().Format(DisplayTimeFormat), revoked, reason, key,
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", status, r.Expires.Local().Format(DisplayTimeFormat), revoked, reason, key,
 			simpleca.Printable(r.Serial), simpleca.Printable(r.Subject))
 	}
 	return tw.Flush()
@@ -418,8 +415,12 @@ func KeyFiles(dir string) map[string]string {
 	for serial, path := range CertFiles(dir) {
 		keys[serial] = strings.TrimSuffix(path, "_cert.pem") + "_key.pem"
 	}
-	issuing, _ := filepath.Glob(filepath.Join(dir, "*", "ca_cert.pem"))
-	for _, path := range issuing {
+	entries, _ := simpleca.FS.ReadDir(dir)
+	for _, e := range entries {
+		path := filepath.Join(dir, e.Name(), "ca_cert.pem")
+		if !e.IsDir() || !simpleca.FileExists(path) {
+			continue
+		}
 		if cert, err := simpleca.LoadCert(path); err == nil {
 			keys[SerialHex(cert.SerialNumber)] = filepath.Join(filepath.Dir(path), "ca_key.pem")
 		}
@@ -430,12 +431,14 @@ func KeyFiles(dir string) map[string]string {
 // CertFiles returns the certificate files NAME_cert.pem of the CA directory dir, besides that of
 // the CA, by the serial numbers of the certificates they hold.
 func CertFiles(dir string) map[string]string {
-	paths, _ := filepath.Glob(filepath.Join(dir, "*_cert.pem"))
+	entries, _ := simpleca.FS.ReadDir(dir)
 	files := map[string]string{}
-	for _, path := range paths {
-		if name := filepath.Base(path); name == "ca_cert.pem" || BackupCertRE.MatchString(name) {
+	for _, e := range entries {
+		name := e.Name()
+		if !strings.HasSuffix(name, "_cert.pem") || name == "ca_cert.pem" || BackupCertRE.MatchString(name) {
 			continue
 		}
+		path := filepath.Join(dir, name)
 		if cert, err := simpleca.LoadCert(path); err == nil {
 			files[SerialHex(cert.SerialNumber)] = path
 		}

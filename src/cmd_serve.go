@@ -23,13 +23,16 @@
 package main
 
 import (
-	"errors"
+	"context"
 	"fmt"
 	"log"
 	"log/slog"
 	"net/netip"
 	"os"
+	"os/signal"
 	"path/filepath"
+	"sync"
+	"syscall"
 	"time"
 
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca"
@@ -39,8 +42,23 @@ import (
 
 // ---- serve ------------------------------------------------------------------
 
-// runServe runs serve until it fails or is interrupted.
+/*
+runServe runs serve until it fails, or until SIGINT (Ctrl-C) or SIGTERM stops it; the first signal
+stops it as runServeContext does, and a second one during that stop ends the process at once.
+*/
 func runServe(args []string) error {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	context.AfterFunc(ctx, func() { stop() })
+	return runServeContext(ctx, args)
+}
+
+/*
+runServeContext runs serve with args until it fails or ctx is done; then it stops accepting
+connections, waits for the requests in progress, the ACME validations and a purge of the expired
+tokens, and returns nil.
+*/
+func runServeContext(ctx context.Context, args []string) error {
 	fs := cli.NewFlagSet("serve", "",
 		"Serves the certificates and CRLs of the root CA of the CA in --ca-dir and of its issuing CAs\n"+
 			"over HTTP, with the signing API, ACME and, with --webui, the web pages. Encrypted CA keys need\n"+
@@ -73,10 +91,6 @@ func runServe(args []string) error {
 	}
 	if *tlsCert, *tlsKey, err = resolveTLS(*tlsCert, *tlsKey); err != nil {
 		return err
-	}
-	if *docs && docsSite == nil {
-		return errors.New("--docs needs the browser files of serve-markdown's page, which this executable " +
-			"was built without; see docs/development.md")
 	}
 	for option, dir := range map[string]string{"--downloads": *downloads, "--packages": *packages} {
 		if info, err := os.Stat(dir); dir != "" && (err != nil || !info.IsDir()) {
@@ -112,6 +126,11 @@ func runServe(args []string) error {
 	if err := oidc.Check(rootDir, cfg); err != nil {
 		return err
 	}
+	if *docs {
+		if _, err := docsPages(docsSite); err != nil {
+			return fmt.Errorf("--docs: %w", err)
+		}
+	}
 	option := "--trusted-proxy"
 	if !given["trusted-proxy"] {
 		proxies, option = cfg.Serve.TrustedProxies, fmt.Sprintf("serve.trusted_proxies of %q", cfg.Path)
@@ -144,18 +163,20 @@ func runServe(args []string) error {
 	log.SetFlags(0)
 	log.SetOutput(logWriter{})
 
-	return runHTTPServer(newServeMux(rootDir, *docs, *webui), *address, *port, *tlsCert, *tlsKey, func(origin string) {
+	mux := newServeMux(rootDir, *docs, *webui)
+	var purging sync.WaitGroup
+	purge, endPurge := context.WithCancel(ctx)
+	defer endPurge()
+	err = runHTTPServer(ctx, mux, *address, *port, *tlsCert, *tlsKey, func(origin string) {
 		slog.Info("serve.start", "version", version(), "root", rootDir, "origin", origin, "request_log", requestLog)
 		pages := [][2]string{{"index", "/"}}
 		if *webui {
 			pages = append(pages, [2]string{"tokens", tokensPath}, [2]string{"certificates", certsPath},
 				[2]string{"secrets", secretsPath}, [2]string{"audit", auditPagePath})
 		}
-		if *docs && docsSite != nil {
+		pages = append(pages, [2]string{"help", helpPath})
+		if *docs {
 			pages = append(pages, [2]string{"docs", docsPath})
-		}
-		if helpSite != nil {
-			pages = append(pages, [2]string{"help", helpPath})
 		}
 		if downloadsDir != "" {
 			pages = append(pages, [2]string{"downloads", downloadsPath})
@@ -178,7 +199,7 @@ func runServe(args []string) error {
 		if cfg.Tokens.KeepExpired == "" {
 			return
 		}
-		go func() {
+		purging.Go(func() {
 			for {
 				for _, id := range simpleca.CAIDs(rootDir) {
 					d := filepath.Join(rootDir, id)
@@ -189,8 +210,22 @@ func runServe(args []string) error {
 						simpleca.Audit(d, "token.purge", "count", n, "via", "serve")
 					}
 				}
-				time.Sleep(tokensPurgeInterval)
+				select {
+				case <-purge.Done():
+					return
+				case <-time.After(tokensPurgeInterval):
+				}
 			}
-		}()
+		})
 	})
+
+	// The work started by the requests and the purge of the tokens finish before serve returns.
+	endPurge()
+	purging.Wait()
+	mux.acme.Wait()
+	if err != nil {
+		return err
+	}
+	slog.Info("serve.stop", "root", rootDir, "cause", context.Cause(ctx).Error())
+	return nil
 }

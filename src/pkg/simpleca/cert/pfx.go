@@ -27,6 +27,7 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 
@@ -50,7 +51,18 @@ func MakePFX(certPath, caDir, password string, force bool) error {
 	if err != nil {
 		return err
 	}
-	if err := simpleca.WritePrivateFile(pfxPath, pfxBytes); err != nil {
+	flag := os.O_WRONLY | os.O_CREATE | os.O_TRUNC
+	if !force {
+		flag |= os.O_EXCL
+	}
+	f, err := simpleca.FS.OpenFile(pfxPath, flag, simpleca.PrivateMode())
+	if errors.Is(err, os.ErrExist) {
+		return fmt.Errorf("%q already exists; use --force to overwrite it", pfxPath)
+	}
+	if err != nil {
+		return err
+	}
+	if err := commit(f, pfxBytes); err != nil {
 		return err
 	}
 	fmt.Println("done.")

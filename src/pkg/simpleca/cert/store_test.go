@@ -26,6 +26,7 @@ import (
 	"bytes"
 	"crypto/x509"
 	"encoding/pem"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -37,6 +38,8 @@ import (
 	"time"
 
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca"
+	"github.com/skoszewski/simple-storage"
+	"github.com/skoszewski/simple-storage/files/localfs"
 )
 
 func TestConcurrentCRLs(t *testing.T) {
@@ -58,10 +61,6 @@ func TestConcurrentCRLs(t *testing.T) {
 		if err := os.Remove(path); err != nil {
 			t.Fatalf("ca create wrote no DER file: %v", err)
 		}
-	}
-	// A lock file left behind does not hold the lock.
-	if err := os.WriteFile(numberPath+".lock", []byte("999999999\n"), 0o600); err != nil {
-		t.Fatal(err)
 	}
 	// The CA has made CRL 1, so the next number is 2.
 	readCRL := func() int64 {
@@ -147,17 +146,28 @@ func TestConcurrentCRLs(t *testing.T) {
 		t.Errorf("ca_cert.crt is not the DER of the CA certificate: %v", err)
 	}
 
-	// The certificate database is read under its lock: a CRL is not made while a writer holds it.
-	wait := simpleca.TokensLockWait
-	simpleca.TokensLockWait = 100 * time.Millisecond
-	defer func() { simpleca.TokensLockWait = wait }()
-	unlock, err := simpleca.LockFile(filepath.Join(caDir, DatabaseFile))
+	// The certificate database is read as it was committed, also while a writer holds its lock;
+	// a CRL is made while no other holds the lock of crl.pem.
+	savedFS, opts := simpleca.FS, simpleca.FileOptions
+	opts.LockTimeout = 100 * time.Millisecond
+	simpleca.FS = localfs.NewOS(opts)
+	defer func() { simpleca.FS = savedFS }()
+	held, err := simpleca.FS.OpenFile(filepath.Join(caDir, DatabaseFile), os.O_RDWR, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer unlock()
-	if err := MakeCRL(caDir, 30); err == nil || !strings.Contains(err.Error(), "is locked by process") {
-		t.Errorf("MakeCRL while %s is locked: %v, want a lock error", DatabaseFile, err)
+	if err := MakeCRL(caDir, 30); err != nil {
+		t.Errorf("MakeCRL while %s is locked: %v", DatabaseFile, err)
+	}
+	if err := held.Discard(); err != nil {
+		t.Fatal(err)
+	}
+	if held, err = simpleca.FS.OpenFile(filepath.Join(caDir, "crl.pem"), os.O_RDWR, 0); err != nil {
+		t.Fatal(err)
+	}
+	defer held.Discard()
+	if err := MakeCRL(caDir, 30); err == nil || !strings.Contains(err.Error(), "held by process") {
+		t.Errorf("MakeCRL while crl.pem is locked: %v, want a lock error", err)
 	}
 }
 
@@ -179,46 +189,49 @@ func TestDERFileLinks(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// A link to a PEM file gives way to the DER file; any other link stays.
-	link("ca_cert.pem", derCert)
+	// A link at a DER file, to a PEM file of the CA or to a file elsewhere, stops the CRL before
+	// anything is written.
 	published := filepath.Join(publishDir, "crl.crl")
 	if err := os.Rename(derCRL, published); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(published, derCRL); err != nil {
-		t.Fatal(err)
-	}
-	for _, target := range []string{"", "crl.pem"} {
-		if target != "" {
-			link(target, derCRL)
+	for _, tt := range []struct{ path, target string }{
+		{derCert, "ca_cert.pem"},
+		{derCRL, published},
+		{derCRL, "crl.pem"},
+	} {
+		link(tt.target, tt.path)
+		before := map[string][]byte{}
+		for _, name := range []string{"crl.pem", "crl-db.json", "ca_cert.pem"} {
+			b, err := os.ReadFile(filepath.Join(caDir, name))
+			if err != nil {
+				t.Fatal(err)
+			}
+			before[name] = b
+		}
+		if err := MakeCRL(caDir, 30); !errors.Is(err, storage.ErrSymlink) || !strings.Contains(err.Error(), tt.path) {
+			t.Errorf("MakeCRL with %s linked to %s: %v, want ErrSymlink naming it", tt.path, tt.target, err)
+		}
+		for name, b := range before {
+			if after, _ := os.ReadFile(filepath.Join(caDir, name)); !bytes.Equal(after, b) {
+				t.Errorf("%s changed by the refused CRL", name)
+			}
+		}
+		if info, err := os.Lstat(tt.path); err != nil || info.Mode()&os.ModeSymlink == 0 {
+			t.Errorf("the link %s: %v, %v, want it kept", tt.path, info, err)
+		}
+		// With the link replaced by a file the CRL is made again.
+		if err := os.Remove(tt.path); err != nil {
+			t.Fatal(err)
 		}
 		if err := MakeCRL(caDir, 30); err != nil {
 			t.Fatal(err)
 		}
-		caCert, err := simpleca.LoadCert(filepath.Join(caDir, "ca_cert.pem"))
-		if err != nil {
-			t.Fatalf("ca_cert.pem is lost: %v", err)
-		}
-		if b, err := os.ReadFile(derCert); err != nil || !bytes.Equal(b, caCert.Raw) {
-			t.Errorf("ca_cert.crt is not the DER of the CA certificate: %v", err)
-		}
-		if b, err := os.ReadFile(filepath.Join(caDir, "crl.pem")); err != nil || !bytes.HasPrefix(b, []byte("-----BEGIN X509 CRL-----")) {
-			t.Errorf("crl.pem is not a PEM CRL: %v", err)
-		}
-		b, err := os.ReadFile(derCRL)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := x509.ParseRevocationList(b); err != nil {
-			t.Errorf("crl.crl is not a DER CRL: %v", err)
-		}
-		info, err := os.Lstat(derCRL)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if isLink := info.Mode()&os.ModeSymlink != 0; isLink != (target == "") {
-			t.Errorf("crl.crl linked to %q: a link %v", target, isLink)
-		}
+	}
+	if b, err := os.ReadFile(derCRL); err != nil {
+		t.Fatal(err)
+	} else if _, err := x509.ParseRevocationList(b); err != nil {
+		t.Errorf("crl.crl is not a DER CRL: %v", err)
 	}
 }
 

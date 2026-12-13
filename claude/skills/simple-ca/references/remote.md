@@ -11,6 +11,7 @@ at `URL/NAME`. The client needs that URL and a credential made on the CA host (s
 - Exchanging a setup code
 - A certificate with request-cert
 - A certificate for your own CSR: the signing API
+- CRLs made by serve
 - A certificate by ACME
 - Describing a token remotely
 - The token and certificate pages' APIs
@@ -126,6 +127,14 @@ CA keeps a copy as `name_cert.pem`.
 `POST CA_URL/api/sign-ca` with a `sign-ca` token signs a CA certificate (path length 0) for
 another PKI; the body is `csr`, `name`, `days` only, and the request needs a CN.
 
+## CRLs made by serve
+
+`POST CA_URL/api/crl` with a `crl` token of that CA makes its CRL; the body is `{}`, `days`
+(default `days.crl` of `simple-ca.json`, else 30) and, at the root CA URL alone, `"all": true` for
+every CA. The answer is `{"crls": [{"ca", "number", "next_update"}]}`, `ca` empty for the root
+CA. `simple-ca crl create --ca-url CA_URL [--all]` makes the call with the token of
+`SIMPLE_CA_TOKEN` or `--token-file`.
+
 ## A certificate by ACME
 
 When the operator set `acme.domains`, any ACME client gets server certificates for names in those
@@ -153,8 +162,9 @@ simple-ca token describe --ca-url https://pki.example.com --json --stdin < deplo
 An argument with a `.` or `/` is a file. `--ca-url` sends the token to `POST /api/token-describe`,
 which answers the CA, its subject, the `status` (`valid`, `expired`, `revoked`, `pending`,
 `refused`) and the token's entry. `--local` sends nothing: it checks the signature against
-`URL/jwks.json` (published only when the CA has `federation.issuer`, and never for a CA with an
-ML-DSA key, whose tokens `--local` cannot check) and describes the JWT alone.
+`URL/jwks.json` (published only when the CA has an `https` issuer, of its
+`federation-config.json` or `ca_publish_base_url`, and never for a CA with an ML-DSA key, whose
+tokens `--local` cannot check) and describes the JWT alone.
 Without any CA option, the JWT is described with a note that the signature is not checked.
 
 ## The token and certificate pages' APIs

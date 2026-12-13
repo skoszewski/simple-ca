@@ -61,12 +61,12 @@ func runTokenCreate(args []string) error {
 	localhost := fs.Bool("localhost", false, "allow the name localhost and the IP address 127.0.0.1")
 	var fed tokens.TokenFederate
 	fs.StringVar(&fed.Type, "federate-type", "", "token `type` of the JWTs of the scope federate: google, azure or a type of\n"+
-		"federation.types of simple-ca.json")
+		"federation-config.json of the CA")
 	fs.StringVar(&fed.Audience, "audience", "", "`audience` of the JWTs of the scope federate, in place of that of the token type")
 	fs.Func("claim", "`name=value` claim of the JWTs of the scope federate, a string; may be specified\n"+
 		"multiple times", claimFlag(&fed.Claims))
 	var scopes, certTypes, domains, ips, clients []string
-	fs.Func("scope", "`scope` of the token: sign, sign-ca, tokens, certs, audit, secrets, federate, or * for\n"+
+	fs.Func("scope", "`scope` of the token: sign, sign-ca, tokens, certs, crl, audit, secrets, federate, or * for\n"+
 		"all but sign-ca; sign-ca only for an issuing CA of path length 1; may be specified multiple\n"+
 		"times (default: sign)", func(s string) error {
 		scopes = append(scopes, s)
@@ -190,7 +190,7 @@ func runTokenIssue(args []string) error {
 			"--ca-dir, for workload identity federation; it is not stored. An encrypted CA key needs its passphrase.")
 	caDir := fs.String("ca-dir", "", "CA `directory`, root or issuing CA")
 	var fed tokens.TokenFederate
-	fs.StringVar(&fed.Type, "token-type", "", "token `type`: google, azure or a type of federation.types of simple-ca.json")
+	fs.StringVar(&fed.Type, "token-type", "", "token `type`: google, azure or a type of federation-config.json of the CA")
 	fs.StringVar(&fed.Audience, "audience", "", "`audience` of the JWT, in place of that of the token type")
 	fs.Func("claim", "`name=value` claim of the JWT, a string; may be specified multiple times", claimFlag(&fed.Claims))
 	valid := cli.DurationVar(fs, "valid", 0, "validity `period` of the JWT, such as 30 (minutes) or 8h, at most the max_valid of\n"+
@@ -225,11 +225,18 @@ func runTokenIssue(args []string) error {
 	if err != nil {
 		return err
 	}
-	federation, err := fed.Resolve(cfg, caID, name)
+	caKey, err := simpleca.LoadKey(caKeyPath)
 	if err != nil {
 		return err
 	}
-	caKey, err := simpleca.LoadKey(caKeyPath)
+	if err := tokens.CheckFederationKey(caKey.Public()); err != nil {
+		return err
+	}
+	fc, err := tokens.LoadFederation(dir)
+	if err != nil {
+		return err
+	}
+	federation, err := fed.Resolve(fc, cfg, caID, name)
 	if err != nil {
 		return err
 	}
@@ -414,8 +421,8 @@ func runTokenDescribe(args []string) error {
 			}
 			if err := client.Get(jwksURL, &set); err != nil {
 				if e, ok := errors.AsType[*client.StatusError](err); ok && e.Code == http.StatusNotFound {
-					return fmt.Errorf("%q is not found: serve publishes the JWKS of a CA with federation.issuer of simple-ca.json "+
-						"and an RSA or EC key", jwksURL)
+					return fmt.Errorf("%q is not found: serve publishes the JWKS of a CA with an https issuer, "+
+						"from federation-config.json of the CA or ca_publish_base_url, and an RSA or EC key", jwksURL)
 				}
 				return err
 			}
@@ -493,14 +500,14 @@ func runTokenDescribe(args []string) error {
 		}
 		return enc.Encode(described)
 	}
-	var attributes [][2]string
+	var attributes []tokenAttribute
 	var subject *string
 	if other != nil {
 		attributes, subject = other.attributes(now), other.Subject
 	} else {
 		attributes = describeToken(described.Token, limits)
 		if described.Status == "refused" {
-			attributes[1][1] = "refused: the token was renewed, revoked or removed"
+			attributes[1] = tokenAttribute{Label: "Status", Value: "refused: the token was renewed, revoked or removed"}
 		}
 		subject = described.Subject
 	}
@@ -512,11 +519,11 @@ func runTokenDescribe(args []string) error {
 		case jwksURL != "":
 			signature = "valid, of a key of " + jwksURL
 		}
-		attributes = append(attributes, [2]string{"Signature", signature})
+		attributes = append(attributes, tokenAttribute{Label: "Signature", Value: signature})
 	}
 	tw := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
 	for _, a := range attributes {
-		fmt.Fprintf(tw, "%s:\t%s\n", simpleca.Printable(a[0]), simpleca.Printable(a[1]))
+		fmt.Fprintf(tw, "%s:\t%s\n", simpleca.Printable(a.Label), simpleca.Printable(a.String()))
 	}
 	return tw.Flush()
 }
@@ -530,10 +537,10 @@ type jwtDescription struct {
 	Claims  map[string]json.RawMessage `json:"claims"`
 }
 
-// attributes returns the attributes of the JWT j, each a label and a value, as token describe
-// shows them at the time now: its issuer, subject, audience and ID, its status from exp, its issue
-// and not-before times, its other claims, and the algorithm and the key ID of its header.
-func (j *jwtDescription) attributes(now time.Time) [][2]string {
+// attributes returns the attributes of the JWT j as token describe shows them at the time now: its
+// issuer, subject, audience and ID, its status from exp, its issue and not-before times, its other
+// claims, and the algorithm and the key ID of its header.
+func (j *jwtDescription) attributes(now time.Time) []tokenAttribute {
 	text := func(raw json.RawMessage) string {
 		var s string
 		var list []string
@@ -548,42 +555,43 @@ func (j *jwtDescription) attributes(now time.Time) [][2]string {
 		}
 		return string(raw)
 	}
-	at := func(raw json.RawMessage) string {
+	// A claim of a time is a number of seconds; any other value is shown as text.
+	at := func(label, prefix string, raw json.RawMessage) tokenAttribute {
 		var seconds float64
 		if json.Unmarshal(raw, &seconds) != nil {
-			return text(raw)
+			return tokenAttribute{Label: label, Value: prefix + text(raw)}
 		}
-		return time.Unix(int64(seconds), 0).UTC().Format(cert.DisplayTimeFormat)
+		return tokenAttribute{Label: label, Value: prefix, At: time.Unix(int64(seconds), 0)}
 	}
-	var attributes [][2]string
+	var attributes []tokenAttribute
 	for _, a := range [][2]string{{"iss", "Issuer"}, {"sub", "Subject"}, {"aud", "Audience"}, {"jti", "ID"}} {
 		if raw, ok := j.Claims[a[0]]; ok {
-			attributes = append(attributes, [2]string{a[1], text(raw)})
+			attributes = append(attributes, tokenAttribute{Label: a[1], Value: text(raw)})
 		}
 	}
-	status := "no expiry"
+	status := tokenAttribute{Label: "Status", Value: "no expiry"}
 	if exp, ok := j.Claims["exp"]; ok {
 		var seconds float64
 		if json.Unmarshal(exp, &seconds) == nil && now.Unix() >= int64(seconds) {
-			status = "expired at " + at(exp)
+			status = at("Status", "expired at ", exp)
 		} else {
-			status = "valid until " + at(exp)
+			status = at("Status", "valid until ", exp)
 		}
 	}
-	attributes = append(attributes, [2]string{"Status", status})
+	attributes = append(attributes, status)
 	for _, a := range [][2]string{{"iat", "Issued"}, {"nbf", "Not before"}} {
 		if raw, ok := j.Claims[a[0]]; ok {
-			attributes = append(attributes, [2]string{a[1], at(raw)})
+			attributes = append(attributes, at(a[1], "", raw))
 		}
 	}
 	for _, name := range slices.Sorted(maps.Keys(j.Claims)) {
 		if !slices.Contains([]string{"iss", "sub", "aud", "jti", "exp", "iat", "nbf"}, name) {
-			attributes = append(attributes, [2]string{"Claim " + name, text(j.Claims[name])})
+			attributes = append(attributes, tokenAttribute{Label: "Claim " + name, Value: text(j.Claims[name])})
 		}
 	}
 	for _, a := range [][2]string{{"alg", "Algorithm"}, {"kid", "Key ID"}} {
 		if raw, ok := j.Header[a[0]]; ok {
-			attributes = append(attributes, [2]string{a[1], text(raw)})
+			attributes = append(attributes, tokenAttribute{Label: a[1], Value: text(raw)})
 		}
 	}
 	return attributes

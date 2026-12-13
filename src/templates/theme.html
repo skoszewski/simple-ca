@@ -115,15 +115,19 @@
     </style>
     {{- end}}
     <script src="/assets/webui/theme.js"></script>
+    <script src="/assets/webui/time.js"></script>
     <script src="{{tailwind}}"></script>
 {{- end}}
+
+{{/* A time, in UTC, that time.js shows in the local time zone of the browser. */}}
+{{define "time"}}<time datetime="{{.UTC.Format "2006-01-02T15:04:05Z07:00"}}">{{.UTC.Format "2006-01-02 15:04:05 MST"}}</time>{{end}}
 
 {{/* The version of simple-ca, below the content of every page, with the switch of the theme. */}}
 {{define "version" -}}
       <p class="mt-6 flex items-center justify-center gap-3 text-xs text-muted">
         <span>simple-ca {{version}}</span>
         {{- with helpLink}}
-        <a class="hover:text-ink hover:underline" href="{{.}}" target="_blank" rel="noopener">Signing help</a>
+        <a class="hover:text-ink hover:underline" href="{{.}}">Signing help</a>
         {{- end}}
         {{- with docsLink}}
         <a class="hover:text-ink hover:underline" href="{{.}}" target="_blank" rel="noopener">Documentation</a>

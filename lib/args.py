@@ -42,12 +42,12 @@ def _parser():
                                      allow_abbrev=False)
 
     action(actions, "build", "build the programs to bin/", target)
+    action(actions, "docs", "write the pages of the guides of docs/ to src/docs/")
     trust = action(actions, "trust", "build simple-ca-trust", target)
     trust.add_argument("--self-contained", action="store_true", help="the Windows version carries the .NET runtime")
     action(actions, "test", "run the tests", target)
     action(actions, "check", "check the formatting, vet and run the tests", target)
     action(actions, "clean", "remove the build files", target)
-    action(actions, "assets", "download the browser files of the /help/ and /docs/ pages", target)
 
     docker = action(actions, "docker", "build or push the container images")
     subcommands = docker.add_subparsers(dest="subcommand", metavar="build|push", required=True)

@@ -23,8 +23,8 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+	"time"
 
-	"github.com/skoszewski/serve-markdown/v3/render"
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca"
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca/cert"
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca/cli"
@@ -95,9 +95,10 @@ func TestServe(t *testing.T) {
 		`<span class="whitespace-nowrap">` + cert.ColonHex(fingerprint[:8]) + `:</span><span class="whitespace-nowrap">` +
 			cert.ColonHex(fingerprint[8:16]) + `:</span><span class="whitespace-nowrap">` + cert.ColonHex(fingerprint[16:24]) +
 			`:</span><span class="whitespace-nowrap">` + cert.ColonHex(fingerprint[24:]) + `</span>`,
-		"RSA 4096 bits", issuing.NotBefore.UTC().Format(cert.DisplayTimeFormat), "3650 days left",
+		"RSA 4096 bits", `<time datetime="` + issuing.NotBefore.UTC().Format(time.RFC3339) + `">` +
+			issuing.NotBefore.UTC().Format(cert.DisplayTimeFormat) + "</time>", "3650 days left",
 		`bg-warn text-warn-ink">10 days left`, `href="/ca_cert.crt"`, `href="/issuing-ca/ca_cert.pem"`,
-		"<dd>number 1, 0 revoked, next update ", `href="/issuing-ca/crl.crl"`, `<script src="` + tailwindPath + `">`,
+		"<dd>number 1, 0 revoked, next update <time datetime=\"", `href="/issuing-ca/crl.crl"`, `<script src="` + tailwindPath + `">`,
 		`<button type="button" data-info="info-1"`, `<dialog id="info-1"`, `<script src="/assets/webui/index.js">`} {
 		if !strings.Contains(string(page), s) {
 			t.Fatalf("the index page lacks %q:\n%s", s, page)
@@ -392,19 +393,38 @@ func TestHelpPage(t *testing.T) {
 		return resp.StatusCode, string(body)
 	}
 
-	// Without the page's browser files there is no help, and nothing links to it.
-	saved := helpSite
-	t.Cleanup(func() { helpSite = saved })
-	helpSite = nil
+	// The help is a page at /help/ with the origin of the request in its commands, linked from the
+	// index page and the form, and /help redirects to it.
 	without := httptest.NewServer(newServeMux(caDir, false, false))
 	defer without.Close()
-	if status, _ := get(without, "/help/"); status != http.StatusNotFound {
-		t.Errorf("/help/ without the assets: status %d, want 404", status)
-	}
-	for _, path := range []string{"/", "/sign"} {
-		if _, body := get(without, path); strings.Contains(body, helpPath) {
-			t.Errorf("%s links to %s without the assets", path, helpPath)
+	status, page := get(without, "/help/")
+	for _, want := range []string{"SERVER=" + without.URL + "\n", "CA_URL=" + without.URL + "\n",
+		"API=" + without.URL + "/api/sign\n", "curl -s " + without.URL + "/ca_bundle.pem",
+		"<title>Requesting a certificate - Test CA - simple-ca</title>", `id="errors"`, `href="#errors"`,
+		`id="without-the-command-line"`, `href="#without-the-command-line"`, `data-copy="SERVER=` + without.URL,
+		"/assets/webui/copy.js"} {
+		if status != http.StatusOK || !strings.Contains(page, want) {
+			t.Errorf("/help/: status %d, want 200 with %q", status, want)
 		}
+	}
+	for _, path := range []string{"/", "/sign", "/help/"} {
+		if _, body := get(without, path); !strings.Contains(body, `href="/help/">Signing help</a>`) {
+			t.Errorf("%s does not link to /help/ in the same tab", path)
+		}
+	}
+	noRedirect := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	if resp, err := noRedirect.Get(without.URL + "/help"); err != nil || resp.StatusCode != http.StatusTemporaryRedirect ||
+		resp.Header.Get("Location") != helpPath {
+		t.Errorf("/help: %v, want a redirect to %s", err, helpPath)
+	} else {
+		resp.Body.Close()
+	}
+	if status, _ := get(without, "/help/index.md"); status != http.StatusNotFound {
+		t.Errorf("/help/index.md: status %d, want 404", status)
+	}
+	// The routes of the CAs stand beside the help.
+	if status, _ := get(without, "/ca_cert.pem"); status != http.StatusOK {
+		t.Errorf("/ca_cert.pem beside /help/: status %d, want 200", status)
 	}
 
 	// The token and certificate pages are served with webui alone. The index page links to no page
@@ -439,61 +459,91 @@ func TestHelpPage(t *testing.T) {
 		}
 	}
 
-	// With them, the help is a page at /help/, linked from the index page and the form.
-	pages, err := fs.Sub(helpPages, "help")
-	if err != nil {
-		t.Fatal(err)
+	// The guides are served with --docs alone, from the pages of docsSite, and the pages link to them.
+	site := docsSite
+	t.Cleanup(func() { docsSite = site })
+	docsSite = fstest.MapFS{
+		"index.html": {Data: []byte(`<!doctype html><title>Guides - {{.Title}} - simple-ca</title>{{template "theme" .Theme}}` +
+			`<ul><li><a href="usage.html">Usage</a></li></ul>{{template "version"}}<script src="/assets/webui/copy.js"></script>`)},
+		"usage.html": {Data: []byte(`<!doctype html><title>Usage - {{.Title}} - simple-ca</title>{{template "theme" .Theme}}` +
+			`<h2 id="ca-create">ca create</h2><pre>{{"{{"}}.Name}}</pre>{{template "version"}}`)},
+		"workload-identity/google.html": {Data: []byte(`<title>Google</title><p>federation</p>`)},
 	}
-	helpSite = render.New(pages, render.Options{Prefix: helpPath, Search: render.IndexSearch{"index.md"},
-		Assets: fstest.MapFS{"page.js": {Data: []byte("// page")}}})
-	with := httptest.NewServer(newServeMux(caDir, false, false))
-	defer with.Close()
-	if status, page := get(with, "/help/"); status != http.StatusOK || !strings.Contains(page, `src="/help/_/assets/page.js"`) {
-		t.Errorf("/help/: status %d, want the page shell:\n%s", status, page)
-	}
-	if status, body := get(with, "/help/_/content?path=%2Fhelp%2F"); status != http.StatusOK ||
-		!strings.Contains(body, `"title":"Requesting a certificate"`) || !strings.Contains(body, "## With request-cert") ||
-		!strings.Contains(body, "### Send the request") {
-		t.Errorf("/help/ content: status %d, want the help:\n%s", status, body)
-	}
-	for _, path := range []string{"/", "/sign"} {
-		if _, body := get(with, path); !strings.Contains(body, `href="/help/"`) {
-			t.Errorf("%s does not link to /help/", path)
-		}
-	}
-	// The routes of the CAs stand beside the help.
-	if status, _ := get(with, "/ca_cert.pem"); status != http.StatusOK {
-		t.Errorf("/ca_cert.pem beside /help/: status %d, want 200", status)
-	}
-	// The guides are served, and linked from the index page, with serve --docs alone.
-	if status, _ := get(with, "/docs/"); status != http.StatusNotFound {
+	if status, _ := get(without, "/docs/"); status != http.StatusNotFound {
 		t.Errorf("/docs/ without --docs: status %d, want 404", status)
 	}
-	if _, body := get(with, "/"); strings.Contains(body, `href="/docs/"`) {
-		t.Error("the index page links to /docs/ without --docs")
-	}
-	guides, err := fs.Sub(docsPages, "docs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	savedDocs := docsSite
-	t.Cleanup(func() { docsSite = savedDocs })
-	docsSite = render.New(guides, render.Options{Prefix: docsPath, Search: render.IndexSearch{"usage.md"},
-		Menu: docsMenu, List: render.DefaultList, Assets: fstest.MapFS{"page.js": {Data: []byte("// page")}}})
-	withDocs := httptest.NewServer(newServeMux(caDir, true, false))
-	defer withDocs.Close()
-	status, page := get(withDocs, "/docs/")
-	if status != http.StatusOK || !strings.Contains(page, `<a href="/docs/usage.md" class="current">Usage</a>`) ||
-		!strings.Contains(page, `<a href="/docs/signing-api.md">Signing API</a>`) {
-		t.Errorf("/docs/: status %d, want the page shell with the menu of the guides:\n%s", status, page)
-	}
-	for _, name := range []string{"usage.md", "serve.md", "acme.md", "signing-api.md", "development.md"} {
-		if status, body := get(withDocs, "/docs/_/content?path=%2Fdocs%2F"+name); status != http.StatusOK ||
-			strings.Contains(body, `"error":"`) {
-			t.Errorf("/docs/%s: status %d, want the guide:\n%s", name, status, body)
+	for _, path := range []string{"/", "/sign", "/help/"} {
+		if _, body := get(without, path); strings.Contains(body, `href="/docs/"`) {
+			t.Errorf("%s links to the guides without --docs", path)
 		}
 	}
-	if _, body := get(withDocs, "/"); !strings.Contains(body, `href="/docs/"`) {
-		t.Error("the index page does not link to /docs/ with --docs")
+	withDocs := httptest.NewServer(newServeMux(caDir, true, false))
+	defer withDocs.Close()
+	for path, wants := range map[string][]string{
+		"/docs/":                              {"<title>Guides - Test CA - simple-ca</title>", `href="usage.html"`, "/assets/webui/copy.js"},
+		"/docs/usage.html":                    {"<title>Usage - Test CA - simple-ca</title>", `id="ca-create"`, "<pre>{{.Name}}</pre>"},
+		"/docs/workload-identity/google.html": {"<p>federation</p>"},
+		"/assets/webui/outline.js":            {"outlineMark"},
+	} {
+		status, body := get(withDocs, path)
+		for _, want := range wants {
+			if status != http.StatusOK || !strings.Contains(body, want) {
+				t.Errorf("%s with --docs: status %d, want 200 with %q", path, status, want)
+			}
+		}
+	}
+	for _, path := range []string{"/docs/missing.html", "/docs/usage.md", "/docs/usage"} {
+		if status, _ := get(withDocs, path); status != http.StatusNotFound {
+			t.Errorf("%s with --docs: status %d, want 404", path, status)
+		}
+	}
+	if resp, err := noRedirect.Get(withDocs.URL + "/docs"); err != nil || resp.StatusCode != http.StatusTemporaryRedirect ||
+		resp.Header.Get("Location") != docsPath {
+		t.Errorf("/docs: %v, want a redirect to %s", err, docsPath)
+	} else {
+		resp.Body.Close()
+	}
+	for _, path := range []string{"/", "/sign", "/help/", "/docs/"} {
+		if _, body := get(withDocs, path); !strings.Contains(body, `href="/docs/" target="_blank" rel="noopener">Documentation</a>`) {
+			t.Errorf("%s does not link to the guides with --docs", path)
+		}
+	}
+	docsSite = fstest.MapFS{"usage.html": {Data: []byte("<p>no index</p>")}}
+	if _, err := docsPages(docsSite); !errors.Is(err, errNoGuides) {
+		t.Errorf("docsPages without index.html: %v, want %v", err, errNoGuides)
+	}
+}
+
+// TestDocsEmbedded renders every page of the guides embedded by ./build.py docs, each with the menu of
+// the guides, when there are any.
+func TestDocsEmbedded(t *testing.T) {
+	if _, err := fs.Stat(docsSite, "index.html"); err != nil {
+		t.Skip("no guides embedded; ./build.py docs writes them")
+	}
+	pages, err := docsPages(docsSite)
+	if err != nil {
+		t.Fatalf("docsPages: %v", err)
+	}
+	caDir := t.TempDir()
+	if err := cert.MakeCA(caDir, "Test CA", 3650, "", "", "rsa"); err != nil {
+		t.Fatalf("makeCA: %v", err)
+	}
+	server := httptest.NewServer(newServeMux(caDir, true, false))
+	defer server.Close()
+	for name := range pages {
+		path := docsPath + name
+		if name == "index.html" {
+			path = docsPath
+		}
+		resp, err := http.Get(server.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), `<nav aria-label="Guides"`) ||
+			!strings.Contains(string(body), `aria-current="page"`) {
+			t.Errorf("%s: status %d, want the page of the guide with the menu marking it", path, resp.StatusCode)
+		}
 	}
 }

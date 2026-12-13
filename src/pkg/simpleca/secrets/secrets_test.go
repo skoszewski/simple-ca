@@ -31,12 +31,14 @@ import (
 	"crypto/x509/pkix"
 	"encoding/pem"
 	"errors"
+	"fmt"
 	"math/big"
 	"net/netip"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -162,36 +164,81 @@ func TestSecrets(t *testing.T) {
 	}
 }
 
-// TestSave checks that Save keeps the mode of secrets-db.json, and its content when it fails.
-func TestSave(t *testing.T) {
+// TestUpdate checks that Update keeps the mode of secrets-db.json, drops the expired secrets, and
+// keeps its content when the write fails.
+func TestUpdate(t *testing.T) {
 	dir := t.TempDir()
 	newCA(t, dir, nil, nil)
 	path := filepath.Join(dir, SecretsFile)
-	db := &SecretsDB{Secrets: map[string]*Secret{"first": {Expires: time.Now().Add(time.Hour)}}}
-	if err := db.Save(dir); err != nil {
+	add := func(name string, expires time.Time) func(*SecretsDB) error {
+		return func(db *SecretsDB) error {
+			db.Secrets[name] = &Secret{Expires: expires}
+			return nil
+		}
+	}
+	if err := Update(dir, add("first", time.Now().Add(time.Hour))); err != nil {
+		t.Fatal(err)
+	}
+	if err := Update(dir, add("expired", time.Now().Add(-time.Second))); err != nil {
 		t.Fatal(err)
 	}
 	if runtime.GOOS != "windows" {
 		if err := os.Chmod(path, 0o640); err != nil {
 			t.Fatal(err)
 		}
-		if err := db.Save(dir); err != nil {
+		if err := Update(dir, func(*SecretsDB) error { return nil }); err != nil {
 			t.Fatal(err)
 		}
 		if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o640 {
-			t.Errorf("%s after Save: %v, %v, want mode 640 kept", SecretsFile, info, err)
+			t.Errorf("%s after Update: %v, %v, want mode 640 kept", SecretsFile, info, err)
 		}
 	}
 	// A directory that is not empty at PATH.tmp cannot be replaced, on every system and as root.
 	if err := os.MkdirAll(filepath.Join(path+".tmp", "kept"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	db.Secrets["second"] = &Secret{Expires: time.Now().Add(time.Hour)}
-	if err := db.Save(dir); err == nil {
-		t.Fatal("Save with a directory at PATH.tmp succeeded, want an error")
+	if err := Update(dir, add("second", time.Now().Add(time.Hour))); err == nil {
+		t.Fatal("Update with a directory at PATH.tmp succeeded, want an error")
 	}
 	if read, err := Load(dir); err != nil || len(read.Secrets) != 1 || read.Secrets["first"] == nil {
-		t.Errorf("the secrets after a failed Save: %+v, %v, want the old ones", read, err)
+		t.Errorf("the secrets after a failed Update: %+v, %v, want the first one alone", read, err)
+	}
+}
+
+// TestTakeConcurrent checks that of the takes of one code at once one gets the value and the
+// others ErrUnknown.
+func TestTakeConcurrent(t *testing.T) {
+	root := t.TempDir()
+	newCA(t, root, nil, nil)
+	code, err := Add(root, "once", []byte("value"), time.Hour, nil, "admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const runs = 8
+	results := make(chan error, runs)
+	var wg sync.WaitGroup
+	for range runs {
+		wg.Go(func() {
+			_, _, value, err := Take(root, code, netip.MustParseAddr("127.0.0.1"))
+			if err == nil && string(value) != "value" {
+				err = fmt.Errorf("the value %q", value)
+			}
+			results <- err
+		})
+	}
+	wg.Wait()
+	close(results)
+	taken := 0
+	for err := range results {
+		switch {
+		case err == nil:
+			taken++
+		case !errors.Is(err, ErrUnknown):
+			t.Errorf("Take: %v, want the value or ErrUnknown", err)
+		}
+	}
+	if taken != 1 {
+		t.Errorf("the value was taken %d times, want once", taken)
 	}
 }
 
@@ -202,13 +249,12 @@ func TestSecretTampered(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	db, err := Load(root)
+	err = Update(root, func(db *SecretsDB) error {
+		db.Secrets["renamed"] = db.Secrets["moved"]
+		delete(db.Secrets, "moved")
+		return nil
+	})
 	if err != nil {
-		t.Fatal(err)
-	}
-	db.Secrets["renamed"] = db.Secrets["moved"]
-	delete(db.Secrets, "moved")
-	if err := db.Save(root); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, _, err := Take(root, code, netip.MustParseAddr("127.0.0.1")); err == nil || errors.Is(err, ErrUnknown) {

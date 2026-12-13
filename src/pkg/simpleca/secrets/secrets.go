@@ -25,6 +25,7 @@
 package secrets
 
 import (
+	"bytes"
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/hkdf"
@@ -40,6 +41,7 @@ import (
 
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca"
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca/tokens"
+	"github.com/skoszewski/simple-storage/files"
 )
 
 // SecretsFile is the file of a CA directory holding its secrets.
@@ -97,16 +99,26 @@ func Load(caDir string) (*SecretsDB, error) {
 	if err := checkSecretsCA(caDir); err != nil {
 		return nil, err
 	}
-	db := &SecretsDB{Secrets: map[string]*Secret{}}
-	b, err := os.ReadFile(filepath.Join(caDir, SecretsFile))
+	path := filepath.Join(caDir, SecretsFile)
+	b, err := simpleca.FS.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
-		return db, nil
+		return &SecretsDB{Secrets: map[string]*Secret{}}, nil
 	}
 	if err != nil {
 		return nil, err
 	}
+	return parseSecrets(path, b)
+}
+
+// parseSecrets reads the content b of the secrets-db.json at path; empty content is an empty
+// database.
+func parseSecrets(path string, b []byte) (*SecretsDB, error) {
+	db := &SecretsDB{Secrets: map[string]*Secret{}}
+	if len(bytes.TrimSpace(b)) == 0 {
+		return db, nil
+	}
 	if err := json.Unmarshal(b, db); err != nil {
-		return nil, fmt.Errorf("could not read %q: %w", filepath.Join(caDir, SecretsFile), err)
+		return nil, fmt.Errorf("could not read %q: %w", path, err)
 	}
 	if db.Secrets == nil {
 		db.Secrets = map[string]*Secret{}
@@ -114,31 +126,31 @@ func Load(caDir string) (*SecretsDB, error) {
 	return db, nil
 }
 
-// Save drops the expired secrets and writes the others of caDir to secrets-db.json, as
-// simpleca.ReplaceFile does, with the private mode for a new file.
-func (db *SecretsDB) Save(caDir string) error {
-	now := time.Now()
-	for name, s := range db.Secrets {
-		if !now.Before(s.Expires) {
-			delete(db.Secrets, name)
+/*
+Update reads secrets-db.json of caDir under its lock, an empty database when it does not exist,
+lets fn change the secrets, drops the expired ones and writes the others, indented by two spaces,
+a new file of the private mode. An error of fn writes nothing and is returned, except
+files.SkipWrite, which writes nothing.
+*/
+func Update(caDir string, fn func(db *SecretsDB) error) error {
+	if err := checkSecretsCA(caDir); err != nil {
+		return err
+	}
+	path := filepath.Join(caDir, SecretsFile)
+	return files.UpdateJSON(simpleca.FS, path, simpleca.PrivateMode(), func(b []byte) (*SecretsDB, error) {
+		return parseSecrets(path, b)
+	}, func(db *SecretsDB) error {
+		if err := fn(db); err != nil {
+			return err
 		}
-	}
-	if err := checkSecretsCA(caDir); err != nil {
-		return err
-	}
-	b, err := json.MarshalIndent(db, "", "  ")
-	if err != nil {
-		return err
-	}
-	return simpleca.ReplaceFile(filepath.Join(caDir, SecretsFile), append(b, '\n'), simpleca.PrivateMode(), "")
-}
-
-// Lock locks secrets-db.json of caDir, as simpleca.LockFile does.
-func Lock(caDir string) (func(), error) {
-	if err := checkSecretsCA(caDir); err != nil {
-		return nil, err
-	}
-	return simpleca.LockFile(filepath.Join(caDir, SecretsFile))
+		now := time.Now()
+		for name, s := range db.Secrets {
+			if !now.Before(s.Expires) {
+				delete(db.Secrets, name)
+			}
+		}
+		return nil
+	})
 }
 
 // aead returns the AES-256-GCM of the key derived from the one-time code and salt.
@@ -193,20 +205,14 @@ func Add(caDir, name string, value []byte, valid time.Duration, clients []string
 	s := &Secret{Code: tokens.SetupCodeHash(code), Salt: salt, Nonce: nonce,
 		Value: gcm.Seal(nil, nonce, value, additionalData(ca, name)), Clients: prefixes, Created: now,
 		Expires: now.Add(valid), Creator: creator}
-	unlock, err := Lock(caDir)
+	err = Update(caDir, func(db *SecretsDB) error {
+		if old, ok := db.Secrets[name]; ok && time.Now().Before(old.Expires) {
+			return fmt.Errorf("secret %q exists", name)
+		}
+		db.Secrets[name] = s
+		return nil
+	})
 	if err != nil {
-		return "", err
-	}
-	defer unlock()
-	db, err := Load(caDir)
-	if err != nil {
-		return "", err
-	}
-	if old, ok := db.Secrets[name]; ok && time.Now().Before(old.Expires) {
-		return "", fmt.Errorf("secret %q exists", name)
-	}
-	db.Secrets[name] = s
-	if err := db.Save(caDir); err != nil {
 		return "", err
 	}
 	return code, nil
@@ -220,40 +226,40 @@ func Take(rootDir, code string, client netip.Addr) (caID, name string, value []b
 	hash := tokens.SetupCodeHash(code)
 	for _, id := range simpleca.CAIDs(rootDir) {
 		dir := filepath.Join(rootDir, id)
-		if name, value, err := func() (string, []byte, error) {
-			unlock, err := Lock(dir)
-			if err != nil {
-				return "", nil, err
-			}
-			defer unlock()
-			db, err := Load(dir)
-			if err != nil {
-				return "", nil, err
-			}
-			for name, s := range db.Secrets {
+		expired := false
+		err := Update(dir, func(db *SecretsDB) error {
+			for n, s := range db.Secrets {
 				if s.Code != hash {
 					continue
 				}
 				if !time.Now().Before(s.Expires) {
-					return "", nil, errors.Join(ErrExpired, db.Save(dir))
+					// The expired secret is dropped as Update writes the others.
+					expired = true
+					return nil
 				}
 				if !(&tokens.APIToken{Clients: s.Clients}).ClientAllowed(client) {
-					return "", nil, fmt.Errorf("%w from %s", ErrClient, client)
+					return fmt.Errorf("%w from %s", ErrClient, client)
 				}
 				gcm, err := aead(code, s.Salt)
 				if err != nil {
-					return "", nil, err
+					return err
 				}
-				value, err := gcm.Open(nil, s.Nonce, s.Value, additionalData(id, name))
-				if err != nil {
-					return "", nil, fmt.Errorf("secret %q: %w", name, err)
+				if value, err = gcm.Open(nil, s.Nonce, s.Value, additionalData(id, n)); err != nil {
+					return fmt.Errorf("secret %q: %w", n, err)
 				}
-				delete(db.Secrets, name)
-				return name, value, db.Save(dir)
+				name = n
+				delete(db.Secrets, n)
+				return nil
 			}
-			return "", nil, nil
-		}(); err != nil || name != "" {
-			return id, name, value, err
+			return files.SkipWrite
+		})
+		switch {
+		case err != nil:
+			return id, "", nil, err
+		case expired:
+			return id, "", nil, ErrExpired
+		case name != "":
+			return id, name, value, nil
 		}
 	}
 	return "", "", nil, ErrUnknown
@@ -261,18 +267,11 @@ func Take(rootDir, code string, client netip.Addr) (caID, name string, value []b
 
 // Remove removes the secret name of the CA in caDir.
 func Remove(caDir, name string) error {
-	unlock, err := Lock(caDir)
-	if err != nil {
-		return err
-	}
-	defer unlock()
-	db, err := Load(caDir)
-	if err != nil {
-		return err
-	}
-	if s, ok := db.Secrets[name]; !ok || !time.Now().Before(s.Expires) {
-		return fmt.Errorf("secret %q not found in %s", name, Store(caDir))
-	}
-	delete(db.Secrets, name)
-	return db.Save(caDir)
+	return Update(caDir, func(db *SecretsDB) error {
+		if s, ok := db.Secrets[name]; !ok || !time.Now().Before(s.Expires) {
+			return fmt.Errorf("secret %q not found in %s", name, Store(caDir))
+		}
+		delete(db.Secrets, name)
+		return nil
+	})
 }

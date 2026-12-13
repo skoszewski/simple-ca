@@ -69,9 +69,14 @@ func resolveTLS(cert, key string) (string, string, error) {
 }
 
 // commands lists the groups and the commands of simple-ca in the order of the usage text: the
-// groups of cli.CertGroups with token and secret before key, then audit and serve.
+// groups of cli.CertGroups with token and secret before key, then audit and serve; crl create is
+// that of runCRLCreate, which also asks serve for the CRLs.
 var commands = func() []cli.Command {
 	groups := cli.CertGroups()
+	crl := slices.IndexFunc(groups, func(c cli.Command) bool { return c.Name == "crl" })
+	groups[crl].Sub = slices.Clone(groups[crl].Sub)
+	create := slices.IndexFunc(groups[crl].Sub, func(c cli.Command) bool { return c.Name == "create" })
+	groups[crl].Sub[create].Run = runCRLCreate
 	key := slices.IndexFunc(groups, func(c cli.Command) bool { return c.Name == "key" })
 	return slices.Concat(groups[:key], []cli.Command{
 		{Name: "token", Summary: "Manage the tokens of the signing API and the web pages of serve.", Sub: []cli.Command{
@@ -103,12 +108,7 @@ func run(args []string) error {
 }
 
 func main() {
-	var err error
-	if len(os.Args) == 1 {
-		err = runREPL()
-	} else {
-		err = run(os.Args[1:])
-	}
+	err := run(os.Args[1:])
 	switch {
 	case err == nil, errors.Is(err, flag.ErrHelp):
 	case errors.Is(err, cli.ErrUsage):
@@ -121,8 +121,10 @@ func main() {
 	}
 }
 
-// init sets the version of simple-ca and the usage line of its REPL for the commands of cli.
+// init sets the version of simple-ca for the commands of cli and adds console, whose session runs
+// the other commands.
 func init() {
 	cli.Version = version()
-	cli.UsageLines = []string{"simple-ca                 the commands of a session on a terminal, else of stdin"}
+	commands = append(commands, cli.Command{Name: "console",
+		Summary: "Run a session of commands, at a prompt on a terminal, else from stdin.", Run: runConsole})
 }

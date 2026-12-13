@@ -25,8 +25,7 @@ package cert
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
-	"io"
+	"math/big"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -35,6 +34,7 @@ import (
 	"time"
 
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca"
+	"github.com/skoszewski/simple-storage/files"
 )
 
 func TestDatabase(t *testing.T) {
@@ -81,15 +81,6 @@ func TestDatabase(t *testing.T) {
 			t.Fatalf("database of %s is %+v, want %+v", c.dir, db.Certificates, want)
 		}
 	}
-
-	// An issuing CA with index.txt of openssl ca and no database stops ca show of the root CA.
-	issuing := filepath.Join(caDir, "issuing-ca")
-	if err := os.Rename(filepath.Join(issuing, DatabaseFile), filepath.Join(issuing, "index.txt")); err != nil {
-		t.Fatal(err)
-	}
-	if err := ShowInfo(io.Discard, caDir); !errors.Is(err, simpleca.ErrNotConverted) {
-		t.Fatalf("ShowInfo of an unconverted tree: %v, want ErrNotConverted", err)
-	}
 }
 
 func TestDatabaseFile(t *testing.T) {
@@ -105,7 +96,7 @@ func TestDatabaseFile(t *testing.T) {
 		&Record{Serial: "0A", Status: "valid", Expires: time.Date(2051, 1, 1, 0, 0, 0, 0, time.UTC), Subject: "/CN=b", KeyID: "AB", KeySHA256: "cd"},
 		&Record{Serial: "01", Status: "revoked", Expires: time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC),
 			Revoked: time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC), Reason: "superseded", Subject: "/CN=a"})
-	if err := WriteDatabase(dir, db, ""); err != nil {
+	if err := WriteDatabase(dir, db); err != nil {
 		t.Fatalf("WriteDatabase: %v", err)
 	}
 	want := `{
@@ -154,17 +145,40 @@ func TestDatabaseFile(t *testing.T) {
 			t.Errorf("LoadDatabase of %s succeeded, want an error", bad)
 		}
 	}
+}
 
-	// A directory with index.txt of openssl ca and no database is not converted.
-	if err := os.Remove(filepath.Join(dir, DatabaseFile)); err != nil {
+// TestDatabaseBytes checks that both databases are written as files.EncodeJSON writes their
+// structs, empty and with characters that JSON escapes.
+func TestDatabaseBytes(t *testing.T) {
+	dir := t.TempDir()
+	check := func(file string, v any) {
+		t.Helper()
+		want, err := files.EncodeJSON(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if b, err := os.ReadFile(filepath.Join(dir, file)); err != nil || string(b) != string(want) {
+			t.Errorf("%s:\n%s, %v, want\n%s", file, b, err, want)
+		}
+	}
+	if err := initCADatabase(dir); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "index.txt"), nil, 0o644); err != nil {
+	check(DatabaseFile, &Database{Certificates: []*Record{}})
+	check(CRLDatabaseFile, &CRLDatabase{CRLs: []*CRLRecord{}})
+
+	db := &Database{Certificates: []*Record{{Serial: "0A", Status: "valid", Expires: time.Date(2051, 1, 1, 0, 0, 0, 0, time.UTC),
+		Subject: "/CN=<a & b>/O=\"quoted\"/OU=caf\u00e9"}}}
+	if err := WriteDatabase(dir, db); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := LoadDatabase(dir); !errors.Is(err, simpleca.ErrNotConverted) {
-		t.Fatalf("LoadDatabase with index.txt: %v, want ErrNotConverted", err)
+	check(DatabaseFile, db)
+	crls := &CRLDatabase{CRLs: []*CRLRecord{{Number: big.NewInt(1), Issued: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
+		NextUpdate: time.Date(2026, 1, 31, 0, 0, 0, 0, time.UTC), Revoked: 2}}}
+	if err := WriteCRLDatabase(dir, crls); err != nil {
+		t.Fatal(err)
 	}
+	check(CRLDatabaseFile, crls)
 }
 
 func TestStatusAt(t *testing.T) {

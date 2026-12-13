@@ -31,6 +31,9 @@ go.work.sum
 /request-cert-*
 /token-setup
 /token-setup-*
+/src/src
+/src/docs/*
+!/src/docs/.gitkeep
 /trust/macos/.build/
 /trust/windows/bin/
 /trust/windows/obj/
@@ -51,8 +54,6 @@ DerivedData/
 /apt/
 /tmp/
 /ca/
-/src/assets/markdown/*
-!/src/assets/markdown/.gitkeep
 /src/debian-package/debian/changelog
 /src/debian-package-lite/debian/changelog
 

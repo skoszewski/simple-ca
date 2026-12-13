@@ -36,6 +36,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca"
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca/cert"
@@ -61,15 +62,8 @@ func TestACME(t *testing.T) {
 	if _, err := cert.MakeCert("localhost", nil, caDir, tlsDir, "server", 30, nil, nil, ""); err != nil {
 		t.Fatalf("makeCert: %v", err)
 	}
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("listen: %v", err)
-	}
-	server := &http.Server{Handler: testMux(caDir), ErrorLog: log.New(io.Discard, "", 0)}
-	go server.ServeTLS(listener, filepath.Join(tlsDir, "localhost_cert.pem"), filepath.Join(tlsDir, "localhost_key.pem"))
-	defer server.Close()
-
-	// The http-01 challenges are validated on a free port, where lego answers them.
+	// The http-01 challenges are validated on a free port, where lego answers them; the port is
+	// set before the server starts and restored after it stops.
 	free, err := net.Listen("tcp", ":0")
 	if err != nil {
 		t.Fatalf("listen: %v", err)
@@ -78,6 +72,15 @@ func TestACME(t *testing.T) {
 	free.Close()
 	defer func(port int) { httpPort = port }(httpPort)
 	httpPort = freePort
+
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	acmeServer := NewServer()
+	server := &http.Server{Handler: testMux(acmeServer, caDir), ErrorLog: log.New(io.Discard, "", 0)}
+	go server.ServeTLS(listener, filepath.Join(tlsDir, "localhost_cert.pem"), filepath.Join(tlsDir, "localhost_key.pem"))
+	defer server.Close()
 
 	directory := fmt.Sprintf("https://localhost:%d/servers/acme/directory", listener.Addr().(*net.TCPAddr).Port)
 	lego := func(args ...string) (string, error) {
@@ -92,6 +95,17 @@ func TestACME(t *testing.T) {
 		"--http.address", fmt.Sprintf(":%d", freePort)}, common...)...)
 	if err != nil {
 		t.Fatalf("lego run: %v\n%s", err, out)
+	}
+	// The validations of the challenges have ended, so Wait returns.
+	waited := make(chan struct{})
+	go func() {
+		acmeServer.Wait()
+		close(waited)
+	}()
+	select {
+	case <-waited:
+	case <-time.After(30 * time.Second):
+		t.Fatal("Wait did not return after the validations ended")
 	}
 	var certPath string
 	filepath.WalkDir(legoDir, func(path string, d os.DirEntry, err error) error {

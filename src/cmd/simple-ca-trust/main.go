@@ -466,7 +466,7 @@ func list(dir string) error {
 		if isRoot(cert) {
 			role = "root CA"
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", role, printable(cert.Subject.String()), cert.NotAfter.UTC().Format(time.DateTime+" UTC"),
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", role, printable(cert.Subject.String()), cert.NotAfter.Local().Format(time.DateTime+" MST"),
 			fingerprint(cert))
 	}
 	return tw.Flush()

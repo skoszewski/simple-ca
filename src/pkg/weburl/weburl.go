@@ -21,7 +21,7 @@
 // SOFTWARE.
 
 // Package weburl checks the URLs the programs are given: the URL of a server, the URL of a CA
-// at a server, and the URL of an endpoint of another service.
+// at a server, the URL of an endpoint of another service, and the issuer of JWTs.
 package weburl
 
 import (
@@ -108,6 +108,20 @@ func CA(raw string) (srv, ca string, err error) {
 func Endpoint(raw string, httpsOnly bool) (string, error) {
 	if _, err := parse(raw, httpsOnly, "https://sso.example.com/realms/lab"); err != nil {
 		return "", err
+	}
+	return raw, nil
+}
+
+// Issuer returns the issuer raw of JWTs, as it is given: an https URL with a path or none and no
+// query, as OpenID Connect Discovery defines it.
+func Issuer(raw string) (string, error) {
+	form := "https://pki.example.com or https://pki.example.com/servers"
+	u, err := parse(raw, true, form)
+	if err != nil {
+		return "", err
+	}
+	if u.RawQuery != "" || u.ForceQuery {
+		return "", fmt.Errorf("%q has a query: it must be an issuer such as %s", raw, form)
 	}
 	return raw, nil
 }

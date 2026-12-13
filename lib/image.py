@@ -5,6 +5,7 @@ import re
 import shutil
 
 from .context import CHANGELOG_VERSION, ROOT, SRC, fail, run, scratch_dir, step, works
+from .docs import docs
 from .sums import write_sums
 
 
@@ -56,7 +57,7 @@ def push_images(args, source):
 
 
 def build_images(args):
-    """Build the images with docker buildx, as the options of the command line say."""
+    """Build the images with docker buildx, as the options of the command line say, with the guides."""
     version = _image_version()
     prefix = _prefix_of(args.registry)
     full = args.full_dirs is not None
@@ -84,6 +85,7 @@ def build_images(args):
             context)
 
     tags = _tags_of(prefix, "simple-ca", version)
+    docs(args)
     build_image(SRC / "Dockerfile", SRC, tags, f"VERSION=v{version}")
 
     # simple-ca-full: the image above with the archives, their sum files and the repository.

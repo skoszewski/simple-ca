@@ -43,7 +43,7 @@ import (
 )
 
 // IssueMu serializes the certificates serve issues, by ACME, the signing API and the signing form,
-// and guards the ACME states.
+// and the CRLs it makes, and guards the ACME states.
 var IssueMu sync.Mutex
 
 // RequestCert issues a certificate of the type certType for the certificate signing request

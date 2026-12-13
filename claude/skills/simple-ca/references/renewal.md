@@ -101,15 +101,15 @@ The ACME guide of simple-ca describes `lego run` against `CA_URL/acme/directory`
 service and timer for it (`simple-ca-lego.service`, `simple-ca-lego.timer`, settings in
 `/etc/simple-ca-lego.env`: `LEGO_SERVER`, `LEGO_EMAIL`, `LEGO_DOMAINS`, `LEGO_CA_CERTIFICATES`,
 `LEGO_DEPLOY_HOOK` and others). lego renews once a third of the validity is left, so the timer
-runs daily. Read that guide (`/docs/` of an instance, or `src/docs/acme.md` on GitHub) before
-setting it up; `serve` must be HTTPS with a certificate lego trusts.
+runs daily. Read that guide (`docs/acme.md` on GitHub) before setting it up; `serve` must be
+HTTPS with a certificate lego trusts.
 
 ## Federation JWTs that stay fresh
 
 A federation JWT lives an hour by default, so it is fetched again, not renewed:
 
-- `request-token jwt --output FILE` writes the JWT alone to a 0600 file in one step, for a
-  systemd timer or cron to keep fresh, for clients that read the JWT from a file.
+- `request-token jwt --output FILE` writes the JWT alone to a 0600 file, for a systemd timer or
+  cron to keep fresh, for clients that read the JWT from a file.
 - `request-token google-cred-config` writes a Google credential file whose executable source
   runs `request-token jwt --google-executable` for each JWT, so no timer is needed.
 - The `federate` token itself expires like any token; keep it alive as above.

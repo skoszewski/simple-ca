@@ -26,7 +26,6 @@ import (
 	"encoding/json"
 	"errors"
 	"flag"
-	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -58,19 +57,19 @@ func TestParseCAURL(t *testing.T) {
 	t.Setenv("SIMPLE_CA_TOKEN_FILE", "")
 	t.Setenv("SIMPLE_CA_URL", "")
 	dir := t.TempDir()
-	config := filepath.Join(dir, "federation.json")
-	if err := os.WriteFile(config, []byte(`{"ca_url": "https://pki.example.com/gcp-wif/x"}`), 0o644); err != nil {
+	config := filepath.Join(dir, client.DefaultConfig)
+	if err := os.WriteFile(config, []byte("SIMPLE_CA_URL=https://pki.example.com/gcp-wif/x\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	prefix := "the URL of the CA, ca_url, SIMPLE_CA_URL or --ca-url: "
+	prefix := "the URL of the CA, SIMPLE_CA_URL or --ca-url: "
 
 	if _, err := parseCAURL(t, dir); err == nil ||
 		!strings.HasPrefix(err.Error(), prefix+`"https://pki.example.com/gcp-wif/x" has the path`) {
-		t.Errorf("ca_url of federation.json: %v", err)
+		t.Errorf("SIMPLE_CA_URL of request-token.env: %v", err)
 	}
 	if got, err := parseCAURL(t, dir, "--ca-url", "https://pki.example.com:8443/gcp-wif"); err != nil ||
 		got != "https://pki.example.com:8443/gcp-wif" {
-		t.Errorf("--ca-url over ca_url: %q, %v", got, err)
+		t.Errorf("--ca-url over request-token.env: %q, %v", got, err)
 	}
 	t.Setenv("SIMPLE_CA_URL", "https://pki.example.com/gcp-wif?\n")
 	if _, err := parseCAURL(t, t.TempDir()); err == nil ||
@@ -268,14 +267,14 @@ func TestBadCAURL(t *testing.T) {
 	t.Setenv("SIMPLE_CA_URL", "ftp://pki.example.com")
 	for _, c := range subcommands {
 		_, _, err := runCaptured(t, c.name)
-		wantError(t, c.name+" with a bad SIMPLE_CA_URL", err, "the URL of the CA, ca_url, SIMPLE_CA_URL or --ca-url: ")
+		wantError(t, c.name+" with a bad SIMPLE_CA_URL", err, "the URL of the CA, SIMPLE_CA_URL or --ca-url: ")
 	}
 }
 
 func TestAPI(t *testing.T) {
 	f := newServices(t)
 	_, _, err := runCaptured(t, "api", "good-code")
-	wantError(t, "no URL of the CA", err, "no URL of the CA: give ca_url, SIMPLE_CA_URL or --ca-url")
+	wantError(t, "no URL of the CA", err, "no URL of the CA: give SIMPLE_CA_URL, in request-token.env or the environment, or --ca-url")
 	_, errOut, err := runCaptured(t, "api", "--ca-url", "https://pki.example.com")
 	if !errors.Is(err, errUsage) || !strings.Contains(errOut, "request-token api: the setup code is the one argument\nUsage:") {
 		t.Errorf("no setup code: %v, stderr %q", err, errOut)
@@ -350,10 +349,10 @@ func TestAPI(t *testing.T) {
 func TestJWT(t *testing.T) {
 	f := newServices(t)
 	_, _, err := runCaptured(t, "jwt")
-	wantError(t, "no URL of the CA", err, "no URL of the CA: give ca_url, SIMPLE_CA_URL or --ca-url")
+	wantError(t, "no URL of the CA", err, "no URL of the CA: give SIMPLE_CA_URL, in request-token.env or the environment, or --ca-url")
 	t.Setenv("SIMPLE_CA_URL", "https://pki.example.com/gcp-wif")
 	_, _, err = runCaptured(t, "jwt")
-	wantError(t, "no token", err, "no token: give token, token_file, SIMPLE_CA_TOKEN, SIMPLE_CA_TOKEN_FILE or --token-file")
+	wantError(t, "no token", err, "no token: give SIMPLE_CA_TOKEN or SIMPLE_CA_TOKEN_FILE, in request-token.env or the environment, or --token-file")
 	_, errOut, err := runCaptured(t, "jwt", "extra")
 	if !errors.Is(err, errUsage) || !strings.Contains(errOut, "request-token jwt: no arguments are taken, only options\nUsage:") {
 		t.Errorf("an argument: %v, stderr %q", err, errOut)
@@ -416,12 +415,12 @@ func TestJWT(t *testing.T) {
 
 	t.Setenv("SIMPLE_CA_TOKEN_FILE", "")
 	t.Setenv("SIMPLE_CA_URL", "")
-	writeFile(t, client.DefaultConfig, `{"ca_url": "https://pki.example.com", "token": "api-token"}`)
+	writeFile(t, client.DefaultConfig, "SIMPLE_CA_URL=https://pki.example.com\nSIMPLE_CA_TOKEN=api-token\n")
 	if out, _, err := runCaptured(t, "jwt"); err != nil || out != "jwt-1\n" {
 		t.Errorf("the settings of %s: %v, %q", client.DefaultConfig, err, out)
 	}
-	_, _, err = runCaptured(t, "jwt", "--config", "nosuch.json")
-	wantError(t, "a missing --config", err, "nosuch.json")
+	_, _, err = runCaptured(t, "jwt", "--config", "nosuch.env")
+	wantError(t, "a missing --config", err, "nosuch.env")
 }
 
 func TestGoogleWIF(t *testing.T) {
@@ -429,7 +428,7 @@ func TestGoogleWIF(t *testing.T) {
 	t.Setenv("SIMPLE_CA_URL", "https://pki.example.com")
 	t.Setenv("SIMPLE_CA_TOKEN", "api-token")
 	_, _, err := runCaptured(t, "google-wif")
-	wantError(t, "no provider", err, "no provider of Google: give provider, SIMPLE_CA_PROVIDER or --provider")
+	wantError(t, "no provider", err, "no provider of Google: give SIMPLE_CA_PROVIDER, in request-token.env or the environment, or --provider")
 	_, errOut, err := runCaptured(t, "google-wif", "--provider", testProvider, "extra")
 	if !errors.Is(err, errUsage) || !strings.Contains(errOut, "no arguments are taken") {
 		t.Errorf("an argument: %v, stderr %q", err, errOut)
@@ -454,7 +453,7 @@ func TestGoogleAccessToken(t *testing.T) {
 	t.Setenv("SIMPLE_CA_TOKEN", "api-token")
 	t.Setenv("SIMPLE_CA_PROVIDER", testProvider)
 	_, _, err := runCaptured(t, "google-access-token")
-	wantError(t, "no service account", err, "no service account: give service_account, SIMPLE_CA_SERVICE_ACCOUNT or --service-account")
+	wantError(t, "no service account", err, "no service account: give SIMPLE_CA_SERVICE_ACCOUNT, in request-token.env or the environment, or --service-account")
 	_, errOut, err := runCaptured(t, "google-access-token", "extra")
 	if !errors.Is(err, errUsage) || !strings.Contains(errOut, "no arguments are taken") {
 		t.Errorf("an argument: %v, stderr %q", err, errOut)
@@ -488,9 +487,9 @@ func TestEntraID(t *testing.T) {
 	t.Setenv("SIMPLE_CA_URL", "https://pki.example.com")
 	t.Setenv("SIMPLE_CA_TOKEN", "api-token")
 	_, _, err := runCaptured(t, "entra-id", "--client-id", "app-1")
-	wantError(t, "no tenant", err, "no tenant of Entra ID: give tenant_id, SIMPLE_CA_TENANT_ID or --tenant-id")
+	wantError(t, "no tenant", err, "no tenant of Entra ID: give SIMPLE_CA_TENANT_ID, in request-token.env or the environment, or --tenant-id")
 	_, _, err = runCaptured(t, "entra-id", "--tenant-id", "tenant-1")
-	wantError(t, "no client ID", err, "no client ID of Entra ID: give client_id, SIMPLE_CA_CLIENT_ID or --client-id")
+	wantError(t, "no client ID", err, "no client ID of Entra ID: give SIMPLE_CA_CLIENT_ID, in request-token.env or the environment, or --client-id")
 	_, errOut, err := runCaptured(t, "entra-id", "extra")
 	if !errors.Is(err, errUsage) || !strings.Contains(errOut, "no arguments are taken") {
 		t.Errorf("an argument: %v, stderr %q", err, errOut)
@@ -523,7 +522,7 @@ func TestEntraID(t *testing.T) {
 func TestGoogleCredConfig(t *testing.T) {
 	newServices(t)
 	_, _, err := runCaptured(t, "google-cred-config")
-	wantError(t, "no provider", err, "no provider of Google: give provider, SIMPLE_CA_PROVIDER or --provider")
+	wantError(t, "no provider", err, "no provider of Google: give SIMPLE_CA_PROVIDER, in request-token.env or the environment, or --provider")
 	_, errOut, err := runCaptured(t, "google-cred-config", "--provider", testProvider, "extra")
 	if !errors.Is(err, errUsage) || !strings.Contains(errOut, "no arguments are taken") {
 		t.Errorf("an argument: %v, stderr %q", err, errOut)
@@ -541,7 +540,7 @@ func TestGoogleCredConfig(t *testing.T) {
 	}
 
 	// The source executable runs request-token jwt with the configuration file.
-	writeFile(t, client.DefaultConfig, fmt.Sprintf(`{"provider": %q, "service_account": %q}`, testProvider, testEmail))
+	writeFile(t, client.DefaultConfig, "SIMPLE_CA_PROVIDER="+testProvider+"\nSIMPLE_CA_SERVICE_ACCOUNT="+testEmail+"\n")
 	_, errOut, err = runCaptured(t, "google-cred-config")
 	if err != nil || errOut != "Credential file written to \"cred.json\"\n"+
 		"Google runs its command only with GOOGLE_EXTERNAL_ACCOUNT_ALLOW_EXECUTABLES=1.\n" {
@@ -578,7 +577,7 @@ func TestGoogleCredConfig(t *testing.T) {
 	if err := os.Mkdir(filepath.Dir(spaced), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, spaced, fmt.Sprintf(`{"provider": %q}`, testProvider))
+	writeFile(t, spaced, "SIMPLE_CA_PROVIDER="+testProvider+"\n")
 	if _, _, err = runCaptured(t, "google-cred-config", "--config", spaced, "--output-file", "spaced-cred.json"); err != nil {
 		t.Fatalf("google-cred-config of a path with a space: %v", err)
 	}

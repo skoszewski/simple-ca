@@ -62,6 +62,9 @@ func runCertCreate(args []string) error {
 	if !given["days"] && cfg.Days.Cert > 0 {
 		*days = cfg.Days.Cert
 	}
+	if *certDir != "" {
+		*certDir = simpleca.RealDir(*certDir)
+	}
 	crt, err := cert.MakeCert(rest[0], rest[1:], dir, *certDir, *certType, *days, *ekus, *kus, *keyType)
 	if err != nil {
 		return err
@@ -100,6 +103,9 @@ func runCertSign(args []string) error {
 	if !given["days"] && cfg.Days.Cert > 0 {
 		*days = cfg.Days.Cert
 	}
+	if *certDir != "" {
+		*certDir = simpleca.RealDir(*certDir)
+	}
 	crt, err := signCSR(rest[0], dir, *certDir, *certType, *days, *ekus, *kus, *force, Input)
 	if crt != nil {
 		cert.AuditIssued(dir, crt, *certType, "via", "cli", "actor", simpleca.CLIActor())
@@ -124,6 +130,8 @@ func runCertPFX(args []string) error {
 	if err != nil {
 		return err
 	}
+	// The PFX file is written beside the certificate, in its resolved directory.
+	path = filepath.Join(simpleca.RealDir(filepath.Dir(path)), filepath.Base(path))
 	keyPath := strings.TrimSuffix(path, "_cert.pem") + "_key.pem"
 	if !strings.HasSuffix(path, "_cert.pem") || !simpleca.FileExists(keyPath) {
 		return fmt.Errorf("the certificate %q has no NAME_key.pem beside its NAME_cert.pem", path)

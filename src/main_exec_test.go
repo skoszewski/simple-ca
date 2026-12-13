@@ -25,10 +25,11 @@ func TestMainExitCodes(t *testing.T) {
 		{"help", []string{"-h"}, "", 0, ""},
 		{"usage", []string{"nosuch"}, "", 2, ""},
 		{"error", []string{"ca", "show", "--ca-dir", empty}, "", 1, "ERROR: "},
-		{"empty script", nil, "", 0, ""},
-		{"script", nil, "# a comment\n\nexit\n", 0, ""},
-		{"script with a wrong line", nil, "nosuch\n", 2, "line 1: invalid command line\n"},
-		{"script with a failing line", nil, "\ncontext list\n", 1, "line 2: ERROR: "},
+		{"no arguments", nil, "ca show\n", 2, "Usage: simple-ca GROUP COMMAND"},
+		{"empty script", []string{"console"}, "", 0, ""},
+		{"script", []string{"console"}, "# a comment\n\nexit\n", 0, ""},
+		{"script with a wrong line", []string{"console"}, "nosuch\n", 2, "line 1: invalid command line\n"},
+		{"script with a failing line", []string{"console"}, "\ncontext list\n", 1, "line 2: ERROR: "},
 	} {
 		cmd := exec.Command(exe, c.args...)
 		cmd.Dir = empty

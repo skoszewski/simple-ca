@@ -31,6 +31,7 @@ import (
 	"path/filepath"
 
 	"github.com/skoszewski/simple-ca/src/pkg/weburl"
+	"github.com/skoszewski/simple-storage/files"
 )
 
 const (
@@ -71,25 +72,6 @@ type ACMEConfig struct {
 type ServeConfig struct {
 	TrustedProxies []string `json:"trusted_proxies,omitempty"`
 	RequestLog     bool     `json:"request_log,omitempty"`
-}
-
-// TokenTypeConfig is a token type of simple-ca.json: the built-in type a new type starts from,
-// and the audience, the subject template, the validity, the longest validity and the claims of its
-// JWTs; a field left out keeps the value of the built-in type.
-type TokenTypeConfig struct {
-	Base     string            `json:"base,omitempty"`
-	Audience string            `json:"audience,omitempty"`
-	Subject  string            `json:"subject,omitempty"`
-	Valid    string            `json:"valid,omitempty"`
-	MaxValid string            `json:"max_valid,omitempty"`
-	Claims   map[string]string `json:"claims,omitempty"`
-}
-
-// FederationConfig holds the settings of the JWTs for workload identity federation: their issuer
-// for the root CA, followed by /NAME for the issuing CA NAME, and the token types by name.
-type FederationConfig struct {
-	Issuer string                     `json:"issuer,omitempty"`
-	Types  map[string]TokenTypeConfig `json:"types,omitempty"`
 }
 
 // TokensConfig holds the defaults of token create, each replaced by the option of the same name:
@@ -184,7 +166,6 @@ type Config struct {
 	CAPublishBaseURL string                `json:"ca_publish_base_url,omitempty"`
 	Days             DaysConfig            `json:"days,omitzero"`
 	Types            map[string]TypeConfig `json:"types,omitempty"`
-	Federation       FederationConfig      `json:"federation,omitzero"`
 	ACME             ACMEConfig            `json:"acme,omitzero"`
 	Serve            ServeConfig           `json:"serve,omitzero"`
 	Tokens           TokensConfig          `json:"tokens,omitzero"`
@@ -196,13 +177,33 @@ type Config struct {
 // LoadConfig reads simple-ca.json of caDir, refusing unknown settings, or returns an empty config
 // when the file does not exist.
 func LoadConfig(caDir string) (*Config, error) {
-	cfg := &Config{Path: filepath.Join(caDir, ConfigFile)}
-	b, err := os.ReadFile(cfg.Path)
+	path := filepath.Join(caDir, ConfigFile)
+	b, err := FS.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
-		return cfg, nil
+		return &Config{Path: path}, nil
 	}
 	if err != nil {
 		return nil, err
+	}
+	return parseConfig(path, b)
+}
+
+/*
+UpdateConfig reads simple-ca.json of caDir under its lock, an empty config when it does not
+exist, lets fn change it, and writes it, indented by two spaces; an error of fn writes nothing and
+is returned, except files.SkipWrite, which writes nothing.
+*/
+func UpdateConfig(caDir string, fn func(*Config) error) error {
+	path := filepath.Join(caDir, ConfigFile)
+	return files.UpdateJSON(FS, path, 0o644, func(b []byte) (*Config, error) { return parseConfig(path, b) }, fn)
+}
+
+// parseConfig reads the content b of the simple-ca.json at path, refusing unknown settings; empty
+// content is an empty config.
+func parseConfig(path string, b []byte) (*Config, error) {
+	cfg := &Config{Path: path}
+	if len(bytes.TrimSpace(b)) == 0 {
+		return cfg, nil
 	}
 	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.DisallowUnknownFields()
@@ -214,27 +215,7 @@ func LoadConfig(caDir string) (*Config, error) {
 			return nil, fmt.Errorf("ca_publish_base_url of %q: %w", cfg.Path, err)
 		}
 	}
-	if cfg.Federation.Issuer != "" {
-		if _, err := weburl.Server(cfg.Federation.Issuer, true); err != nil {
-			return nil, fmt.Errorf("federation.issuer of %q: %w", cfg.Path, err)
-		}
-	}
 	return cfg, nil
-}
-
-// Save writes the config back to the file it was loaded from, indented by two spaces, under the
-// lock of that file, as ReplaceFile does.
-func (c *Config) Save() error {
-	b, err := json.MarshalIndent(c, "", "  ")
-	if err != nil {
-		return err
-	}
-	unlock, err := LockFile(c.Path)
-	if err != nil {
-		return err
-	}
-	defer unlock()
-	return ReplaceFile(c.Path, append(b, '\n'), 0o644, "")
 }
 
 // LoadRootConfig loads simple-ca.json of the root CA of the CA in caDir.

@@ -31,6 +31,8 @@ import (
 	"fmt"
 	"maps"
 	"math/big"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -40,39 +42,94 @@ import (
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca/jose"
 )
 
-// federationConfig returns the config of simple-ca.json of a new directory holding the JSON
-// settings.
-func federationConfig(t *testing.T, settings string) *simpleca.Config {
+// federationConfig returns federation-config.json of a new directory holding the JSON settings,
+// decoded without the checks of LoadFederation.
+func federationConfig(t *testing.T, settings string) *FederationConfig {
 	t.Helper()
+	f := &FederationConfig{Path: filepath.Join(t.TempDir(), FederationFile)}
+	if err := json.Unmarshal([]byte(settings), f); err != nil {
+		t.Fatal(err)
+	}
+	return f
+}
+
+func TestLoadFederation(t *testing.T) {
 	dir := t.TempDir()
-	writeConfig(t, dir, settings)
-	cfg, err := simpleca.LoadConfig(dir)
+	f, err := LoadFederation(dir)
+	if err != nil || f.Issuer != "" || len(f.Types) != 0 || f.Path != filepath.Join(dir, FederationFile) {
+		t.Fatalf("LoadFederation without the file: %+v, %v, want an empty one", f, err)
+	}
+	writeFederation(t, dir, `{"issuer": "https://lab-cluster.example.com/k8s", "types": {"gcp-wif": {"base": "google", "audience": "x"}}}`)
+	if f, err = LoadFederation(dir); err != nil || f.Issuer != "https://lab-cluster.example.com/k8s" || f.Types["gcp-wif"].Audience != "x" {
+		t.Errorf("LoadFederation: %+v, %v", f, err)
+	}
+	for settings, want := range map[string]string{
+		`{"issuer": "https://x.example.com", "audience": "y"}`: `unknown field "audience"`,
+		`{"types": {"x": {"base": "nosuch"}}}`:                 `unknown base "nosuch"`,
+		`{"issuer": 1}`:                                        "could not read",
+		`{"issuer": "lab-cluster"}`:                            "not an https URL",
+		`{"issuer": "http://pki.example.com"}`:                 "not an https URL",
+		`{"issuer": "https://pki.example.com?a=b"}`:            "has a query",
+		`{"issuer": "https://pki.example.com#x"}`:              "has a fragment",
+		`{"issuer": "https:///path"}`:                          "has no host",
+	} {
+		writeFederation(t, dir, settings)
+		if _, err := LoadFederation(dir); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("LoadFederation of %s: %v, want an error with %q", settings, err, want)
+		}
+	}
+}
+
+func TestUpdateFederation(t *testing.T) {
+	dir := t.TempDir()
+	writeFederation(t, dir, `{"issuer": "https://lab-cluster.example.com/k8s", "types": {"other": {"base": "azure"}}}`)
+	err := UpdateFederation(dir, func(f *FederationConfig) error {
+		f.Types["gcp-wif"] = TokenTypeConfig{Base: "google", Audience: "x"}
+		return nil
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return cfg
+	f, err := LoadFederation(dir)
+	if err != nil || f.Issuer != "https://lab-cluster.example.com/k8s" || f.Types["other"].Base != "azure" || f.Types["gcp-wif"].Audience != "x" {
+		t.Errorf("after UpdateFederation: %+v, %v", f, err)
+	}
+	before, _ := os.ReadFile(filepath.Join(dir, FederationFile))
+	err = UpdateFederation(dir, func(f *FederationConfig) error {
+		f.Types["api"] = TokenTypeConfig{}
+		return nil
+	})
+	if err == nil || !strings.Contains(err.Error(), "api names the tokens") {
+		t.Errorf("UpdateFederation of an invalid type: %v, want an error", err)
+	}
+	if after, _ := os.ReadFile(filepath.Join(dir, FederationFile)); string(after) != string(before) {
+		t.Errorf("UpdateFederation of an invalid type wrote %s", after)
+	}
 }
 
 func TestTokenIssuer(t *testing.T) {
 	for _, c := range []struct {
-		issuer, base, caID, want string
+		issuer, base, caID, want, err string
 	}{
-		{"", "", "", ""},
-		{"", "", "servers", ""},
-		{"", "http://pki.example.com/", "", "http://pki.example.com"},
-		{"", "http://pki.example.com", "servers", "http://pki.example.com/servers"},
-		{"https://ca.example.com/", "http://pki.example.com", "", "https://ca.example.com"},
-		{"https://ca.example.com", "http://pki.example.com", "servers", "https://ca.example.com/servers"},
+		{"", "", "", "", ""},
+		{"", "", "servers", "", ""},
+		{"", "https://pki.example.com/", "", "https://pki.example.com", ""},
+		{"", "https://pki.example.com", "servers", "https://pki.example.com/servers", ""},
+		{"https://ca.example.com/", "http://pki.example.com", "", "https://ca.example.com/", ""},
+		{"https://ca.example.com", "http://pki.example.com", "servers", "https://ca.example.com", ""},
+		{"https://lab-cluster.example.com/k8s", "", "servers", "https://lab-cluster.example.com/k8s", ""},
+		{"", "http://pki.example.com", "servers", "", "the issuer from ca_publish_base_url"},
 	} {
-		cfg := &simpleca.Config{CAPublishBaseURL: c.base, Federation: simpleca.FederationConfig{Issuer: c.issuer}}
-		if got := Issuer(cfg, c.caID); got != c.want {
-			t.Errorf("TokenIssuer(%q) of issuer %q and base %q = %q, want %q", c.caID, c.issuer, c.base, got, c.want)
+		cfg := &simpleca.Config{CAPublishBaseURL: c.base}
+		got, err := Issuer(&FederationConfig{Issuer: c.issuer}, cfg, c.caID)
+		if got != c.want || (err == nil) != (c.err == "") || (err != nil && !strings.Contains(err.Error(), c.err)) {
+			t.Errorf("Issuer(%q) of issuer %q and base %q = %q, %v, want %q, %q", c.caID, c.issuer, c.base, got, err, c.want, c.err)
 		}
 	}
 }
 
 func TestBuiltinTokenTypes(t *testing.T) {
-	types, err := Types(&simpleca.Config{Path: simpleca.ConfigFile})
+	types, err := Types(&FederationConfig{Path: FederationFile})
 	if err != nil || tokenTypeNames(types) != "azure, google" {
 		t.Fatalf("built-in token types %v, %v, want azure and google", tokenTypeNames(types), err)
 	}
@@ -88,13 +145,13 @@ func TestBuiltinTokenTypes(t *testing.T) {
 }
 
 func TestConfigTokenTypes(t *testing.T) {
-	cfg := federationConfig(t, `{"federation": {"types": {
+	cfg := federationConfig(t, `{"types": {
 		"google": {"audience": "//iam.googleapis.com/projects/1/locations/global/workloadIdentityPools/p/providers/simple-ca",
 			"valid": "2h"},
 		"azure": {"claims": {"deploy_env": "lab"}},
 		"azure-deploy": {"base": "azure", "subject": "{ca}:{name}", "max_valid": "8h", "claims": {"deploy_env": "prod"}},
 		"custom": {"audience": "https://verifier.example.com", "valid": "30", "max_valid": "8h", "claims": {"team": "ops"}}
-	}}}`)
+	}}`)
 	types, err := Types(cfg)
 	if err != nil {
 		t.Fatalf("TokenTypes: %v", err)
@@ -151,7 +208,7 @@ func TestConfigTokenTypesRefused(t *testing.T) {
 		{"x", `{"claims": {"sub": "a"}}`, `the claim "sub" is reserved`},
 		{"x", `{"claims": {"DeployEnv": "a"}}`, `the claim "DeployEnv" is not a snake_case name`},
 	} {
-		cfg := federationConfig(t, `{"federation": {"types": {"`+c.name+`": `+c.def+`}}}`)
+		cfg := federationConfig(t, `{"types": {"`+c.name+`": `+c.def+`}}`)
 		_, err := Types(cfg)
 		if err == nil || !strings.Contains(err.Error(), c.want) || !strings.Contains(err.Error(), fmt.Sprintf("token type %q in %q", c.name, cfg.Path)) {
 			t.Errorf("TokenTypes of %s %s: %v, want an error with %q", c.name, c.def, err, c.want)
@@ -174,9 +231,10 @@ func TestCheckClaims(t *testing.T) {
 }
 
 func TestResolve(t *testing.T) {
-	cfg := federationConfig(t, `{"federation": {"issuer": "https://ca.example.com", "types": {
-		"azure-deploy": {"base": "azure", "subject": "{ca}:{name}", "claims": {"deploy_env": "prod", "team": "web"}}}}}`)
-	fed, err := TokenFederate{Type: "azure-deploy", Claims: map[string]string{"deploy_env": "dev"}}.Resolve(cfg, "servers", "web")
+	fc := federationConfig(t, `{"types": {
+		"azure-deploy": {"base": "azure", "subject": "{ca}:{name}", "claims": {"deploy_env": "prod", "team": "web"}}}}`)
+	cfg := &simpleca.Config{Path: simpleca.ConfigFile, CAPublishBaseURL: "https://ca.example.com"}
+	fed, err := TokenFederate{Type: "azure-deploy", Claims: map[string]string{"deploy_env": "dev"}}.Resolve(fc, cfg, "servers", "web")
 	if err != nil {
 		t.Fatalf("Resolve: %v", err)
 	}
@@ -186,40 +244,47 @@ func TestResolve(t *testing.T) {
 		!maps.Equal(fed.Claims, want.Claims) || fed.Valid != want.Valid || fed.MaxValid != 0 {
 		t.Errorf("Resolve = %+v, want %+v", fed, want)
 	}
-	if types, _ := Types(cfg); types["azure-deploy"].Claims["deploy_env"] != "prod" {
+	if types, _ := Types(fc); types["azure-deploy"].Claims["deploy_env"] != "prod" {
 		t.Error("Resolve changed the claims of the token type")
 	}
 
 	// The root CA has the issuer alone and an empty {ca}; an audience given replaces that of the type.
-	fed, err = TokenFederate{Type: "azure-deploy", Audience: "api://custom"}.Resolve(cfg, "", "web")
+	fed, err = TokenFederate{Type: "azure-deploy", Audience: "api://custom"}.Resolve(fc, cfg, "", "web")
 	if err != nil || fed.Issuer != "https://ca.example.com" || fed.Subject != ":web" || fed.Audience != "api://custom" ||
 		!maps.Equal(fed.Claims, map[string]string{"deploy_env": "prod", "team": "web"}) {
 		t.Errorf("Resolve for the root CA: %+v, %v", fed, err)
 	}
-	fed, err = TokenFederate{Type: "google", Audience: "//iam.googleapis.com/x"}.Resolve(cfg, "servers", "deploy")
+	fed, err = TokenFederate{Type: "google", Audience: "//iam.googleapis.com/x"}.Resolve(fc, cfg, "servers", "deploy")
 	if err != nil || fed.Subject != "deploy" || fed.Valid != time.Hour || fed.MaxValid != 24*time.Hour || fed.Claims == nil ||
 		len(fed.Claims) != 0 {
 		t.Errorf("Resolve of google: %+v, %v", fed, err)
 	}
 
+	// The issuer of federation-config.json is used as it is, for an issuing CA too.
+	fed, err = TokenFederate{Type: "azure"}.Resolve(federationConfig(t, `{"issuer": "https://lab-cluster.example.com/k8s"}`), cfg, "servers", "web")
+	if err != nil || fed.Issuer != "https://lab-cluster.example.com/k8s" {
+		t.Errorf("Resolve with an issuer: %+v, %v", fed, err)
+	}
+
 	for _, c := range []struct {
+		fc   *FederationConfig
 		cfg  *simpleca.Config
 		f    TokenFederate
 		name string
 		want string
 	}{
-		{cfg, TokenFederate{Type: "nosuch"}, "web", `unknown token type "nosuch": must be one of azure, azure-deploy, google`},
-		{cfg, TokenFederate{Type: "google"}, "web", "the token type google needs an audience"},
-		{cfg, TokenFederate{Type: "azure", Claims: map[string]string{"aud": "x"}}, "web", `the claim "aud" is reserved`},
-		{cfg, TokenFederate{Type: "google", Audience: "x"}, strings.Repeat("a", 128), "longer than 127 bytes"},
-		{&simpleca.Config{Path: simpleca.ConfigFile}, TokenFederate{Type: "azure"}, "web", "needs an issuer: set federation.issuer or ca_publish_base_url"},
-		{federationConfig(t, `{"federation": {"types": {"api": {}}}}`), TokenFederate{Type: "azure"}, "web", "api names the tokens"},
+		{fc, cfg, TokenFederate{Type: "nosuch"}, "web", `unknown token type "nosuch": must be one of azure, azure-deploy, google`},
+		{fc, cfg, TokenFederate{Type: "google"}, "web", "the token type google needs an audience"},
+		{fc, cfg, TokenFederate{Type: "azure", Claims: map[string]string{"aud": "x"}}, "web", `the claim "aud" is reserved`},
+		{fc, cfg, TokenFederate{Type: "google", Audience: "x"}, strings.Repeat("a", 128), "longer than 127 bytes"},
+		{fc, &simpleca.Config{Path: simpleca.ConfigFile}, TokenFederate{Type: "azure"}, "web", "needs an issuer: set issuer of"},
+		{federationConfig(t, `{"types": {"api": {}}}`), cfg, TokenFederate{Type: "azure"}, "web", "api names the tokens"},
 	} {
-		if _, err := c.f.Resolve(c.cfg, "servers", c.name); err == nil || !strings.Contains(err.Error(), c.want) {
+		if _, err := c.f.Resolve(c.fc, c.cfg, "servers", c.name); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("Resolve of %+v: %v, want an error with %q", c.f, err, c.want)
 		}
 	}
-	if _, err := (TokenFederate{Type: "google", Audience: "x"}).Resolve(cfg, "", strings.Repeat("a", 127)); err != nil {
+	if _, err := (TokenFederate{Type: "google", Audience: "x"}).Resolve(fc, cfg, "", strings.Repeat("a", 127)); err != nil {
 		t.Errorf("Resolve of a subject of 127 bytes: %v", err)
 	}
 }

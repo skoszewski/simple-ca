@@ -1,0 +1,76 @@
+# Migrations
+
+simple-ca 1.0 was a much simpler program with a different goal. The development that started
+after 1.0 was actually a rewrite, and it continues as an iterative design-and-delivery loop.
+
+Therefore, upgrade between 1.x versions with caution: some minor releases require an action, such
+as running a program or a script, or editing configuration files.
+
+This file lists the simple-ca releases that require such actions.
+
+## Upgrade to 1.36
+
+Stop `serve`, the `crl create` timer and any other simple-ca program before the first 1.36
+command. The lock files changed; a stale lock file of an earlier version is taken over after 10
+seconds.
+
+### Federation settings
+
+`simple-ca.json` with a `federation` section is refused (`json: unknown field "federation"`). Move
+it to `federation-config.json` in each CA directory that issues federation JWTs. In the root CA
+directory, save the section as its `federation-config.json`, and write `simple-ca.json` without
+it to `simple-ca.json.new`:
+
+```sh
+jq '.federation' simple-ca.json > federation-config.json
+jq 'del(.federation)' simple-ca.json > simple-ca.json.new
+```
+
+Replace `simple-ca.json` with `simple-ca.json.new` after checking it. For each issuing CA that
+issues federation JWTs, copy `federation-config.json` into its directory and edit it:
+
+- `issuer` is an https URL that applies to that CA alone: write `ISSUER/NAME` for the issuing CA
+  `NAME`. Omit it when the issuer is an https `ca_publish_base_url` (plus `/NAME`).
+- `types` apply to that CA alone: keep the types that CA uses.
+
+### request-token.env
+
+`federation.json` is replaced by `request-token.env`, with `NAME=VALUE` lines and no quotes:
+
+| `federation.json` | `request-token.env` |
+|---|---|
+| `ca_url` | `SIMPLE_CA_URL` |
+| `token` | `SIMPLE_CA_TOKEN` |
+| `token_file` | `SIMPLE_CA_TOKEN_FILE` |
+| `provider` | `SIMPLE_CA_PROVIDER` |
+| `service_account` | `SIMPLE_CA_SERVICE_ACCOUNT` |
+| `google_scope` | `SIMPLE_CA_GOOGLE_SCOPE` |
+| `tenant_id` | `SIMPLE_CA_TENANT_ID` |
+| `client_id` | `SIMPLE_CA_CLIENT_ID` |
+| `scope` | `SIMPLE_CA_SCOPE` |
+
+Update `--config` in scripts and units, and rerun `request-token google-cred-config` where the
+credential file names `federation.json`.
+
+### simple-ca-wif
+
+- `google setup` has no `--issuer`; set it in `federation-config.json`.
+- `google machine` makes no token and needs `--project`, `--pool` and `--ca-url`. Run the
+  `simple-ca token create` command it prints on the CA host.
+
+## Upgrade to 1.34
+
+A CA tree made before 1.34 holds the `openssl ca` database (`index.txt`, `crlnumber`). simple-ca
+does not read it: without `certificates-db.json` a CA has no certificates, and its next CRL drops
+the earlier revocations. Convert the tree before running any 1.34 or later command:
+
+1. Stop `serve` and the `crl create` timer.
+2. Back up the tree: `cp -a /srv/ca /srv/ca.backup`.
+3. Run `simple-ca-convert --ca-dir /srv/ca` (`--yes` without a terminal) as the owner of the CA
+   directories.
+
+`simple-ca-convert` ships with simple-ca, not simple-ca-lite. It converts the root CA and its
+issuing CAs into `certificates-db.json` and `crl-db.json`, renames `index.txt`, `index.txt.attr`
+and `crlnumber` to `NAME.converted`, and removes `openssl.cnf`. It checks every CA before writing
+anything; a run that fails while writing leaves the tree partly converted, so restore the backup
+and run it again.

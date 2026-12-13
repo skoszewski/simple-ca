@@ -22,7 +22,7 @@ issuer, serial, validity and status, key (ML-DSA-65 is named), CA and path lengt
 usages, SANs, key IDs, AIA and CRL URLs and the SHA-256 fingerprint, and `Private key: ENC`,
 `PLAIN` or `-` for `NAME_key.pem` beside a `NAME_cert.pem`. `ca show` prints the root CA
 fingerprint that clients compare before trusting a downloaded bundle. `cert list` lists status,
-expiry, revocation and reason, key, serial and subject (UTC times).
+expiry, revocation and reason, key, serial and subject (times in the local time zone, `TZ`).
 
 ## Verifying with openssl
 

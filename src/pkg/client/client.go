@@ -22,12 +22,12 @@
 
 // Package client holds the client code of the commands of simple-ca: the requests to
 // simple-ca serve, to Google's Security Token Service and IAM Service Account Credentials
-// API and to Microsoft Entra ID, and the configuration file federation.json.
+// API and to Microsoft Entra ID, and the settings file request-token.env.
 package client
 
 import (
+	"bufio"
 	"bytes"
-	"cmp"
 	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
@@ -38,6 +38,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -50,9 +51,9 @@ var Client = &http.Client{Timeout: 30 * time.Second}
 // MaxAnswer is the most that is read of an answer.
 const MaxAnswer = 1 << 20
 
-// DefaultConfig is the configuration file ReadConfig reads from the working directory
-// without a path.
-const DefaultConfig = "federation.json"
+// DefaultConfig is the settings file ReadConfig reads from the working directory without a
+// path.
+const DefaultConfig = "request-token.env"
 
 // DefaultEntraScope is the scope of an Entra ID access token, and DefaultGoogleScope of a
 // Google one, without one given.
@@ -68,45 +69,131 @@ const (
 	JWTTokenType = "urn:ietf:params:oauth:token-type:jwt"
 )
 
-// Settings are the keys of federation.json: the URL of the CA, the api token or the file
-// holding it, the provider of Google, the service account and the scope of its access
-// token, and the tenant, the application and the scope of Entra ID; empty keys are not
-// written.
+// Settings are the settings of request-token: the URL of the CA, the api token or the file
+// holding it, the provider of Google, the service account and the scope of its access token, and
+// the tenant, the application and the scope of Entra ID.
 type Settings struct {
-	CAURL          string `json:"ca_url,omitempty"`
-	Token          string `json:"token,omitempty"`
-	TokenFile      string `json:"token_file,omitempty"`
-	Provider       string `json:"provider,omitempty"`
-	ServiceAccount string `json:"service_account,omitempty"`
-	GoogleScope    string `json:"google_scope,omitempty"`
-	TenantID       string `json:"tenant_id,omitempty"`
-	ClientID       string `json:"client_id,omitempty"`
-	Scope          string `json:"scope,omitempty"`
+	CAURL          string
+	Token          string
+	TokenFile      string
+	Provider       string
+	ServiceAccount string
+	GoogleScope    string
+	TenantID       string
+	ClientID       string
+	Scope          string
 }
 
-// ReadConfig returns the settings of the JSON file path, or of federation.json of the working
-// directory, when it exists, without path, and the path of the file read. A key it does not know,
-// or both token and token_file, are refused; a relative token_file is read relative to the file.
+// SettingVars are the names of the settings, as keys of request-token.env and as environment
+// variables, in the order EnvFile writes them, each with its field of Settings.
+var SettingVars = []struct {
+	Name  string
+	Field func(*Settings) *string
+}{
+	{"SIMPLE_CA_URL", func(s *Settings) *string { return &s.CAURL }},
+	{"SIMPLE_CA_TOKEN", func(s *Settings) *string { return &s.Token }},
+	{"SIMPLE_CA_TOKEN_FILE", func(s *Settings) *string { return &s.TokenFile }},
+	{"SIMPLE_CA_PROVIDER", func(s *Settings) *string { return &s.Provider }},
+	{"SIMPLE_CA_SERVICE_ACCOUNT", func(s *Settings) *string { return &s.ServiceAccount }},
+	{"SIMPLE_CA_GOOGLE_SCOPE", func(s *Settings) *string { return &s.GoogleScope }},
+	{"SIMPLE_CA_TENANT_ID", func(s *Settings) *string { return &s.TenantID }},
+	{"SIMPLE_CA_CLIENT_ID", func(s *Settings) *string { return &s.ClientID }},
+	{"SIMPLE_CA_SCOPE", func(s *Settings) *string { return &s.Scope }},
+}
+
+// Field returns the field of s of the setting name, a name of SettingVars, or nil for another
+// name.
+func (s *Settings) Field(name string) *string {
+	for _, v := range SettingVars {
+		if v.Name == name {
+			return v.Field(s)
+		}
+	}
+	return nil
+}
+
+// EnvFile returns s as the lines NAME=VALUE of request-token.env, in the order of SettingVars,
+// leaving out the empty settings; a value holding a line break is an error.
+func (s Settings) EnvFile() ([]byte, error) {
+	var b bytes.Buffer
+	for _, v := range SettingVars {
+		value := *v.Field(&s)
+		switch {
+		case value == "":
+			continue
+		case strings.ContainsAny(value, "\r\n"):
+			return nil, fmt.Errorf("%s holds a line break", v.Name)
+		}
+		fmt.Fprintf(&b, "%s=%s\n", v.Name, value)
+	}
+	return b.Bytes(), nil
+}
+
+// envKeyRE matches a key of an environment file, a name of an environment variable.
+var envKeyRE = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
+// ReadEnvFile returns the keys and values of the environment file path, the lines KEY=VALUE
+// without quotes, a form systemd's EnvironmentFile= reads too: blank lines and lines starting with
+// # are skipped, and the value is the rest of the line after the first =, as it stands. A line
+// without =, a key that is not the name of an environment variable, or a key given twice is an
+// error naming the file and the line; a missing file is the error of os.Open.
+func ReadEnvFile(path string) (map[string]string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	values := map[string]string{}
+	scanner := bufio.NewScanner(f)
+	for n := 1; scanner.Scan(); n++ {
+		line := strings.TrimSuffix(scanner.Text(), "\r")
+		if strings.TrimSpace(line) == "" || strings.HasPrefix(strings.TrimSpace(line), "#") {
+			continue
+		}
+		key, value, ok := strings.Cut(line, "=")
+		switch {
+		case !ok:
+			return nil, fmt.Errorf("%s:%d: the line is not KEY=VALUE", path, n)
+		case !envKeyRE.MatchString(key):
+			return nil, fmt.Errorf("%s:%d: %q is not the name of an environment variable", path, n, key)
+		}
+		if _, dup := values[key]; dup {
+			return nil, fmt.Errorf("%s:%d: %s is given twice", path, n, key)
+		}
+		values[key] = value
+	}
+	if err := scanner.Err(); err != nil {
+		return nil, fmt.Errorf("could not read %q: %w", path, err)
+	}
+	return values, nil
+}
+
+// ReadConfig returns the settings of the environment file path, or of request-token.env of the
+// working directory, when it exists, without path, and the path of the file read. A key that is
+// not one of SettingVars, or both SIMPLE_CA_TOKEN and SIMPLE_CA_TOKEN_FILE, are refused; a
+// relative SIMPLE_CA_TOKEN_FILE is read relative to the file.
 func ReadConfig(path string) (Settings, string, error) {
 	var s Settings
 	file := path
 	if file == "" {
 		file = DefaultConfig
 	}
-	b, err := os.ReadFile(file)
+	values, err := ReadEnvFile(file)
 	switch {
 	case path == "" && errors.Is(err, os.ErrNotExist):
 		return s, "", nil
 	case err != nil:
 		return s, "", err
 	}
-	dec := json.NewDecoder(bytes.NewReader(b))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&s); err != nil {
-		return s, "", fmt.Errorf("could not read %q: %w", file, err)
+	for key, value := range values {
+		field := s.Field(key)
+		if field == nil {
+			return Settings{}, "", fmt.Errorf("%q: unknown setting %s", file, key)
+		}
+		*field = value
 	}
 	if s.Token != "" && s.TokenFile != "" {
-		return s, "", fmt.Errorf("%q: give token or token_file, not both", file)
+		return Settings{}, "", fmt.Errorf("%q: give SIMPLE_CA_TOKEN or SIMPLE_CA_TOKEN_FILE, not both", file)
 	}
 	if s.TokenFile != "" && !filepath.IsAbs(s.TokenFile) {
 		s.TokenFile = filepath.Join(filepath.Dir(file), s.TokenFile)
@@ -114,61 +201,21 @@ func ReadConfig(path string) (Settings, string, error) {
 	return s, file, nil
 }
 
-// PendingFile is a file written beside its path, which Commit puts in place; an existing file
-// stays until then.
-type PendingFile struct {
-	tmp  *os.File
-	path string
-}
-
-// CreateFile returns the pending file of path, of mode. An existing file is an error unless force
-// is set, a directory always. It is called before a step that cannot be repeated, such as the use
-// of a setup code.
-func CreateFile(path string, mode os.FileMode, force bool) (*PendingFile, error) {
-	switch info, err := os.Lstat(path); {
-	case errors.Is(err, os.ErrNotExist):
-	case err != nil:
-		return nil, err
-	case info.IsDir():
-		return nil, fmt.Errorf("%q is a directory, not a file", path)
-	case !force:
-		return nil, fmt.Errorf("%q already exists; use --force to overwrite it", path)
+// CheckFile returns an error when path cannot be written as a file: it is a directory, its
+// directory is missing, or it exists and force is not set. It is called before a step that
+// cannot be repeated, such as the use of a setup code.
+func CheckFile(path string, force bool) error {
+	info, err := os.Stat(path)
+	switch {
+	case err == nil && info.IsDir():
+		return fmt.Errorf("%q is a directory, not a file", path)
+	case err == nil && !force:
+		return fmt.Errorf("%q already exists; use --force to overwrite it", path)
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*")
-	if err != nil {
-		return nil, fmt.Errorf("cannot write %q: %w", path, err)
+	if _, err := os.Stat(filepath.Dir(path)); err != nil {
+		return fmt.Errorf("cannot write %q: %w", path, err)
 	}
-	f := &PendingFile{tmp, path}
-	if err := tmp.Chmod(mode); err != nil {
-		f.Discard()
-		return nil, fmt.Errorf("cannot write %q: %w", path, err)
-	}
-	return f, nil
-}
-
-// Commit writes data and puts the file at its path.
-func (f *PendingFile) Commit(data string) error {
-	_, err := f.tmp.WriteString(data)
-	if err := cmp.Or(err, f.tmp.Close()); err != nil {
-		return fmt.Errorf("cannot write %q: %w", f.path, err)
-	}
-	return os.Rename(f.tmp.Name(), f.path)
-}
-
-// Discard removes what Commit has not put in place.
-func (f *PendingFile) Discard() {
-	f.tmp.Close()
-	os.Remove(f.tmp.Name())
-}
-
-// ReplaceFile writes data to path, mode 0600, replacing an existing file in one step.
-func ReplaceFile(path, data string) error {
-	f, err := CreateFile(path, 0o600, true)
-	if err != nil {
-		return err
-	}
-	defer f.Discard()
-	return f.Commit(data)
+	return nil
 }
 
 // StatusError is an answer that is not 200 OK: its target, its status, its message and, of an

@@ -24,12 +24,15 @@ package cert
 
 import (
 	"bytes"
+	"crypto"
 	"crypto/x509"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca"
@@ -56,6 +59,62 @@ func TestUserCert(t *testing.T) {
 	assertEKU(t, certPath, "TLS Web Client Authentication")
 	assertEKU(t, certPath, "E-mail Protection")
 	assertEKU(t, certPath, "Code Signing")
+}
+
+// TestMakeCertConcurrent checks that of the certificates of one name made at once one is made and
+// recorded, and the others are refused with ErrCertExists.
+func TestMakeCertConcurrent(t *testing.T) {
+	caDir := t.TempDir()
+	if err := MakeCA(caDir, "Test CA", 3650, "", "", "ec"); err != nil {
+		t.Fatal(err)
+	}
+	const runs = 6
+	errs := make(chan error, runs)
+	var wg sync.WaitGroup
+	for range runs {
+		wg.Go(func() {
+			_, err := MakeCert("web", []string{"web.example.com"}, caDir, "", "server", 30, nil, nil, "")
+			errs <- err
+		})
+	}
+	wg.Wait()
+	close(errs)
+	made := 0
+	for err := range errs {
+		switch {
+		case err == nil:
+			made++
+		case !errors.Is(err, ErrCertExists):
+			t.Errorf("MakeCert: %v, want nil or ErrCertExists", err)
+		}
+	}
+	if made != 1 {
+		t.Fatalf("%d certificates made, want 1", made)
+	}
+	crt, err := simpleca.LoadCert(filepath.Join(caDir, "web_cert.pem"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := LoadDatabase(caDir)
+	if err != nil || len(db.Certificates) != 1 || db.Find(SerialHex(crt.SerialNumber)) == nil {
+		t.Fatalf("the database %+v, %v, want the certificate made alone", db, err)
+	}
+	key, err := simpleca.LoadKey(filepath.Join(caDir, "web_key.pem"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pub, ok := key.Public().(interface{ Equal(crypto.PublicKey) bool }); !ok || !pub.Equal(crt.PublicKey) {
+		t.Error("web_key.pem is not the key of web_cert.pem")
+	}
+	entries, err := os.ReadDir(caDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		if strings.HasSuffix(e.Name(), ".lock") || strings.HasSuffix(e.Name(), ".tmp") {
+			t.Errorf("%s is left", e.Name())
+		}
+	}
 }
 
 func TestCertDirOverride(t *testing.T) {

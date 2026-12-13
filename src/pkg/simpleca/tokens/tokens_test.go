@@ -25,6 +25,7 @@ package tokens
 import (
 	"crypto/ed25519"
 	"crypto/rand"
+	"errors"
 	"fmt"
 	"maps"
 	"net/netip"
@@ -40,6 +41,8 @@ import (
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca"
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca/cert"
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca/jose"
+	"github.com/skoszewski/simple-storage/files"
+	"github.com/skoszewski/simple-storage/files/localfs"
 )
 
 // loadToken returns the token name of tokens-db.json of caDir.
@@ -144,7 +147,7 @@ func TestMakeTokenScopesAndAddresses(t *testing.T) {
 	if _, err := MakeToken(root.dir, "all", time.Hour, []string{"*"}, []string{"*"}, []string{"example.com"}, nil, nil); err != nil {
 		t.Fatalf("MakeToken --scope * --type *: %v", err)
 	}
-	if all := loadToken(t, root.dir, "all"); !all.HasScope("certs") || !Allows(all.Types, "user") ||
+	if all := loadToken(t, root.dir, "all"); !all.HasScope("certs") || !all.HasScope("crl") || !Allows(all.Types, "user") ||
 		!slices.Equal(all.Scopes, []string{"*"}) {
 		t.Errorf("the token all: %+v, want every scope and every type", all)
 	}
@@ -158,12 +161,12 @@ func TestMakeTokenScopesAndAddresses(t *testing.T) {
 	}
 
 	// Scopes are kept in the order of TokenScopes; a token without sign needs no names.
-	if _, err := MakeToken(root.dir, "pages", time.Hour, []string{"audit", "tokens", "certs"}, nil, nil, nil, nil); err != nil {
+	if _, err := MakeToken(root.dir, "pages", time.Hour, []string{"audit", "crl", "tokens", "certs"}, nil, nil, nil, nil); err != nil {
 		t.Fatalf("MakeToken of page scopes: %v", err)
 	}
-	if pages := loadToken(t, root.dir, "pages"); !slices.Equal(pages.Scopes, []string{"tokens", "certs", "audit"}) ||
+	if pages := loadToken(t, root.dir, "pages"); !slices.Equal(pages.Scopes, []string{"tokens", "certs", "crl", "audit"}) ||
 		pages.HasScope("sign") {
-		t.Errorf("the token pages: %+v, want the scopes tokens, certs and audit", pages)
+		t.Errorf("the token pages: %+v, want the scopes tokens, certs, crl and audit", pages)
 	}
 }
 
@@ -364,17 +367,29 @@ func TestLoadTokens(t *testing.T) {
 		t.Fatalf("LoadTokens of bad JSON: %v, want an error naming the file", err)
 	}
 
-	issued := time.Date(2026, 11, 11, 10, 0, 0, 0, time.UTC)
-	db.Tokens["deploy"] = &APIToken{ID: "id", Scopes: []string{"sign"}, Domains: []string{"example.com"}, Issued: issued,
-		Expires: issued.Add(time.Hour), Federate: &TokenFederate{Type: "google", Audience: "aud"}}
-	if err := db.Save(dir); err != nil {
+	if err := Update(dir, func(*TokensDB) error { return nil }); err == nil || !strings.Contains(err.Error(), path) {
+		t.Fatalf("Update of bad JSON: %v, want an error naming the file", err)
+	}
+	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}
-	if simpleca.FileExists(path + ".tmp") {
-		t.Errorf("Save left %s.tmp", TokensFile)
+
+	issued := time.Date(2026, 11, 11, 10, 0, 0, 0, time.UTC)
+	err = Update(dir, func(db *TokensDB) error {
+		db.Tokens["deploy"] = &APIToken{ID: "id", Scopes: []string{"sign"}, Domains: []string{"example.com"}, Issued: issued,
+			Expires: issued.Add(time.Hour), Federate: &TokenFederate{Type: "google", Audience: "aud"}}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, left := range []string{path + ".tmp", path + ".lock"} {
+		if simpleca.FileExists(left) {
+			t.Errorf("Update left %s", left)
+		}
 	}
 	if info, err := os.Stat(path); err != nil || runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
-		t.Errorf("%s after Save: %v, want mode 0600", TokensFile, err)
+		t.Errorf("%s after Update: %v, want mode 0600", TokensFile, err)
 	}
 	if tok := loadToken(t, dir, "deploy"); tok.ID != "id" || !tok.Issued.Equal(issued) || tok.Federate == nil ||
 		tok.Federate.Audience != "aud" {
@@ -382,35 +397,55 @@ func TestLoadTokens(t *testing.T) {
 	}
 }
 
-// TestSaveKeepsFile checks that Save keeps the mode of tokens-db.json, and its content when it fails.
-func TestSaveKeepsFile(t *testing.T) {
+// TestUpdateKeepsFile checks that Update keeps the mode of tokens-db.json, and its content when
+// its function fails, skips the write or the write fails.
+func TestUpdateKeepsFile(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, TokensFile)
-	db := &TokensDB{Tokens: map[string]*APIToken{"first": {ID: "id"}}}
-	if err := db.Save(dir); err != nil {
+	add := func(name string) func(*TokensDB) error {
+		return func(db *TokensDB) error {
+			db.Tokens[name] = &APIToken{ID: name}
+			return nil
+		}
+	}
+	if err := Update(dir, add("first")); err != nil {
 		t.Fatal(err)
 	}
 	if runtime.GOOS != "windows" {
 		if err := os.Chmod(path, 0o640); err != nil {
 			t.Fatal(err)
 		}
-		if err := db.Save(dir); err != nil {
+		if err := Update(dir, func(*TokensDB) error { return nil }); err != nil {
 			t.Fatal(err)
 		}
 		if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o640 {
-			t.Errorf("%s after Save: %v, %v, want mode 640 kept", TokensFile, info, err)
+			t.Errorf("%s after Update: %v, %v, want mode 640 kept", TokensFile, info, err)
 		}
+	}
+	failed := fmt.Errorf("refused")
+	err := Update(dir, func(db *TokensDB) error {
+		db.Tokens["refused"] = &APIToken{ID: "refused"}
+		return failed
+	})
+	if !errors.Is(err, failed) {
+		t.Errorf("Update whose function fails: %v, want its error", err)
+	}
+	err = Update(dir, func(db *TokensDB) error {
+		db.Tokens["skipped"] = &APIToken{ID: "skipped"}
+		return files.SkipWrite
+	})
+	if err != nil {
+		t.Errorf("Update skipping the write: %v", err)
 	}
 	// A directory that is not empty at PATH.tmp cannot be replaced, on every system and as root.
 	if err := os.MkdirAll(filepath.Join(path+".tmp", "kept"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	db.Tokens["second"] = &APIToken{ID: "other"}
-	if err := db.Save(dir); err == nil {
-		t.Fatal("Save with a directory at PATH.tmp succeeded, want an error")
+	if err := Update(dir, add("second")); err == nil {
+		t.Fatal("Update with a directory at PATH.tmp succeeded, want an error")
 	}
 	if read, err := LoadTokens(dir); err != nil || len(read.Tokens) != 1 || read.Tokens["first"] == nil {
-		t.Errorf("the tokens after a failed Save: %+v, %v, want the old ones", read, err)
+		t.Errorf("the tokens after the failed updates: %+v, %v, want the first one alone", read, err)
 	}
 }
 
@@ -432,31 +467,36 @@ func TestUnreadableCA(t *testing.T) {
 	}
 }
 
-func TestLockTokens(t *testing.T) {
+func TestUpdateLock(t *testing.T) {
 	root := newRoot(t, "ec")
-	wait := simpleca.TokensLockWait
-	simpleca.TokensLockWait = 200 * time.Millisecond
-	t.Cleanup(func() { simpleca.TokensLockWait = wait })
-	lockPath := filepath.Join(root.dir, TokensFile+".lock")
+	savedFS, opts := simpleca.FS, simpleca.FileOptions
+	opts.LockTimeout = 200 * time.Millisecond
+	simpleca.FS = localfs.NewOS(opts)
+	t.Cleanup(func() { simpleca.FS = savedFS })
+	path := filepath.Join(root.dir, TokensFile)
+	lockPath := path + ".lock"
 
-	unlock, err := LockTokens(root.dir)
+	held, err := simpleca.FS.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o600)
 	if err != nil {
-		t.Fatalf("LockTokens: %v", err)
+		t.Fatalf("OpenFile of %s: %v", TokensFile, err)
 	}
-	if b, err := os.ReadFile(lockPath); err != nil || string(b) != fmt.Sprintf("%d\n", os.Getpid()) {
-		t.Fatalf("%s: %q, %v, want the PID of the locker", lockPath, b, err)
+	if b, err := os.ReadFile(lockPath); err != nil || !strings.HasPrefix(string(b), fmt.Sprintf("%d ", os.Getpid())) {
+		t.Fatalf("%s: %q, %v, want the PID of the locker first", lockPath, b, err)
 	}
 
 	// A held lock makes the others wait and then fail, naming the locker.
-	locked := fmt.Sprintf("locked by process \"%d\"", os.Getpid())
-	if _, err := LockTokens(root.dir); err == nil || !strings.Contains(err.Error(), locked) || !strings.Contains(err.Error(), lockPath) {
-		t.Fatalf("LockTokens while locked: %v, want a lock error naming this process and the lock file", err)
+	locked := fmt.Sprintf("held by process %d", os.Getpid())
+	if err := Update(root.dir, func(*TokensDB) error { return nil }); err == nil || !strings.Contains(err.Error(), locked) ||
+		!strings.Contains(err.Error(), path) {
+		t.Fatalf("Update while locked: %v, want a lock error naming this process and the file", err)
 	}
 	if _, err := MakeToken(root.dir, "deploy", time.Hour, nil, nil, []string{"example.com"}, nil, nil); err == nil ||
 		!strings.Contains(err.Error(), locked) {
 		t.Fatalf("MakeToken while locked: %v, want a lock error", err)
 	}
-	unlock()
+	if err := held.Discard(); err != nil {
+		t.Fatal(err)
+	}
 	if simpleca.FileExists(lockPath) {
 		t.Fatalf("%s left after unlocking", lockPath)
 	}
@@ -465,22 +505,21 @@ func TestLockTokens(t *testing.T) {
 	}
 
 	// A lock released while waiting is taken.
-	simpleca.TokensLockWait = 5 * time.Second
-	unlock, err = LockTokens(root.dir)
-	if err != nil {
+	opts.LockTimeout = 5 * time.Second
+	simpleca.FS = localfs.NewOS(opts)
+	if held, err = simpleca.FS.OpenFile(path, os.O_RDWR, 0); err != nil {
 		t.Fatal(err)
 	}
 	go func() {
 		time.Sleep(100 * time.Millisecond)
-		unlock()
+		held.Discard()
 	}()
-	again, err := LockTokens(root.dir)
-	if err != nil {
-		t.Fatalf("LockTokens of a lock released while waiting: %v", err)
+	if err := Update(root.dir, func(*TokensDB) error { return nil }); err != nil {
+		t.Fatalf("Update of a lock released while waiting: %v", err)
 	}
-	again()
-	if _, err := simpleca.LockFile(filepath.Join(root.dir, "missing", TokensFile)); err == nil || strings.Contains(err.Error(), "locked by") {
-		t.Errorf("LockFile in a missing directory: %v, want the error of creating the lock", err)
+	if err := Update(filepath.Join(root.dir, "missing"), func(*TokensDB) error { return nil }); err == nil ||
+		strings.Contains(err.Error(), "held by") {
+		t.Errorf("Update in a missing directory: %v, want the error of opening it", err)
 	}
 }
 
@@ -518,7 +557,7 @@ func TestSignToken(t *testing.T) {
 
 func TestPrepareTokenFederate(t *testing.T) {
 	root := newRoot(t, "ec")
-	writeConfig(t, root.dir, `{"federation": {"issuer": "https://ca.example.com"}}`)
+	writeFederation(t, root.dir, `{"issuer": "https://ca.example.com"}`)
 	azure := &TokenFederate{Type: "azure", Claims: map[string]string{"deploy_env": "prod"}}
 	if _, _, err := PrepareToken(root.dir, "wif", azure, time.Hour, []string{"tokens"}, nil, nil, nil, nil); err == nil ||
 		!strings.Contains(err.Error(), "need the scope federate") {

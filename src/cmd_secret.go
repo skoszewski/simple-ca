@@ -113,8 +113,8 @@ func runSecretList(args []string) error {
 		if !now.Before(s.Expires) {
 			continue
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", simpleca.Printable(name), s.Created.UTC().Format(cert.DisplayTimeFormat),
-			s.Expires.UTC().Format(cert.DisplayTimeFormat), cmp.Or(strings.Join(showPrefixes(s.Clients), ","), "any"),
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", simpleca.Printable(name), s.Created.Local().Format(cert.DisplayTimeFormat),
+			s.Expires.Local().Format(cert.DisplayTimeFormat), cmp.Or(strings.Join(showPrefixes(s.Clients), ","), "any"),
 			simpleca.Printable(cmp.Or(s.Creator, "-")))
 	}
 	return tw.Flush()

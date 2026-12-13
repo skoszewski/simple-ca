@@ -49,10 +49,9 @@ func init() {
 	}
 }
 
-// testMux serves the ACME server of the root CA in rootDir at /acme/ and of its issuing CAs at
+// testMux serves the ACME server s of the root CA in rootDir at /acme/ and of its issuing CAs at
 // /CA/acme/, as serve does.
-func testMux(rootDir string) http.Handler {
-	s := NewServer()
+func testMux(s *Server, rootDir string) http.Handler {
 	mux := http.NewServeMux()
 	for _, p := range []string{"directory", "new-nonce", "new-account", "new-order", "revoke-cert", "acct/{id}",
 		"acct/{id}/orders", "order/{id}", "order/{id}/finalize", "authz/{id}", "chall/{id}/{type}", "cert/{id}"} {

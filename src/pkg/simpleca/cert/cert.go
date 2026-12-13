@@ -367,14 +367,27 @@ func MakeCert(subjectName string, sans []string, caDir, certDir, certType string
 	if err != nil {
 		return nil, err
 	}
-	if err := writeKey(key, keyOut); err != nil {
-		return nil, err
-	}
-	if err := writeCert(der, certOut); err != nil {
-		return nil, err
-	}
 	cert, err := x509.ParseCertificate(der)
 	if err != nil {
+		return nil, err
+	}
+	keyData, err := encodeKey(key)
+	if err != nil {
+		return nil, err
+	}
+	// The handle of the key holds its lock while the certificate and the key are written.
+	keyFile, err := openKey(keyOut, false)
+	if err != nil {
+		return nil, err
+	}
+	if simpleca.FileExists(certOut) && simpleca.FileExists(keyOut) {
+		return nil, errors.Join(fmt.Errorf("%w: %s and %s", ErrCertExists, filepath.Base(certOut), filepath.Base(keyOut)),
+			keyFile.Discard())
+	}
+	if err := writeCert(der, certOut); err != nil {
+		return nil, errors.Join(err, keyFile.Discard())
+	}
+	if err := commit(keyFile, keyData); err != nil {
 		return nil, err
 	}
 	return cert, recordIssued(caDir, cert)

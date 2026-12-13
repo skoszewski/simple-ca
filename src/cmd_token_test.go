@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca"
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca/cli"
@@ -40,18 +41,20 @@ func tokCapture(t *testing.T, args ...string) (string, error) {
 	return string(<-printed), err
 }
 
-// tokFederationCA makes a root CA with the issuing CA servers, whose simple-ca.json sets the
-// issuer https://pki.example.com, and returns the root CA directory.
+// tokFederationCA makes a root CA with the issuing CA servers, whose federation-config.json files
+// set the issuers https://pki.example.com and https://pki.example.com/servers, and returns the root
+// CA directory.
 func tokFederationCA(t *testing.T) string {
 	t.Helper()
 	root := newHierarchy(t)
-	cfg, err := simpleca.LoadConfig(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	cfg.Federation.Issuer = "https://pki.example.com"
-	if err := cfg.Save(); err != nil {
-		t.Fatal(err)
+	for dir, issuer := range map[string]string{root: "https://pki.example.com", filepath.Join(root, "servers"): "https://pki.example.com/servers"} {
+		err := tokens.UpdateFederation(dir, func(f *tokens.FederationConfig) error {
+			f.Issuer = issuer
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
 	return root
 }
@@ -119,6 +122,10 @@ func TestTokenIssue(t *testing.T) {
 }
 
 func TestTokenDescribeJWT(t *testing.T) {
+	// The CLI shows times in the local time zone, TST here.
+	local := time.Local
+	time.Local = time.FixedZone("TST", 3600)
+	t.Cleanup(func() { time.Local = local })
 	root := tokFederationCA(t)
 	servers := filepath.Join(root, "servers")
 	out, err := tokCapture(t, "token", "issue", "--ca-dir", servers, "--token-type", "azure", "--claim", "env=prod", "build-01")
@@ -153,7 +160,7 @@ func TestTokenDescribeJWT(t *testing.T) {
 		{[]string{"--ca-dir", servers, issued}, []string{"build-01", "Signature:", "valid, of the CA CN=Servers CA"}},
 		{[]string{"--ca-bundle", filepath.Join(root, "ca_bundle.pem"), issued}, []string{"build-01", "valid, of the CA CN=Servers CA"}},
 		{[]string{foreignFile}, []string{"https://idp.example.com", "user-1", "Audience:", "api, web",
-			"Status:", "expired at 2023-11-14 23:13:20 UTC", "Issued:", "2023-11-14 22:13:20 UTC", "Claim groups:", "admins, ops",
+			"Status:", "expired at 2023-11-15 00:13:20 TST", "Issued:", "2023-11-14 23:13:20 TST", "Claim groups:", "admins, ops",
 			`Claim ctx:`, `{"a":1}`, "ES256", "not checked"}},
 	} {
 		out, err := tokCapture(t, append([]string{"token", "describe"}, c.args...)...)

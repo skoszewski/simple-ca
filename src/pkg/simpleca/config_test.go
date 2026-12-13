@@ -23,12 +23,15 @@
 package simpleca
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/skoszewski/simple-storage"
 )
 
 func TestLoadConfigWithoutFile(t *testing.T) {
@@ -37,7 +40,7 @@ func TestLoadConfigWithoutFile(t *testing.T) {
 	if err != nil || cfg.Path != filepath.Join(dir, ConfigFile) || cfg.CAPublishBaseURL != "" || cfg.Types != nil {
 		t.Fatalf("LoadConfig without %s: %+v, %v, want an empty config of that path", ConfigFile, cfg, err)
 	}
-	if err := cfg.Save(); err != nil {
+	if err := UpdateConfig(dir, func(*Config) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
 	if b, err := os.ReadFile(cfg.Path); err != nil || string(b) != "{}\n" {
@@ -59,20 +62,16 @@ func TestLoadConfigRefusesUnknownSettings(t *testing.T) {
 	}
 }
 
-func TestConfigSave(t *testing.T) {
+func TestUpdateConfig(t *testing.T) {
 	dir := t.TempDir()
 	writeConfig(t, dir, `{"ca_publish_base_url": "http://pki.example.com", "types": {`+
 		`"device": {"key_usage": ["digitalSignature"], "ext_key_usage": ["clientAuth", "1.3.6.1.4.1.99999.10"]}, `+
 		`"person": {"names": "user", "key_usage": ["digitalSignature", "keyEncipherment"], "ext_key_usage": []}, `+
 		`"user": {"key_usage": ["digitalSignature", "contentCommitment", "keyEncipherment"]}}}`)
-	cfg, err := LoadConfig(dir)
-	if err != nil {
+	if err := UpdateConfig(dir, func(*Config) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
-	if err := cfg.Save(); err != nil {
-		t.Fatal(err)
-	}
-	b, err := os.ReadFile(cfg.Path)
+	b, err := os.ReadFile(filepath.Join(dir, ConfigFile))
 	if err != nil || !strings.HasPrefix(string(b), "{\n  \"ca_publish_base_url\"") || !strings.HasSuffix(string(b), "}\n") {
 		t.Fatalf("saved %s: %v\n%s\nwant JSON indented by two spaces and a line end", ConfigFile, err, b)
 	}
@@ -91,41 +90,45 @@ func TestConfigSave(t *testing.T) {
 		t.Fatal("the ext_key_usage left out of user was written by a save")
 	}
 
-	// A config saved through a symbolic link keeps the link and the mode of the file.
+	// A config that is a symbolic link stops a load and a save, and the link and its target stay.
 	if runtime.GOOS == "windows" {
 		return
 	}
 	target, link := saved.Path, filepath.Join(t.TempDir(), ConfigFile)
-	if err := os.Chmod(target, 0o640); err != nil {
+	before, err := os.ReadFile(target)
+	if err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Symlink(target, link); err != nil {
 		t.Fatal(err)
 	}
-	saved.Path, saved.CAPublishBaseURL = link, "http://other.example.com"
-	if err := saved.Save(); err != nil {
-		t.Fatal(err)
+	if _, err := LoadConfig(filepath.Dir(link)); !errors.Is(err, storage.ErrSymlink) {
+		t.Errorf("LoadConfig of a link: %v, want ErrSymlink", err)
+	}
+	err = UpdateConfig(filepath.Dir(link), func(c *Config) error {
+		c.CAPublishBaseURL = "http://other.example.com"
+		return nil
+	})
+	if !errors.Is(err, storage.ErrSymlink) || !strings.Contains(err.Error(), link) {
+		t.Errorf("UpdateConfig through a link: %v, want ErrSymlink naming %s", err, link)
 	}
 	if got, err := os.Readlink(link); err != nil || got != target {
 		t.Errorf("the symbolic link: %q, %v, want it kept", got, err)
 	}
-	info, err := os.Stat(target)
-	if b, _ := os.ReadFile(target); err != nil || info.Mode().Perm() != 0o640 || !strings.Contains(string(b), "other.example.com") {
-		t.Errorf("the target: %v, %v, %s, want the new setting and mode 640", info, err, b)
+	if b, _ := os.ReadFile(target); string(b) != string(before) {
+		t.Errorf("the target: %s, want it unchanged", b)
 	}
 }
 
 func TestLoadConfigURLs(t *testing.T) {
 	dir := t.TempDir()
-	writeConfig(t, dir, `{"ca_publish_base_url": "http://pki.example.com:8080", "federation": {"issuer": "https://pki.example.com/"}}`)
+	writeConfig(t, dir, `{"ca_publish_base_url": "http://pki.example.com:8080"}`)
 	if _, err := LoadConfig(dir); err != nil {
 		t.Errorf("server URLs: %v", err)
 	}
 	for config, want := range map[string]string{
-		`{"ca_publish_base_url": "http://pki.example.com/pki"}`:         "ca_publish_base_url of",
-		`{"ca_publish_base_url": "pki.example.com"}`:                    "ca_publish_base_url of",
-		`{"federation": {"issuer": "https://pki.example.com/gcp-wif"}}`: "federation.issuer of",
-		`{"federation": {"issuer": "http://pki.example.com"}}`:          "not an https URL",
+		`{"ca_publish_base_url": "http://pki.example.com/pki"}`: "ca_publish_base_url of",
+		`{"ca_publish_base_url": "pki.example.com"}`:            "ca_publish_base_url of",
 	} {
 		writeConfig(t, dir, config)
 		if _, err := LoadConfig(dir); err == nil || !strings.Contains(err.Error(), want) {
@@ -169,14 +172,17 @@ func TestLoadRootConfig(t *testing.T) {
 
 func TestContextValues(t *testing.T) {
 	dir := t.TempDir()
-	cfg, err := LoadConfig(dir)
+	err := UpdateConfig(dir, func(cfg *Config) error {
+		cfg.SetContextValues("", map[string][]string{"otc_valid": {"1h"}})
+		cfg.SetContextValues("servers", map[string][]string{"domain": {"a.example", "c.example"}})
+		cfg.SetContextValues("clients", map[string][]string{"days": {"30"}})
+		return nil
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg.SetContextValues("", map[string][]string{"otc_valid": {"1h"}})
-	cfg.SetContextValues("servers", map[string][]string{"domain": {"a.example", "c.example"}})
-	cfg.SetContextValues("clients", map[string][]string{"days": {"30"}})
-	if err := cfg.Save(); err != nil {
+	cfg, err := LoadConfig(dir)
+	if err != nil {
 		t.Fatal(err)
 	}
 	b, err := os.ReadFile(cfg.Path)
@@ -197,13 +203,16 @@ func TestContextValues(t *testing.T) {
 	}
 
 	// Empty values remove the entry of the CA.
-	cfg.SetContextValues("servers", map[string][]string{})
-	cfg.SetContextValues("clients", nil)
-	cfg.SetContextValues("", map[string][]string{})
-	if cfg.Context.CAs != nil || cfg.Context.Values != nil {
-		t.Errorf("context after removing the values: %+v, want none", cfg.Context)
-	}
-	if err := cfg.Save(); err != nil {
+	err = UpdateConfig(dir, func(cfg *Config) error {
+		cfg.SetContextValues("servers", map[string][]string{})
+		cfg.SetContextValues("clients", nil)
+		cfg.SetContextValues("", map[string][]string{})
+		if cfg.Context.CAs != nil || cfg.Context.Values != nil {
+			t.Errorf("context after removing the values: %+v, want none", cfg.Context)
+		}
+		return nil
+	})
+	if err != nil {
 		t.Fatal(err)
 	}
 	if b, err := os.ReadFile(cfg.Path); err != nil || strings.Contains(string(b), `"context"`) {

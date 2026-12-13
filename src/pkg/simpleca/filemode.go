@@ -23,14 +23,22 @@
 package simpleca
 
 import (
-	"cmp"
-	"errors"
 	"os"
-	"path/filepath"
-	"runtime"
-	"syscall"
 	"time"
+
+	"github.com/skoszewski/simple-storage/files"
+	"github.com/skoszewski/simple-storage/files/localfs"
 )
+
+/*
+FileOptions are the options of the stores of the files simple-ca keeps: a wait of 10 seconds for
+the lock of a file, exact modes, and the owner and group of a replaced file kept and those of the
+directory given to a new file or directory.
+*/
+var FileOptions = files.Options{LockTimeout: 10 * time.Second, ExactPerm: true, KeepOwner: true}
+
+// FS is the local file system of the files simple-ca keeps, named by paths, with FileOptions.
+var FS = localfs.NewOS(FileOptions)
 
 // PrivateGroupWriteEnv is the environment variable that, when it is set, gives the group of a
 // CA directory the reading and writing of its private files and directories.
@@ -52,137 +60,4 @@ func DirMode() os.FileMode {
 		return 0o770
 	}
 	return 0o750
-}
-
-// CreatePrivateFile opens the file at path with flag, creating it of PrivateMode whatever the
-// umask; an existing file keeps its mode and owner, and is an error when flag has O_EXCL.
-func CreatePrivateFile(path string, flag int) (*os.File, error) {
-	f, err := os.OpenFile(path, flag|os.O_CREATE|os.O_EXCL, PrivateMode())
-	switch {
-	case err == nil:
-		if err := f.Chmod(PrivateMode()); err != nil {
-			f.Close()
-			return nil, err
-		}
-		return f, nil
-	case errors.Is(err, os.ErrExist) && flag&os.O_EXCL == 0:
-		return os.OpenFile(path, flag, 0)
-	}
-	return nil, err
-}
-
-// WritePrivateFile writes data to the file at path, as CreatePrivateFile creates it.
-func WritePrivateFile(path string, data []byte) error {
-	f, err := CreatePrivateFile(path, os.O_WRONLY|os.O_TRUNC)
-	if err != nil {
-		return err
-	}
-	_, err = f.Write(data)
-	return cmp.Or(err, f.Close())
-}
-
-// ReplaceFile writes data to the file at path through PATH.tmp, which then replaces it. The data
-// is on the disk when it
-// returns, and so is the directory entry except on Windows. A new file gets mode whatever the
-// umask, or, when model names a file, the mode of that file and, when the account may give them,
-// its owner and group. An existing file, or the target of a symbolic link, keeps its mode, owner
-// and group, and is written in place when the owner or group cannot be given to PATH.tmp. The
-// caller holds a lock that keeps other writers of path away.
-func ReplaceFile(path string, data []byte, mode os.FileMode, model string) error {
-	if target, err := filepath.EvalSymlinks(path); err == nil {
-		path = target
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	info, statErr := os.Stat(path)
-	if statErr != nil && !errors.Is(statErr, os.ErrNotExist) {
-		return statErr
-	}
-	tmp := path + ".tmp"
-	if err := os.Remove(tmp); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp)
-	defer f.Close()
-	switch {
-	case statErr == nil:
-		switch err := KeepOwner(tmp, info); {
-		case errors.Is(err, os.ErrPermission):
-			direct, err := os.OpenFile(path, os.O_WRONLY|os.O_TRUNC, 0)
-			if err != nil {
-				return err
-			}
-			_, err = direct.Write(data)
-			return cmp.Or(err, direct.Sync(), direct.Close())
-		case err != nil:
-			return err
-		}
-		if err := f.Chmod(info.Mode().Perm()); err != nil {
-			return err
-		}
-	case model != "":
-		like, err := os.Stat(model)
-		if err != nil {
-			return err
-		}
-		if err := KeepOwner(tmp, like); err != nil && !errors.Is(err, os.ErrPermission) {
-			return err
-		}
-		if err := f.Chmod(like.Mode().Perm()); err != nil {
-			return err
-		}
-	default:
-		if err := f.Chmod(mode); err != nil {
-			return err
-		}
-	}
-	_, err = f.Write(data)
-	if err := cmp.Or(err, f.Sync(), f.Close()); err != nil {
-		return err
-	}
-	// On Windows, a failed rename is tried again until TokensLockWait passes.
-	deadline := time.Now().Add(TokensLockWait)
-	for {
-		err := os.Rename(tmp, path)
-		if err == nil {
-			break
-		}
-		if runtime.GOOS != "windows" || time.Now().After(deadline) {
-			return err
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
-	// The directory is synced except on Windows.
-	if runtime.GOOS == "windows" {
-		return nil
-	}
-	dir, err := os.Open(filepath.Dir(path))
-	if errors.Is(err, os.ErrPermission) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	defer dir.Close()
-	// A sync of the directory failing with EINVAL or ENOTSUP is ignored.
-	if err := dir.Sync(); err != nil && !errors.Is(err, errors.ErrUnsupported) && !errors.Is(err, syscall.EINVAL) {
-		return err
-	}
-	return nil
-}
-
-// MkdirAll makes the directory at path and its missing parents, the directory of DirMode
-// whatever the umask; an existing directory is left as it is.
-func MkdirAll(path string) error {
-	if info, err := os.Stat(path); err == nil && info.IsDir() {
-		return nil
-	}
-	if err := os.MkdirAll(path, DirMode()); err != nil {
-		return err
-	}
-	return os.Chmod(path, DirMode())
 }

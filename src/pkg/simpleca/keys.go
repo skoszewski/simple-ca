@@ -114,7 +114,7 @@ func ReadKeyPassphrase(paths ...string) error {
 
 // KeyEncrypted reports whether the first PEM block of the file path is an encrypted private key.
 func KeyEncrypted(path string) bool {
-	b, err := os.ReadFile(path)
+	b, err := FS.ReadFile(path)
 	if err != nil {
 		return false
 	}
@@ -285,7 +285,7 @@ type loadedKey struct {
 // encrypted or not, PKCS#1 RSA, or SEC1 ECDSA P-256; a key is read again only when its file
 // changes.
 func LoadKey(path string) (crypto.Signer, error) {
-	b, err := os.ReadFile(path)
+	b, err := FS.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}

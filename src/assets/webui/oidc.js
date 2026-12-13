@@ -108,7 +108,7 @@ async function oidcCallback() {
     if (exchanged.status === 409 && answer.active) {
       const a = answer.active;
       message.textContent = `You have an active token ${a.name}` + (a.ca ? ` of the issuing CA ${a.ca}` : "")
-        + `, issued ${oidcTime(a.issued)} and valid until ${oidcTime(a.expires)}. Replacing it stops it working `
+        + `, issued ${time(a.issued)} and valid until ${time(a.expires)}. Replacing it stops it working `
         + "wherever it is used, in scripts and other browsers.";
       document.getElementById("oidc-reuse").classList.toggle("hidden", !settings.reuse_token);
       document.getElementById("oidc-question").classList.replace("hidden", "flex");
@@ -127,9 +127,6 @@ async function oidcCallback() {
   document.getElementById("oidc-cancel").addEventListener("click", () => location.replace(flow.back));
   await exchange({});
 }
-
-// oidcTime returns a time of the API as the pages show it.
-const oidcTime = (value) => new Date(value).toISOString().replace("T", " ").replace(/\.\d+Z$/, " UTC");
 
 if (document.getElementById("oidc-callback")) {
   oidcCallback();
