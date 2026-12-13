@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.36.0-3
+
+fix: a tag x.y.z-N is built and adds its Debian packages to the release vx.y.z, so 1.36.0-3
+publishes 1.36.0 with the Debian packages that failed to build.
+
+- release.py tags an entry `x.y.z-N` as `vx.y.z-N`, as it tags `x.y.z`.
+- The release workflow builds every tag and adds its files to its release, `vx.y.z` for a tag
+  `vx.y.z-N`: it creates the release when it does not exist, and else uploads each archive and
+  Debian package the release does not have, replacing none. The archives and programs of a tag
+  `vx.y.z-N` are `x.y.z`, and its packages `x.y.z-N`.
+- `./build.py dist`, `dist --download` and `docker build` name the archives and version the programs
+  `x.y.z` for an entry `x.y.z-N`; `dist --download` reads the release `vx.y.z` and asks for the
+  packages `x.y.z-N` instead of `x.y.z-N-1`; the images stay tagged `x.y.z-N`.
+- The `simple-ca` and `simple-ca-lite` Debian packages build again with their guides, `systemd.md`
+  and `simple-ca-lite.md`.
+
 ## 1.36.0-2
 
 fix: the Debian packages build again, with their guides taken from docs/ of the repository.

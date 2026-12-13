@@ -631,6 +631,17 @@ each other. A tag made but not pushed, as an interim release for a local instanc
 otherwise send the build to a release that does not exist. The archives of every platform are
 cross-compiled on the host, so only the packages and the images follow the Docker engine.
 
+## A tag vX.Y.Z-N adds to the release vX.Y.Z, and every tag adds only what its release lacks
+
+An entry `x.y.z-N` holds the programs of `vx.y.z` with changes to the documentation or the
+packaging alone, so its tag adds its Debian packages `x.y.z-N` to the release `vx.y.z` instead
+of making a release of its own: there is one release per version of the programs, and its
+archives and programs keep that version. Every tag builds all its files, and the release job
+creates the release when it is missing and else uploads each file it does not have, replacing
+none. The build is redundant for a revision, whose archives are thrown away when the release has
+them, but the job has one path for a first release, a rerun after a failure, and a revision of a
+release that never got its files.
+
 ## The audit log is slog lines in one file, copied to the journal or stderr by serve
 
 The audit records are written by the standard library's `log/slog` with its `TextHandler`, which

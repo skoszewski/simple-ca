@@ -89,6 +89,9 @@ def _newest_entry():
 #: The lines of the newest CHANGELOG.md entry, and its version.
 CHANGELOG_ENTRY = _newest_entry()
 CHANGELOG_VERSION = CHANGELOG_ENTRY[0].split()[0] if CHANGELOG_ENTRY else ""
+#: The version of the programs of the newest entry, x.y.z of an entry x.y.z-N, and its Debian revision,
+#: N, or 1 for an entry without one.
+UPSTREAM_VERSION, DEB_REVISION = re.fullmatch(r"(.*?)(?:-([0-9]+))?", CHANGELOG_VERSION).groups("1")
 
 
 def _summary(lines):

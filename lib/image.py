@@ -4,7 +4,7 @@ import os
 import re
 import shutil
 
-from .context import CHANGELOG_VERSION, ROOT, SRC, fail, run, scratch_dir, step, works
+from .context import CHANGELOG_VERSION, ROOT, SRC, UPSTREAM_VERSION, fail, run, scratch_dir, step, works
 from .docs import docs
 from .sums import write_sums
 
@@ -68,10 +68,10 @@ def build_images(args):
     repo_dir = dirs[1] if len(dirs) > 1 else ROOT / "apt"
     archives = []
     if full and downloads_dir.exists():
-        pattern = re.compile(rf"simple-ca(-lite)?-{re.escape(version)}-.*\.(tar\.gz|zip)")
+        pattern = re.compile(rf"simple-ca(-lite)?-{re.escape(UPSTREAM_VERSION)}-.*\.(tar\.gz|zip)")
         archives = sorted(name for name in os.listdir(downloads_dir) if pattern.fullmatch(name))
     if full and not archives:
-        fail(f"simple-ca-full: {downloads_dir} holds no release archives of {version}; see ./build.py dist")
+        fail(f"simple-ca-full: {downloads_dir} holds no release archives of {UPSTREAM_VERSION}; see ./build.py dist")
     missing = [name for name in ("Release", "InRelease", "key.asc") if full and not (repo_dir / name).exists()]
     if missing:
         fail(f"simple-ca-full: {repo_dir} has no {', '.join(missing)}; see ./build.py apt")
@@ -86,7 +86,7 @@ def build_images(args):
 
     tags = _tags_of(prefix, "simple-ca", version)
     docs(args)
-    build_image(SRC / "Dockerfile", SRC, tags, f"VERSION=v{version}")
+    build_image(SRC / "Dockerfile", SRC, tags, f"VERSION=v{UPSTREAM_VERSION}")
 
     # simple-ca-full: the image above with the archives, their sum files and the repository.
     if full:

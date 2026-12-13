@@ -5,8 +5,8 @@ import email.utils
 import re
 import shutil
 
-from .context import (CHANGELOG_ENTRY, CHANGELOG_SUMMARY, CHANGELOG_VERSION, ROOT, SRC, fail, run, scratch_dir, step,
-                      tagged, written)
+from .context import (CHANGELOG_ENTRY, CHANGELOG_SUMMARY, CHANGELOG_VERSION, DEB_REVISION, ROOT, SRC, UPSTREAM_VERSION,
+                      fail, run, scratch_dir, step, tagged, written)
 from .docs import docs
 
 #: The Debian package directories of src/ and source package names.
@@ -22,10 +22,8 @@ def build_deb(directory, source, internal=False):
     # debian/changelog from the newest CHANGELOG.md entry.
     items = [f"  * {line[2:]}" if line.startswith("- ") else f"    {line.strip()}"
              for line in CHANGELOG_ENTRY[1:] if re.match(r"- |  \S", line)]
-    # An entry x.y.z-N is the Debian revision N of vx.y.z.
-    upstream, revision = re.fullmatch(r"(.*?)(?:-([0-9]+))?", CHANGELOG_VERSION).groups("1")
-    prerelease = not internal and not tagged(upstream)
-    deb_version = f"{upstream}~rc-{revision}" if prerelease else f"{upstream}-{revision}"
+    prerelease = not internal and not tagged(UPSTREAM_VERSION)
+    deb_version = f"{UPSTREAM_VERSION}~rc-{DEB_REVISION}" if prerelease else f"{UPSTREAM_VERSION}-{DEB_REVISION}"
     date = email.utils.format_datetime(datetime.datetime.now(datetime.timezone.utc))
     changelog = "\n".join(items)
     (SRC / directory / "debian" / "changelog").write_text(
@@ -34,9 +32,9 @@ def build_deb(directory, source, internal=False):
     step(f"Building the Debian package {source} {deb_version} with docker...")
     out = scratch_dir(f"deb-{source}")
     try:
-        run("docker", "buildx", "build", "-f", SRC / directory / "Dockerfile", "--build-context", f"guides={ROOT / 'docs'}",
-            "--build-arg", f"VERSION=v{upstream}{'-rc' if prerelease else ''}", "--output", f"type=local,dest={out}",
-            SRC)
+        run("docker", "buildx", "build", "-f", SRC / directory / "Dockerfile", "--build-context",
+            f"guides={ROOT / 'docs'}", "--build-arg", f"VERSION=v{UPSTREAM_VERSION}{'-rc' if prerelease else ''}",
+            "--output", f"type=local,dest={out}", SRC)
         (ROOT / "dist").mkdir(parents=True, exist_ok=True)
         for file in sorted(out.rglob("*.deb")):
             shutil.copyfile(file, ROOT / "dist" / file.name)

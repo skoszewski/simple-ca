@@ -13,7 +13,8 @@ CA there. Without arguments the container runs `serve` on all interfaces, port 8
 arguments it runs them as a command. `VERSION` sets the version `--version` prints.
 
 `./build.py docker build` builds it with `docker buildx build`, as `simple-ca:X.Y.Z`, the version
-of the newest `CHANGELOG.md` entry, and `simple-ca:latest`, with `VERSION` set to `vX.Y.Z`;
+of the newest `CHANGELOG.md` entry, and `simple-ca:latest`, with `VERSION` set to `vX.Y.Z`, also
+for an entry `X.Y.Z-N`, whose image is `simple-ca:X.Y.Z-N`;
 `--registry REGISTRY`, or else `SIMPLE_CA_REGISTRY` when it is set, puts both below the registry,
 as `REGISTRY/simple-ca:X.Y.Z`. The image is for the platform of the Docker engine, which may be
 a remote host of the docker context, and a platform such as `linux/arm64` builds for it instead.
@@ -115,8 +116,8 @@ docker run -d --rm -p 8080:8080 -v simple-ca:/data \
 `simple-ca:X.Y.Z` of the same build, below the same registry. It
 adds one layer:
 
-- the release archives of `X.Y.Z`, `simple-ca-X.Y.Z-*.tar.gz` and `simple-ca-lite-X.Y.Z-*.tar.gz`
-  and their `.zip` files, with a `.sha256` file written for each, in `/srv/simple-ca/downloads`;
+- the release archives of `X.Y.Z`, also for an entry `X.Y.Z-N`, `simple-ca-X.Y.Z-*.tar.gz` and
+  `simple-ca-lite-X.Y.Z-*.tar.gz` and their `.zip` files, with a `.sha256` file written for each, in `/srv/simple-ca/downloads`;
   archives of other versions in the directory are left out;
 - the apt repository of `./build.py apt` in `/srv/simple-ca/apt`.
 

@@ -6,7 +6,8 @@ import re
 import shutil
 import subprocess
 
-from .context import CHANGELOG_VERSION, ROOT, fail, run, scratch_dir, step, works, written
+from .context import (CHANGELOG_VERSION, DEB_REVISION, ROOT, UPSTREAM_VERSION, fail, run, scratch_dir, step, works,
+                      written)
 
 #: The image of setup that apt runs, built from its directory.
 BUILDER_IMAGE = "simple-ca-builder"
@@ -26,8 +27,7 @@ def build_repository(args, deb_dir, apt_dir):
     key_file = pathlib.Path(args.key).resolve()
     passphrase_file = None if args.passphrase_file is None else pathlib.Path(args.passphrase_file).resolve()
     # The packages of the newest entry: X.Y.Z-N, or X.Y.Z~rc-N before the tag, as build_deb names them.
-    upstream, revision = re.fullmatch(r"(.*?)(?:-([0-9]+))?", CHANGELOG_VERSION).groups("1")
-    pattern = re.compile(rf"simple-ca(-lite)?_{re.escape(upstream)}(~rc)?-{revision}_[a-z0-9]+\.deb")
+    pattern = re.compile(rf"simple-ca(-lite)?_{re.escape(UPSTREAM_VERSION)}(~rc)?-{DEB_REVISION}_[a-z0-9]+\.deb")
     debs = sorted(name for name in os.listdir(deb_dir) if pattern.fullmatch(name)) if deb_dir.exists() else []
     if not debs:
         fail(f"apt: {deb_dir} holds no Debian packages of {CHANGELOG_VERSION}; see ./build.py deb")

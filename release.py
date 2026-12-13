@@ -28,9 +28,6 @@ REMOTE = "origin"
 PLUGIN = "claude/.claude-plugin/plugin.json"
 PLUGIN_VERSION = re.compile(r'("version"\s*:\s*")[^"]*(")')
 
-#: A version x.y.z-N, N a number, which is released without a tag.
-UNTAGGED = re.compile(r"[0-9]+(?:\.[0-9]+){2}-[0-9]+")
-
 release.USAGE = f"""Usage: {release.PROGRAM} [-n] [--no-tag] [--push]
 
 Works on the Git repository of the current directory.
@@ -54,8 +51,8 @@ the summary, its lines joined with single spaces, as the message, and the lightw
 a local release is made. With --push, the entry is committed when it is not yet, and the annotated tag
 vVERSION of a public release is made, in place of a lightweight one, whose message is the entry and
 the entries since the last annotated tag; main is moved to dev, and dev, main and the tag are pushed
-to origin in one atomic push. An entry x.y.z-N is not tagged: dev and main are pushed. With --no-tag,
-the entry is an internal release without a tag: --push pushes dev alone."""
+to origin in one atomic push. With --no-tag, the entry is an internal release without a tag: --push
+pushes dev alone."""
 
 
 def tag_notes(lines, tags):
@@ -140,17 +137,12 @@ def main():
         git("add", "-A")
         git("commit", "-m", summary)
 
-    tagging = not args.no_tag and not UNTAGGED.fullmatch(version)
     if not args.push:
-        if tagging and tag not in tags:
+        if not args.no_tag and tag not in tags:
             git("tag", tag)
         return 0
     if args.no_tag:
         git("push", REMOTE, BRANCH)
-        return 0
-    if not tagging:
-        git("fetch", ".", f"{BRANCH}:{PUBLISHED}")
-        git("push", "--atomic", REMOTE, BRANCH, PUBLISHED)
         return 0
 
     # The annotated tag replaces the lightweight tag of a local release; one left by a --push that failed is

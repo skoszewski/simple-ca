@@ -1,15 +1,18 @@
-# Publishes a GitHub release for a pushed tag vX.Y.Z or vX.Y.Z-PRE; a tag vX.Y.Z-N is not built.
+# Builds a pushed tag vX.Y.Z, vX.Y.Z-N or vX.Y.Z-PRE and adds its files to its release: vX.Y.Z for
+# a tag vX.Y.Z-N, whose programs are those of vX.Y.Z, else the release of the tag.
 #
-# - check: gofmt and go vet.
+# - check: gofmt and go vet, and the release of the tag.
 # - build: for each platform, simple-ca, request-cert, token-setup, request-token, simple-ca-wif,
-#   simple-ca-convert and simple-ca-trust, versioned with the tag, in one archive,
+#   simple-ca-convert and simple-ca-trust, versioned with the release, in one archive,
 #   simple-ca-X.Y.Z-<goos>-<goarch>.tar.gz, .zip for Windows, and simple-ca-lite in its own,
 #   simple-ca-lite-X.Y.Z-<goos>-<goarch>.tar.gz, .zip for Windows.
 # - deb: the Debian packages of ./build.py deb for amd64 and arm64, each on a runner of its
-#   architecture, simple-ca_X.Y.Z-1_<arch>.deb and simple-ca-lite_X.Y.Z-1_<arch>.deb.
+#   architecture, simple-ca_X.Y.Z-N_<arch>.deb and simple-ca-lite_X.Y.Z-N_<arch>.deb, N being 1
+#   for a tag vX.Y.Z.
 # - release: refuses a tag that is not semver, not on main, or not the newest CHANGELOG.md entry;
-#   creates the release with the archives and the packages, and the tag's message as notes, a
-#   prerelease for -PRE.
+#   creates the release when it does not exist, with the archives and the packages and the
+#   message of its tag as notes, a prerelease for -PRE, and else adds the archives and the
+#   packages it does not have, replacing none.
 
 name: build
 
@@ -18,7 +21,6 @@ on:
     tags:
       - "v[0-9]+.[0-9]+.[0-9]+"
       - "v[0-9]+.[0-9]+.[0-9]+-*"
-      - "!v[0-9]+.[0-9]+.[0-9]+-[0-9]+"
 
 permissions:
   contents: read
@@ -26,7 +28,20 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
+    outputs:
+      release: ${{ steps.release.outputs.release }}
     steps:
+      # The release of the tag: vX.Y.Z for a tag vX.Y.Z-N, else the tag.
+      - name: Release of the tag
+        id: release
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          release="$TAG"
+          if [[ "$TAG" =~ ^(v[0-9]+\.[0-9]+\.[0-9]+)-[0-9]+$ ]]; then
+            release="${BASH_REMATCH[1]}"
+          fi
+          echo "release=$release" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
@@ -80,8 +95,8 @@ jobs:
         env:
           CGO_ENABLED: "0"
           PLATFORM: ${{ matrix.platform }}
-          TAG: ${{ github.ref_name }}
-          InformationalVersion: ${{ github.ref_name }}
+          TAG: ${{ needs.check.outputs.release }}
+          InformationalVersion: ${{ needs.check.outputs.release }}
         run: |
           export GOOS="${PLATFORM%%/*}" GOARCH="${PLATFORM##*/}"
           exe=""
@@ -182,7 +197,7 @@ jobs:
           if-no-files-found: error
 
   release:
-    needs: [build, deb]
+    needs: [check, build, deb]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -226,16 +241,27 @@ jobs:
           path: dist
           merge-multiple: true
           skip-decompress: true
-      # Creates the release with the archives and the packages, a prerelease for a tag with a -PRE
-      # part.
+      # Creates the release with the archives and the packages, a prerelease for a -PRE part, or adds
+      # to the release that exists the files it does not have.
       - name: Release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          TAG: ${{ github.ref_name }}
+          RELEASE: ${{ needs.check.outputs.release }}
         run: |
-          prerelease=()
-          if [[ "$TAG" == *-* ]]; then
-            prerelease=(--prerelease)
+          if ! gh release view "$RELEASE" > /dev/null; then
+            prerelease=()
+            if [[ "$RELEASE" == *-* ]]; then
+              prerelease=(--prerelease)
+            fi
+            gh release create "$RELEASE" dist/* --verify-tag --title "$RELEASE" --notes-from-tag "${prerelease[@]}"
+            exit 0
           fi
-          gh release create "$TAG" dist/* --verify-tag --title "$TAG" --notes-from-tag "${prerelease[@]}"
+          published="$(gh release view "$RELEASE" --json assets --jq '.assets[].name')"
+          for file in dist/*; do
+            if grep -Fxq -- "${file#dist/}" <<< "$published"; then
+              echo "$RELEASE has ${file#dist/}"
+            else
+              gh release upload "$RELEASE" "$file"
+            fi
+          done

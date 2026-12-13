@@ -356,7 +356,8 @@ APT_DIR=apt
 to `dist/`, for an internal release of [release.py --no-tag](#releasing):
 `simple-ca-X.Y.Z-<goos>-<goarch>.tar.gz` with the six programs, and
 `simple-ca-lite-X.Y.Z-<goos>-<goarch>.tar.gz` with `simple-ca-lite`, each a `.zip` on Windows,
-built as the workflow builds them and versioned `vX.Y.Z` of the newest `CHANGELOG.md` entry. It
+built as the workflow builds them and versioned `vX.Y.Z` of the newest `CHANGELOG.md` entry,
+`X.Y.Z` also for an entry `X.Y.Z-N`. It
 refuses uncommitted changes, an entry that no commit has the summary of, and a host without
 the toolchain of its own `simple-ca-trust`: Swift on macOS and the .NET SDK on Windows. The
 programs of each archive are packed from `.build/pack-<archive>/`, removed afterwards.
@@ -372,8 +373,8 @@ created when missing, overwriting the files there, and fails when `dist/` holds 
 host.
 
 `--all` writes the archives of every platform of the workflow, `linux` and `windows` for `amd64`
-and `arm64`, and `darwin` for `arm64`, and `--dpkg` the Debian packages `X.Y.Z-1`, whether the
-entry is tagged or not. How they are built depends on the host:
+and `arm64`, and `darwin` for `arm64`, and `--dpkg` the Debian packages `X.Y.Z-1`, or `X.Y.Z-N`
+for an entry `X.Y.Z-N`, whether the entry is tagged or not. How they are built depends on the host:
 
 - **On macOS:** a full build. The Go programs are cross-compiled, and each `simple-ca-trust` is
   built by its own toolchain, so `--all` needs Swift and the .NET SDK, and is refused, before
@@ -387,7 +388,8 @@ entry is tagged or not. How they are built depends on the host:
 `--download` builds nothing: it downloads the archives of every platform and the Debian packages
 of both architectures from GitHub,
 `https://github.com/skoszewski/simple-ca/releases/download/vX.Y.Z/`, where the release workflow
-published them, so any host does it. It fails when the release has no such file.
+published them, so any host does it; for an entry `X.Y.Z-N` it takes the archives `X.Y.Z` and the
+packages `X.Y.Z-N` of that release. It fails when the release has no such file.
 
 ## Guides
 
@@ -422,8 +424,10 @@ go test ./...
 
 ## Release workflow
 
-A pushed tag `vX.Y.Z` builds the release with the workflow of `.github/workflows/` on GitHub.
-The workflow:
+A pushed tag `vX.Y.Z`, `vX.Y.Z-N` or `vX.Y.Z-PRE` builds its files with the workflow of
+`.github/workflows/` on GitHub and adds them to its release: the release `vX.Y.Z` for a tag
+`vX.Y.Z-N`, whose programs are those of `vX.Y.Z` and report that version, else the release of the
+tag. The workflow:
 
 - checks the formatting and runs `go vet`, but does not run the tests; they are run with
   `./build.py test` or `./build.py check`;
@@ -438,9 +442,13 @@ The workflow:
   `simple-ca-wif`, and beside it the archive of `simple-ca-lite` alone,
   `simple-ca-lite-X.Y.Z-<goos>-<goarch>.tar.gz`, a `.zip` for Windows;
 - builds the Debian packages with `./build.py deb` for amd64 and arm64, each on a runner of its
-  architecture with a `docker-container` builder of buildx, and adds
-  `simple-ca_X.Y.Z-1_<arch>.deb` and `simple-ca-lite_X.Y.Z-1_<arch>.deb` of both to the release;
-- refuses a tag that is not on `main` or is not the version of the newest `CHANGELOG.md` entry.
+  architecture with a `docker-container` builder of buildx, `simple-ca_X.Y.Z-N_<arch>.deb` and
+  `simple-ca-lite_X.Y.Z-N_<arch>.deb`, `N` being 1 for a tag `vX.Y.Z`;
+- refuses a tag that is not on `main` or is not the version of the newest `CHANGELOG.md` entry;
+- creates the release when it does not exist, with the archives and the packages and the message
+  of its tag as notes, a prerelease for `-PRE`, and else adds each archive and package the release
+  does not have, replacing none; a rerun, or a tag `vX.Y.Z-N` on a release that has the archives,
+  only adds what is missing, such as the packages `X.Y.Z-N`.
 
 ## Releasing
 
@@ -504,7 +512,6 @@ whose tag is on `origin`; the next change needs a new entry. Only a tag is built
 
 An entry `x.y.z-rc.1`, or with another pre-release, is released as `x.y.z` is, and the workflow
 publishes it as a prerelease. An entry `x.y.z-N`, `N` from 2, is a later release of the same code
-with changes to the documentation or the packaging alone: `./release.py --push` fast-forwards
-`main` to `dev` and pushes both to `origin` without a tag, so nothing is built and no release is
-made, and the entry goes into the release notes of the next tagged release. The workflow also skips
-a tag `vx.y.z-N` made by hand.
+with changes to the documentation or the packaging alone, released and tagged `vx.y.z-N` as
+`x.y.z` is; the workflow adds its Debian packages `x.y.z-N` to the release `vx.y.z`, which it
+creates, with the archives, when `vx.y.z` has none.

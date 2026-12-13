@@ -8,8 +8,8 @@ import sys
 import urllib.error
 import urllib.request
 
-from .context import (CHANGELOG_SUMMARY, CHANGELOG_VERSION, ENV, HOST, HOST_ARCH, ROOT, SRC, fail, run, scratch_dir,
-                      step, works, written)
+from .context import (CHANGELOG_SUMMARY, CHANGELOG_VERSION, DEB_REVISION, ENV, HOST, HOST_ARCH, ROOT, SRC,
+                      UPSTREAM_VERSION, fail, run, scratch_dir, step, works, written)
 from .deb import DEB_PACKAGES, build_deb
 from .docs import docs
 from .go import PROGRAMS
@@ -25,8 +25,8 @@ ARCHIVES = (("simple-ca", [program for program in PROGRAMS if program[0] != "sim
 
 
 def _archive_file(name, goos, goarch):
-    """The file name of an archive of a platform."""
-    return f"{name}-{CHANGELOG_VERSION}-{goos}-{goarch}{'.zip' if goos == 'windows' else '.tar.gz'}"
+    """The file name of an archive of a platform, of the version of the programs."""
+    return f"{name}-{UPSTREAM_VERSION}-{goos}-{goarch}{'.zip' if goos == 'windows' else '.tar.gz'}"
 
 
 def _download(version, names, dist_dir):
@@ -59,14 +59,16 @@ def dist(args):
         fail("dist: commit the changes first, with ./release.py --no-tag")
     if not CHANGELOG_SUMMARY or CHANGELOG_SUMMARY not in run("git", "log", "--format=%s", capture=True).split("\n"):
         fail(f"dist: {CHANGELOG_VERSION} is not released; release it first with ./release.py --no-tag")
-    version = f"v{CHANGELOG_VERSION}"
+    version = f"v{UPSTREAM_VERSION}"
     dist_dir = ROOT / "dist"
     dist_dir.mkdir(parents=True, exist_ok=True)
 
-    # With --download, every archive and Debian package of the GitHub release, and nothing is built.
+    # With --download, every archive and Debian package of the GitHub release of the programs, vX.Y.Z for an
+    # entry X.Y.Z-N, and nothing is built.
     if args.download:
         names = [_archive_file(name, goos, goarch) for goos, goarch in PLATFORMS for name, _ in ARCHIVES]
-        names += [f"{source}_{CHANGELOG_VERSION}-1_{arch}.deb" for arch in GOARCH for _, source in DEB_PACKAGES]
+        names += [f"{source}_{UPSTREAM_VERSION}-{DEB_REVISION}_{arch}.deb" for arch in GOARCH
+                  for _, source in DEB_PACKAGES]
         _download(version, names, dist_dir)
         return
     docs(args)
