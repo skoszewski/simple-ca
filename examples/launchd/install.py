@@ -23,6 +23,12 @@ parser.add_argument("--log-dir", default="$HOME/Library/Logs/simple-ca",
                     help="the directory of serve.log and crl.log (default: %(default)s)")
 parser.add_argument("--key-password-file",
                     help="the file of the passphrase of encrypted keys, set as SIMPLE_CA_KEY_PASSWORD_FILE")
+parser.add_argument("--tls-cert",
+                    help="the certificate chain serve serves HTTPS with, set as SIMPLE_CA_TLS_CERT of serve")
+parser.add_argument("--tls-key",
+                    help="the private key of --tls-cert, set as SIMPLE_CA_TLS_KEY of serve")
+parser.add_argument("--tls-key-password-file",
+                    help="the file of the passphrase of an encrypted --tls-key, set as SIMPLE_CA_TLS_KEY_PASSWORD_FILE of serve")
 parser.add_argument("--dest", default="$HOME/Library/LaunchAgents",
                     help="the directory the agents are written to (default: %(default)s)")
 args = parser.parse_args()
@@ -42,6 +48,19 @@ if args.key_password_file:
     if not password_file.is_file():
         parser.error(f"{password_file}: no such file")
 
+if bool(args.tls_cert) != bool(args.tls_key):
+    parser.error("--tls-cert and --tls-key are given together")
+if args.tls_key_password_file and not args.tls_key:
+    parser.error("--tls-key-password-file needs --tls-key")
+tls = {}
+for value, variable in ((args.tls_cert, "SIMPLE_CA_TLS_CERT"), (args.tls_key, "SIMPLE_CA_TLS_KEY"),
+                        (args.tls_key_password_file, "SIMPLE_CA_TLS_KEY_PASSWORD_FILE")):
+    if value:
+        tls_file = pathlib.Path(os.path.expandvars(value)).resolve()
+        if not tls_file.is_file():
+            parser.error(f"{tls_file}: no such file")
+        tls[variable] = str(tls_file)
+
 log_dir.mkdir(parents=True, exist_ok=True)
 dest.mkdir(parents=True, exist_ok=True)
 for label in LABELS:
@@ -55,6 +74,8 @@ for label in LABELS:
         job[key] = str(log_dir / pathlib.PurePath(job[key]).name)
     if password_file:
         job.setdefault("EnvironmentVariables", {})["SIMPLE_CA_KEY_PASSWORD_FILE"] = str(password_file)
+    if label == LABELS[0]:
+        job.setdefault("EnvironmentVariables", {}).update(tls)
     path = dest / f"{label}.plist"
     with open(path, "wb") as f:
         plistlib.dump(job, f)

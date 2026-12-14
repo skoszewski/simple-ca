@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.38.1-2
+
+fix: examples/launchd/install.py sets the HTTPS certificate, key and key passphrase file of the
+serve agent with --tls-cert, --tls-key and --tls-key-password-file, and the launchd guide creates
+the CA directory and the CA in its installation.
+
+- `install.py --tls-cert FILE --tls-key FILE [--tls-key-password-file FILE]` sets
+  `SIMPLE_CA_TLS_CERT`, `SIMPLE_CA_TLS_KEY` and `SIMPLE_CA_TLS_KEY_PASSWORD_FILE` in the `serve`
+  plist as full paths; the CRL plist is left as it is. The certificate and the key are given
+  together, and every file must exist.
+- The installation of the launchd guide creates the CA directory and the CA with `SIMPLE_CA_DIR`,
+  `mkdir -p` and `simple-ca ca create`; `ca create` stops when the directory does not exist, and
+  without `SIMPLE_CA_DIR` it creates the CA in the working directory.
+
 ## 1.38.1
 
 fix: an encrypted --tls-key of serve is decrypted with a passphrase of its

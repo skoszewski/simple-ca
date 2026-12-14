@@ -33,11 +33,26 @@ The CRL is renewed daily, well within `days.crl`, 30 days by default.
 
 1. Put `simple-ca` of the macOS archive of the
    [releases](https://github.com/skoszewski/simple-ca/releases) on the `PATH`.
-2. Create the CA in the CA directory with [`simple-ca ca create`](usage.md#ca-create).
+2. Create the CA directory and the CA in it with [`simple-ca ca create`](usage.md#ca-create):
+
+   ```sh
+   export SIMPLE_CA_DIR="$HOME/Library/Application Support/simple-ca"
+   mkdir -p "$SIMPLE_CA_DIR"
+   simple-ca ca create "My CA"
+   ```
+
 3. Install the agents:
 
    ```sh
    examples/launchd/install.py
+   ```
+
+   To serve HTTPS, with the certificate and the key of `serve`, and the file of the passphrase of
+   an encrypted key:
+
+   ```sh
+   examples/launchd/install.py --tls-cert CERT_FILE --tls-key KEY_FILE \
+     --tls-key-password-file PASSWORD_FILE
    ```
 
 `install.py`, for each plist of `examples/launchd/`:
@@ -46,6 +61,8 @@ The CRL is renewed daily, well within `days.crl`, 30 days by default.
   `/opt/homebrew/bin/simple-ca` kept as it is;
 - sets `--ca-dir` and the log files to full paths, and `SIMPLE_CA_KEY_PASSWORD_FILE` with
   `--key-password-file`;
+- sets `SIMPLE_CA_TLS_CERT`, `SIMPLE_CA_TLS_KEY` and `SIMPLE_CA_TLS_KEY_PASSWORD_FILE` of the
+  `serve` agent alone with `--tls-cert`, `--tls-key` and `--tls-key-password-file`;
 - writes the plist to `$HOME/Library/LaunchAgents`, creating it and the log directory when missing.
 
 It stops before writing anything when `simple-ca` is not found, the CA directory has no CA, or
@@ -57,6 +74,9 @@ the passphrase file is missing.
 | `--ca-dir` | `$HOME/Library/Application Support/simple-ca` | the CA directory, created with `simple-ca ca create` |
 | `--log-dir` | `$HOME/Library/Logs/simple-ca` | the directory of `serve.log` and `crl.log`, created when missing |
 | `--key-password-file` | | sets `SIMPLE_CA_KEY_PASSWORD_FILE`, see [Encrypted keys](#encrypted-keys) |
+| `--tls-cert` | | the certificate chain `serve` serves HTTPS with, given with `--tls-key` |
+| `--tls-key` | | the private key of `--tls-cert` |
+| `--tls-key-password-file` | | the file of the passphrase of an encrypted `--tls-key`, which is not that of the CA keys |
 | `--dest` | `$HOME/Library/LaunchAgents` | the directory the agents are written to |
 
 Other settings, such as the port or the time of the CRLs, are changed in the plists of
@@ -106,6 +126,5 @@ examples/launchd/simple-ca-service.py load
 A new CA is created encrypted with `simple-ca ca create --encrypt-key`, which writes the passphrase
 file when it is missing.
 
-`SIMPLE_CA_TLS_CERT` and `SIMPLE_CA_TLS_KEY`, added to `EnvironmentVariables` of the `serve` plist
-of `examples/launchd/`, serve it over HTTPS; the passphrase of an encrypted TLS key is
-`SIMPLE_CA_TLS_KEY_PASSWORD_FILE`, not that of the CA keys.
+`install.py --tls-cert FILE --tls-key FILE`, with `--tls-key-password-file` for an encrypted key,
+makes `serve` serve HTTPS. The passphrase of the TLS key is its own, not that of the CA keys.
