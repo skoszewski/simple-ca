@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.39.1
+
+fix: simple-ca-macos-install has only options of its own, and the arguments after -- are those of
+simple-ca serve in its launch agent.
+
+- The options `--ca-dir`, `--tls-cert`, `--tls-key` and `--tls-key-password-file` of
+  `simple-ca-macos-install` are removed; the arguments after `--` are the arguments of `simple-ca
+  serve`, instead of `--address 0.0.0.0 --port 8080 --webui` when given.
+- The CA directory of both agents is `SIMPLE_CA_DIR` of the installer, `$HOME/Library/Application
+  Support/simple-ca` when it is not set, written as `SIMPLE_CA_DIR` of the agents.
+
 ## 1.39.0
 
 feature: the macOS archive holds the programs simple-ca-macos-install and simple-ca-macos-service,

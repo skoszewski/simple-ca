@@ -19,9 +19,9 @@ SERVE_PLIST = """<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!--
   The launch agent of simple-ca serve on macOS, run as the user who loads it while that user is
-  logged in: on all interfaces, port 8080, with the token, certificate, audit and secret pages. It
-  is restarted 5 seconds after it fails, and has 70 seconds to finish its requests when it is
-  stopped. Written by simple-ca-macos-install, see docs/launchd.md.
+  logged in, with the arguments given to simple-ca-macos-install after --. It is restarted 5
+  seconds after it fails, and has 70 seconds to finish its requests when it is stopped. Written by
+  simple-ca-macos-install, see docs/launchd.md.
 -->
 <plist version="1.0">
 <dict>
@@ -31,14 +31,7 @@ SERVE_PLIST = """<?xml version="1.0" encoding="UTF-8"?>
   <array>
     <string>$executable</string>
     <string>serve</string>
-    <string>--ca-dir</string>
-    <string>$ca_dir</string>
-    <string>--address</string>
-    <string>0.0.0.0</string>
-    <string>--port</string>
-    <string>8080</string>
-    <string>--webui</string>
-  </array>
+$arguments  </array>
   <key>KeepAlive</key>
   <dict>
     <key>SuccessfulExit</key>
@@ -72,8 +65,6 @@ CRL_PLIST = """<?xml version="1.0" encoding="UTF-8"?>
     <string>$executable</string>
     <string>crl</string>
     <string>create</string>
-    <string>--ca-dir</string>
-    <string>$ca_dir</string>
     <string>--all</string>
   </array>
   <key>StartCalendarInterval</key>
@@ -93,24 +84,23 @@ $environment</dict>
 </plist>
 """
 
-parser = argparse.ArgumentParser(description=__doc__)
+DEFAULT_SERVE_ARGUMENTS = ["--address", "0.0.0.0", "--port", "8080", "--webui"]
+
+parser = argparse.ArgumentParser(
+    description=__doc__, usage="%(prog)s [options] [-- SERVE_ARG ...]",
+    epilog="The arguments after -- are the arguments of simple-ca serve; without them: "
+           + " ".join(DEFAULT_SERVE_ARGUMENTS) + ". The CA directory is SIMPLE_CA_DIR, "
+           "$HOME/Library/Application Support/simple-ca when it is not set.")
 parser.add_argument("--executable",
                     help="the simple-ca executable the agents run (default: the one beside this program, "
                          "else the one found on the PATH)")
-parser.add_argument("--ca-dir", default="$HOME/Library/Application Support/simple-ca",
-                    help="the CA directory (default: %(default)s)")
 parser.add_argument("--log-dir", default="$HOME/Library/Logs/simple-ca",
                     help="the directory of serve.log and crl.log (default: %(default)s)")
 parser.add_argument("--key-password-file",
                     help="the file of the passphrase of encrypted keys, set as SIMPLE_CA_KEY_PASSWORD_FILE")
-parser.add_argument("--tls-cert",
-                    help="the certificate chain serve serves HTTPS with, set as SIMPLE_CA_TLS_CERT of serve")
-parser.add_argument("--tls-key",
-                    help="the private key of --tls-cert, set as SIMPLE_CA_TLS_KEY of serve")
-parser.add_argument("--tls-key-password-file",
-                    help="the file of the passphrase of an encrypted --tls-key, set as SIMPLE_CA_TLS_KEY_PASSWORD_FILE of serve")
 parser.add_argument("--dest", default="$HOME/Library/LaunchAgents",
                     help="the directory the agents are written to (default: %(default)s)")
+parser.add_argument("serve_arguments", nargs="*", metavar="SERVE_ARG", help=argparse.SUPPRESS)
 args = parser.parse_args()
 
 beside = pathlib.Path(os.path.abspath(__file__)).parent / "simple-ca"
@@ -124,37 +114,30 @@ if not found:
     parser.error(f"{args.executable}: no such executable" if args.executable
                  else f"simple-ca: not found beside {parser.prog} nor on the PATH")
 simple_ca = os.path.abspath(found)
-ca_dir = pathlib.Path(os.path.expandvars(args.ca_dir)).resolve()
+ca_dir = pathlib.Path(os.path.expandvars(os.environ.get("SIMPLE_CA_DIR") or "$HOME/Library/Application Support/simple-ca")).resolve()
 if not (ca_dir / "ca_cert.pem").is_file():
     parser.error(f"{ca_dir}: no CA; create it with simple-ca ca create first")
 log_dir = pathlib.Path(os.path.expandvars(args.log_dir)).resolve()
 dest = pathlib.Path(os.path.expandvars(args.dest)).resolve()
-if bool(args.tls_cert) != bool(args.tls_key):
-    parser.error("--tls-cert and --tls-key are given together")
-if args.tls_key_password_file and not args.tls_key:
-    parser.error("--tls-key-password-file needs --tls-key")
 
-# The environment variables of each agent, from the options naming files.
-environment = {SERVE_LABEL: {}, CRL_LABEL: {}}
-for value, variable, labels in ((args.key_password_file, "SIMPLE_CA_KEY_PASSWORD_FILE", (SERVE_LABEL, CRL_LABEL)),
-                                (args.tls_cert, "SIMPLE_CA_TLS_CERT", (SERVE_LABEL,)),
-                                (args.tls_key, "SIMPLE_CA_TLS_KEY", (SERVE_LABEL,)),
-                                (args.tls_key_password_file, "SIMPLE_CA_TLS_KEY_PASSWORD_FILE", (SERVE_LABEL,))):
-    if value:
-        path = pathlib.Path(os.path.expandvars(value)).resolve()
-        if not path.is_file():
-            parser.error(f"{path}: no such file")
-        for label in labels:
-            environment[label][variable] = str(path)
+# The environment variables of the agents.
+environment = {"SIMPLE_CA_DIR": str(ca_dir)}
+if args.key_password_file:
+    key_password_file = pathlib.Path(os.path.expandvars(args.key_password_file)).resolve()
+    if not key_password_file.is_file():
+        parser.error(f"{key_password_file}: no such file")
+    environment["SIMPLE_CA_KEY_PASSWORD_FILE"] = str(key_password_file)
+serve_arguments = args.serve_arguments or DEFAULT_SERVE_ARGUMENTS
 
 log_dir.mkdir(parents=True, exist_ok=True)
 dest.mkdir(parents=True, exist_ok=True)
+variables = "".join(f"    <key>{escape(name)}</key>\n    <string>{escape(value)}</string>\n"
+                    for name, value in environment.items())
+arguments = "".join(f"    <string>{escape(argument)}</string>\n" for argument in serve_arguments)
 for label, template in ((SERVE_LABEL, SERVE_PLIST), (CRL_LABEL, CRL_PLIST)):
-    variables = "".join(f"    <key>{escape(name)}</key>\n    <string>{escape(value)}</string>\n"
-                        for name, value in environment[label].items())
     text = string.Template(template).substitute(
-        executable=escape(simple_ca), ca_dir=escape(str(ca_dir)), log_dir=escape(str(log_dir)),
-        environment=f"  <key>EnvironmentVariables</key>\n  <dict>\n{variables}  </dict>\n" if variables else "")
+        executable=escape(simple_ca), arguments=arguments, log_dir=escape(str(log_dir)),
+        environment=f"  <key>EnvironmentVariables</key>\n  <dict>\n{variables}  </dict>\n")
     path = dest / f"{label}.plist"
     path.write_text(text, encoding="utf-8")
     path.chmod(0o644)

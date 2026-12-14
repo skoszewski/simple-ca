@@ -8,14 +8,15 @@ launch agents, and `simple-ca-macos-service`, which loads and unloads them. A la
 the user who loads it, while that user is logged in, with the `simple-ca` found beside the
 installer, else on the `PATH`:
 
-- the CA in `$HOME/Library/Application Support/simple-ca`;
+- the CA in `SIMPLE_CA_DIR`, `$HOME/Library/Application Support/simple-ca` when it is not set;
 - the logs in `$HOME/Library/Logs/simple-ca`;
 - the agents in `$HOME/Library/LaunchAgents`.
 
 The agent `pl.waw.koszewscy.simple-ca` runs `serve`:
 
-- `serve --webui` on all interfaces, port 8080, with the
-  [token, certificate, audit and secret pages](serve.md);
+- `serve --address 0.0.0.0 --port 8080 --webui` with the
+  [token, certificate, audit and secret pages](serve.md), or the arguments of `serve` given to the
+  installer after `--`;
 - started when the agent is loaded and at every login, and started again 5 seconds after it exits
   with an error; an exit with status 0, as after `SIGTERM`, is not restarted;
 - 70 seconds between `SIGTERM` and `SIGKILL` when it is stopped, more than the 60 seconds
@@ -49,22 +50,20 @@ The CRL is renewed daily, well within `days.crl`, 30 days by default.
    simple-ca-macos-install
    ```
 
-   To serve HTTPS, with the certificate and the key of `serve`, and the file of the passphrase of
-   an encrypted key:
+   The arguments after `--` are those of `simple-ca serve`, and replace its default ones. To serve
+   HTTPS, with the certificate and the key, and the file of the passphrase of an encrypted key:
 
    ```sh
-   simple-ca-macos-install --tls-cert CERT_FILE --tls-key KEY_FILE \
-     --tls-key-password-file PASSWORD_FILE
+   simple-ca-macos-install -- --address 0.0.0.0 --port 8443 --webui \
+     --tls-cert CERT_FILE --tls-key KEY_FILE --tls-key-password-file PASSWORD_FILE
    ```
 
 `simple-ca-macos-install`, for each agent:
 
 - sets the executable to the full path of `simple-ca`, a link such as
   `/opt/homebrew/bin/simple-ca` kept as it is;
-- sets `--ca-dir` and the log files to full paths, and `SIMPLE_CA_KEY_PASSWORD_FILE` with
-  `--key-password-file`;
-- sets `SIMPLE_CA_TLS_CERT`, `SIMPLE_CA_TLS_KEY` and `SIMPLE_CA_TLS_KEY_PASSWORD_FILE` of the
-  `serve` agent alone with `--tls-cert`, `--tls-key` and `--tls-key-password-file`;
+- sets the log files to full paths, and `SIMPLE_CA_DIR` to the full path of the CA directory, and
+  `SIMPLE_CA_KEY_PASSWORD_FILE` with `--key-password-file`;
 - writes the plist to `$HOME/Library/LaunchAgents`, creating it and the log directory when missing.
 
 It stops before writing anything when `simple-ca` is not found, the CA directory has no CA, or
@@ -73,15 +72,11 @@ the passphrase file is missing.
 | Option | Default | |
 | --- | --- | --- |
 | `--executable` | the one beside the installer, else on the `PATH` | the `simple-ca` executable the agents run |
-| `--ca-dir` | `$HOME/Library/Application Support/simple-ca` | the CA directory, created with `simple-ca ca create` |
 | `--log-dir` | `$HOME/Library/Logs/simple-ca` | the directory of `serve.log` and `crl.log`, created when missing |
 | `--key-password-file` | | sets `SIMPLE_CA_KEY_PASSWORD_FILE`, see [Encrypted keys](#encrypted-keys) |
-| `--tls-cert` | | the certificate chain `serve` serves HTTPS with, given with `--tls-key` |
-| `--tls-key` | | the private key of `--tls-cert` |
-| `--tls-key-password-file` | | the file of the passphrase of an encrypted `--tls-key`, which is not that of the CA keys |
 | `--dest` | `$HOME/Library/LaunchAgents` | the directory the agents are written to |
 
-Other settings, such as the port or the time of the CRLs, are changed in the plists written to
+Other settings, such as the time of the CRLs, are changed in the plists written to
 `$HOME/Library/LaunchAgents`, then the agents are loaded again; `simple-ca-macos-install` writes
 them anew.
 
@@ -129,5 +124,5 @@ simple-ca-macos-service load
 A new CA is created encrypted with `simple-ca ca create --encrypt-key`, which writes the passphrase
 file when it is missing.
 
-`simple-ca-macos-install --tls-cert FILE --tls-key FILE`, with `--tls-key-password-file` for an encrypted key,
-makes `serve` serve HTTPS. The passphrase of the TLS key is its own, not that of the CA keys.
+The `serve` arguments `--tls-cert` and `--tls-key`, with `--tls-key-password-file` for an encrypted
+key, make `serve` serve HTTPS. The passphrase of the TLS key is its own, not that of the CA keys.
