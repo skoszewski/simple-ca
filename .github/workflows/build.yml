@@ -117,6 +117,7 @@ jobs:
                 > "$GITHUB_WORKSPACE/trust/macos/Sources/simple-ca-trust/Version.swift"
               python3 "$GITHUB_WORKSPACE/build.py" trust "darwin/$GOARCH"
               cp "$GITHUB_WORKSPACE/bin/simple-ca-trust-darwin-$GOARCH" "$RUNNER_TEMP/pack/simple-ca-trust"
+              cp "$GITHUB_WORKSPACE"/macos/simple-ca-macos-* "$RUNNER_TEMP/pack/"
               ;;
             windows)
               python3 "$GITHUB_WORKSPACE/build.py" trust "windows/$GOARCH"

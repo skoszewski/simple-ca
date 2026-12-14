@@ -28,8 +28,14 @@ def build(args):
         suffix = run("go", "env", "GOEXE", env=ENV, capture=True).strip()
     for name, package in PROGRAMS:
         _go_build(f"{name}{suffix}", package)
-    if (ENV["GOOS"] if args.platform else HOST) == "linux":
+    goos = ENV["GOOS"] if args.platform else HOST
+    if goos == "linux":
         _go_build(f"simple-ca-trust{suffix}", "./cmd/simple-ca-trust")
+    # The programs of macos/ are the user service of macOS, and go beside its binaries.
+    if goos == "darwin":
+        for script in sorted((ROOT / "macos").iterdir()):
+            step(f"Copying bin/{script.name}...")
+            shutil.copy(script, BIN_DIR / script.name)
 
 
 def test(args):

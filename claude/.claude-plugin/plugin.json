@@ -1,7 +1,7 @@
 {
   "name": "simple-ca",
   "displayName": "Simple CA",
-  "version": "1.38.1-2",
+  "version": "1.39.0",
   "description": "Get, issue, inspect, renew and revoke simple-ca certificates and tokens, locally or through simple-ca serve.",
   "author": {
     "name": "Sławomir Koszewski"

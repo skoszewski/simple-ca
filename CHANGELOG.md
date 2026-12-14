@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.39.0
+
+feature: the macOS archive holds the programs simple-ca-macos-install and simple-ca-macos-service,
+which install, load and unload the launch agents of simple-ca serve and of the daily CRLs, and
+examples/launchd is removed.
+
+- `simple-ca-macos-install` writes the launch agents, with their plists as templates inside the
+  program, and `simple-ca-macos-service` loads and unloads them; both are unpacked beside
+  `simple-ca`, and the installer runs the `simple-ca` beside itself unless `--executable` names
+  another.
+- `install.py` and `simple-ca-service.py` of `examples/launchd/` are replaced by these programs, and
+  the plists of that directory by the templates; the options of the installer and of the service do
+  not change.
+- `./build.py build` for darwin copies the programs to `bin/`, and `./build.py dist` and the release
+  workflow pack them into the macOS archive.
+
 ## 1.38.1-2
 
 fix: examples/launchd/install.py sets the HTTPS certificate, key and key passphrase file of the

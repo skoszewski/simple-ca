@@ -2,15 +2,17 @@
 title: launchd
 ---
 
-`examples/launchd/` holds two launch agents for macOS 27 or later, `install.py` and
-`simple-ca-service.py`. A launch agent runs as the user who loads it, while that user is logged
-in, with the user's own `simple-ca`, wherever it is installed:
+The macOS archive of the [releases](https://github.com/skoszewski/simple-ca/releases) holds,
+beside `simple-ca`, two programs for macOS 27 or later: `simple-ca-macos-install`, which writes two
+launch agents, and `simple-ca-macos-service`, which loads and unloads them. A launch agent runs as
+the user who loads it, while that user is logged in, with the `simple-ca` found beside the
+installer, else on the `PATH`:
 
 - the CA in `$HOME/Library/Application Support/simple-ca`;
 - the logs in `$HOME/Library/Logs/simple-ca`;
 - the agents in `$HOME/Library/LaunchAgents`.
 
-`pl.waw.koszewscy.simple-ca.plist` runs `serve`:
+The agent `pl.waw.koszewscy.simple-ca` runs `serve`:
 
 - `serve --webui` on all interfaces, port 8080, with the
   [token, certificate, audit and secret pages](serve.md);
@@ -20,7 +22,7 @@ in, with the user's own `simple-ca`, wherever it is installed:
   `serve` waits for its requests (see [Stopping serve](serve.md#stopping-serve));
 - its log, the records of `serve` on the standard error, in `serve.log` of the log directory.
 
-`pl.waw.koszewscy.simple-ca-crl.plist` runs `crl create --all`, for the root CA and its issuing
+The agent `pl.waw.koszewscy.simple-ca-crl` runs `crl create --all`, for the root CA and its issuing
 CAs:
 
 - daily at 03:15, and on the next wake when the Mac sleeps then, several missed days making one run;
@@ -31,8 +33,8 @@ The CRL is renewed daily, well within `days.crl`, 30 days by default.
 
 ## Installation
 
-1. Put `simple-ca` of the macOS archive of the
-   [releases](https://github.com/skoszewski/simple-ca/releases) on the `PATH`.
+1. Unpack the macOS archive to a directory on the `PATH`; the agents run the `simple-ca` of that
+   directory.
 2. Create the CA directory and the CA in it with [`simple-ca ca create`](usage.md#ca-create):
 
    ```sh
@@ -44,18 +46,18 @@ The CRL is renewed daily, well within `days.crl`, 30 days by default.
 3. Install the agents:
 
    ```sh
-   examples/launchd/install.py
+   simple-ca-macos-install
    ```
 
    To serve HTTPS, with the certificate and the key of `serve`, and the file of the passphrase of
    an encrypted key:
 
    ```sh
-   examples/launchd/install.py --tls-cert CERT_FILE --tls-key KEY_FILE \
+   simple-ca-macos-install --tls-cert CERT_FILE --tls-key KEY_FILE \
      --tls-key-password-file PASSWORD_FILE
    ```
 
-`install.py`, for each plist of `examples/launchd/`:
+`simple-ca-macos-install`, for each agent:
 
 - sets the executable to the full path of `simple-ca`, a link such as
   `/opt/homebrew/bin/simple-ca` kept as it is;
@@ -70,7 +72,7 @@ the passphrase file is missing.
 
 | Option | Default | |
 | --- | --- | --- |
-| `--executable` | the one found on the `PATH` | the `simple-ca` executable the agents run |
+| `--executable` | the one beside the installer, else on the `PATH` | the `simple-ca` executable the agents run |
 | `--ca-dir` | `$HOME/Library/Application Support/simple-ca` | the CA directory, created with `simple-ca ca create` |
 | `--log-dir` | `$HOME/Library/Logs/simple-ca` | the directory of `serve.log` and `crl.log`, created when missing |
 | `--key-password-file` | | sets `SIMPLE_CA_KEY_PASSWORD_FILE`, see [Encrypted keys](#encrypted-keys) |
@@ -79,17 +81,18 @@ the passphrase file is missing.
 | `--tls-key-password-file` | | the file of the passphrase of an encrypted `--tls-key`, which is not that of the CA keys |
 | `--dest` | `$HOME/Library/LaunchAgents` | the directory the agents are written to |
 
-Other settings, such as the port or the time of the CRLs, are changed in the plists of
-`examples/launchd/`, then `install.py` is run again and the agents are loaded again.
+Other settings, such as the port or the time of the CRLs, are changed in the plists written to
+`$HOME/Library/LaunchAgents`, then the agents are loaded again; `simple-ca-macos-install` writes
+them anew.
 
 ## Managing the agents
 
 ```sh
-examples/launchd/simple-ca-service.py load
+simple-ca-macos-service load
 ```
 
 ```text
-simple-ca-service.py load|unload [--dest DIR] [serve] [crl]
+simple-ca-macos-service load|unload [--dest DIR] [serve] [crl]
 ```
 
 `load` loads the agents of `$HOME/Library/LaunchAgents` with `launchctl bootstrap gui/UID`, unloading
@@ -119,12 +122,12 @@ export SIMPLE_CA_KEY_PASSWORD_FILE="$HOME/Library/Application Support/simple-ca-
 
 simple-ca password --output "$SIMPLE_CA_KEY_PASSWORD_FILE"
 simple-ca key encrypt --all
-examples/launchd/install.py --key-password-file "$SIMPLE_CA_KEY_PASSWORD_FILE"
-examples/launchd/simple-ca-service.py load
+simple-ca-macos-install --key-password-file "$SIMPLE_CA_KEY_PASSWORD_FILE"
+simple-ca-macos-service load
 ```
 
 A new CA is created encrypted with `simple-ca ca create --encrypt-key`, which writes the passphrase
 file when it is missing.
 
-`install.py --tls-cert FILE --tls-key FILE`, with `--tls-key-password-file` for an encrypted key,
+`simple-ca-macos-install --tls-cert FILE --tls-key FILE`, with `--tls-key-password-file` for an encrypted key,
 makes `serve` serve HTTPS. The passphrase of the TLS key is its own, not that of the CA keys.

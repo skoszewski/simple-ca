@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Load or unload the launch agents of simple-ca serve and of the daily CRLs written by install.py."""
+"""Load or unload the launch agents of simple-ca serve and of the daily CRLs written by simple-ca-macos-install."""
 
 import sys
 
@@ -30,7 +30,7 @@ for agent in dict.fromkeys(args.agent or AGENTS):
     target = f"{domain}/{label}"
     path = dest / f"{label}.plist"
     if args.action == "load" and not path.is_file():
-        sys.exit(f"{path}: no such file; run install.py first")
+        sys.exit(f"{path}: no such file; run simple-ca-macos-install first")
     if subprocess.run(["launchctl", "print", target], capture_output=True, check=False).returncode == 0:
         result = subprocess.run(["launchctl", "bootout", target], check=False)
         if result.returncode != 0:

@@ -1075,3 +1075,12 @@ serve therefore puts the times of its own pages into `time` elements in UTC, whi
 the same script. Both use the layout `2006-01-02 15:04:05` followed by the short name of the zone.
 Token attributes carry their time apart from their text, so token describe and the setup code page
 share one list of attributes and still format the time each for its reader.
+
+## The macOS launch agents are programs of the macOS archive, with their plists in the installer
+
+The user service of macOS is `simple-ca-macos-install` and `simple-ca-macos-service`, Python programs
+of the `simple-ca` archive for darwin, unpacked beside `simple-ca`, so a user of the archive needs no
+checkout of the repository. Each plist is a template string of the installer, filled with the full
+paths of the executable, the CA directory and the logs, and with the environment variables of the
+options naming files. The installer prefers the `simple-ca` beside itself, since the programs of one
+archive are of one version.
