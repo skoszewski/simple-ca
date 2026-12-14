@@ -59,8 +59,8 @@ func run() error {
 		fmt.Fprint(flag.CommandLine.Output(), `Usage: SIMPLE_CA_TOKEN=TOKEN request-cert [options] CA_URL CN [DNS_NAME ...]
        request-cert --token-file FILE [options] CA_URL CN [DNS_NAME ...]
        request-cert --setup-code CODE [--token-file FILE] [options] CA_URL CN [DNS_NAME ...]
-       request-cert --oidc [--no-browser] [--type TYPE] [--key-type TYPE] [--name NAME] [--out-dir DIR] SERVE_URL
-       request-cert --oidc-device [--type TYPE] [--key-type TYPE] [--name NAME] [--out-dir DIR] SERVE_URL
+       request-cert --oidc [--oidc-provider ID] [--no-browser] [--type TYPE] [--key-type TYPE] [--name NAME] [--out-dir DIR] SERVE_URL
+       request-cert --oidc-device [--oidc-provider ID] [--type TYPE] [--key-type TYPE] [--name NAME] [--out-dir DIR] SERVE_URL
 
 Requests a certificate for CN and the DNS names from the signing API of simple-ca serve at CA_URL,
 with the token, or with the token the one-time setup code is exchanged for. An existing key, or
@@ -103,6 +103,8 @@ Options:
 		"to a port of 127.0.0.1")
 	device := flag.Bool("oidc-device", false, "sign in at the OIDC provider of serve with a code entered on\n"+
 		"any device")
+	provider := flag.String("oidc-provider", "", "`id` of the SSO provider of serve to sign in at (default: the only provider\n"+
+		"with a client for request-cert)")
 	noBrowser := flag.Bool("no-browser", false, "with --oidc, print the sign-in URL without opening the browser")
 	showVersion := flag.Bool("version", false, "print the version and exit")
 	flag.Parse()
@@ -132,6 +134,8 @@ Options:
 		return errors.New("give --oidc or --oidc-device, not both")
 	case *noBrowser && !*loopback:
 		return errors.New("--no-browser goes with --oidc")
+	case *provider != "" && !signIn:
+		return errors.New("--oidc-provider goes with --oidc or --oidc-device")
 	case *keyType != "" && !slices.Contains(keytype.Types, *keyType):
 		return keytype.Error("--key-type", *keyType)
 	case signIn && len(given) > 0:
@@ -158,7 +162,7 @@ Options:
 	request := &x509.CertificateRequest{}
 	code := strings.TrimSpace(*setupCode)
 	if signIn {
-		settings, err := signInSettings(srv)
+		settings, err := signInSettings(srv, *provider)
 		if err != nil {
 			return err
 		}
@@ -177,7 +181,11 @@ Options:
 		prefix = cmp.Or(*name, filePrefix(claims, settings.EmailClaim))
 		// The ID token gives the token of the scope self-cert of request-cert, which the certificate
 		// is requested with.
-		body, err := json.Marshal(map[string]string{"id_token": idToken})
+		exchange := map[string]string{"id_token": idToken}
+		if settings.ID != "" {
+			exchange["provider"] = settings.ID
+		}
+		body, err := json.Marshal(exchange)
 		if err != nil {
 			return err
 		}

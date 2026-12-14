@@ -297,9 +297,11 @@ func describeToken(t webuiToken, limits bool) []tokenAttribute {
 	if t.OIDC != nil {
 		attributes = append(attributes, tokenAttribute{Label: "OIDC user", Value: t.OIDC.User},
 			tokenAttribute{Label: "OIDC issuer", Value: t.OIDC.Issuer})
-		// A token with the scope self-cert names the profile and the subject of its certificates.
-		for _, a := range []tokenAttribute{{Label: "OIDC profile", Value: t.OIDC.Profile},
-			{Label: "OIDC email", Value: t.OIDC.Email}, {Label: "OIDC name", Value: t.OIDC.Name}} {
+		// A token of an older version has no provider, and one with the scope self-cert names the
+		// profile and the subject of its certificates.
+		for _, a := range []tokenAttribute{{Label: "OIDC provider", Value: t.OIDC.Provider},
+			{Label: "OIDC profile", Value: t.OIDC.Profile}, {Label: "OIDC email", Value: t.OIDC.Email},
+			{Label: "OIDC name", Value: t.OIDC.Name}} {
 			if a.Value != "" {
 				attributes = append(attributes, a)
 			}

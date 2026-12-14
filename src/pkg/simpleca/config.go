@@ -98,11 +98,12 @@ type AuditConfig struct {
 	File string `json:"file,omitempty"`
 }
 
-// OIDCConfig is the oidc section of simple-ca.json, the OIDC sign-in of serve, off without an
-// issuer. ClientID is the public client of the pages, and CLIClientID, when given, the public
-// client of request-cert, which asks for CLIScopes. Each claim is a list of dotted paths of claims
-// of an ID token.
+// OIDCConfig is the oidc section of simple-ca.json, or an entry of its sso_providers, the OIDC
+// sign-in of serve, off without an issuer. ID names an entry of sso_providers. ClientID is the
+// public client of the pages, and CLIClientID, when given, the public client of request-cert, which
+// asks for CLIScopes. Each claim is a list of dotted paths of claims of an ID token.
 type OIDCConfig struct {
+	ID          string   `json:"id,omitempty"`
 	Provider    string   `json:"provider,omitempty"`
 	Issuer      string   `json:"issuer,omitempty"`
 	ClientID    string   `json:"client_id,omitempty"`
@@ -173,6 +174,7 @@ type Config struct {
 	Serve            ServeConfig           `json:"serve,omitzero"`
 	Tokens           TokensConfig          `json:"tokens,omitzero"`
 	OIDC             OIDCConfig            `json:"oidc,omitzero"`
+	SSOProviders     []OIDCConfig          `json:"sso_providers,omitempty"`
 	Audit            AuditConfig           `json:"audit,omitzero"`
 	Context          ContextConfig         `json:"context,omitzero"`
 }

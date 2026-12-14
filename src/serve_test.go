@@ -451,10 +451,13 @@ func TestHelpPage(t *testing.T) {
 		}
 	}
 	for _, want := range []string{`<dialog id="login"`, `id="login-open"`, `>Login with token</button>`, `id="login-cancel"`,
-		"/assets/webui/oidc.js", "/assets/webui/login.js"} {
+		`id="sso-open"`, `<dialog id="sso"`, `id="sso-list"`, `id="sso-cancel"`, "/assets/webui/oidc.js", "/assets/webui/login.js"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the index page with webui has no %s", want)
 		}
+	}
+	if strings.Contains(body, `id="login-oidc"`) {
+		t.Error("the index page with webui has the button login-oidc, which the SSO dialog replaced")
 	}
 
 	// Without --site, the guides, the downloads and the apt repository are neither served nor linked.

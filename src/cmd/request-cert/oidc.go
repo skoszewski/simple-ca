@@ -44,10 +44,11 @@ import (
 	"github.com/skoszewski/simple-ca/src/pkg/weburl"
 )
 
-// oidcSettings are the settings of GET /api/oidc of serve that request-cert signs in with: its
-// public client, the scopes it asks for, the claims of the email address and the endpoints of
-// the provider.
+// oidcSettings are the settings of an SSO provider, in GET /api/sso of serve, that request-cert
+// signs in with: its id, its public client, the scopes it asks for, the claims of the email address
+// and the endpoints of the provider.
 type oidcSettings struct {
+	ID                          string   `json:"id"`
 	CLIClientID                 string   `json:"cli_client_id"`
 	CLIScopes                   []string `json:"cli_scopes"`
 	EmailClaim                  []string `json:"email_claim"`
@@ -78,17 +79,51 @@ var openBrowser = func(url string) error {
 // the files.
 var fileNameRE = regexp.MustCompile(`[^A-Za-z0-9_-]+`)
 
-// signInSettings returns the settings of the OIDC sign-in of request-cert at serve srv.
-func signInSettings(srv string) (*oidcSettings, error) {
-	var s oidcSettings
-	if err := client.Get(srv+"/api/oidc", &s); err != nil {
+// signInSettings returns the settings of the OIDC sign-in of request-cert at serve srv: of the SSO
+// provider id, else of the only provider with a client for request-cert. A serve without
+// /api/sso has the one provider of /api/oidc.
+func signInSettings(srv, id string) (*oidcSettings, error) {
+	var all []oidcSettings
+	err := client.Get(srv+"/api/sso", &all)
+	if e, ok := errors.AsType[*client.StatusError](err); ok && e.Code == http.StatusNotFound {
+		var one oidcSettings
+		switch err = client.Get(srv+"/api/oidc", &one); {
+		case err == nil && id != "":
+			return nil, fmt.Errorf("%q has no SSO providers to choose from: --oidc-provider is not used", srv)
+		case err == nil:
+			all = []oidcSettings{one}
+		}
+	}
+	if err != nil {
 		if e, ok := errors.AsType[*client.StatusError](err); ok && e.Code == http.StatusNotFound {
 			return nil, fmt.Errorf("%q has no OIDC sign-in", srv)
 		}
 		return nil, err
 	}
+	var ids []string
+	var found []oidcSettings
+	for _, p := range all {
+		ids = append(ids, p.ID)
+		if (id == "" && p.CLIClientID != "") || (id != "" && p.ID == id) {
+			found = append(found, p)
+		}
+	}
+	switch {
+	case id != "" && len(found) == 0:
+		return nil, fmt.Errorf("%q has no SSO provider %q: its providers are %s", srv, id, strings.Join(ids, ", "))
+	case id == "" && len(found) == 0:
+		return nil, fmt.Errorf("%q has no OIDC client for request-cert: cli_client_id is not set", srv)
+	case id == "" && len(found) > 1:
+		foundIDs := make([]string, len(found))
+		for i, p := range found {
+			foundIDs[i] = p.ID
+		}
+		return nil, fmt.Errorf("%q has several SSO providers with a client for request-cert: choose one with --oidc-provider: %s",
+			srv, strings.Join(foundIDs, ", "))
+	}
+	s := found[0]
 	if s.CLIClientID == "" {
-		return nil, fmt.Errorf("%q has no OIDC client for request-cert: oidc.cli_client_id is not set", srv)
+		return nil, fmt.Errorf("the SSO provider %q of %q has no OIDC client for request-cert: cli_client_id is not set", s.ID, srv)
 	}
 	for _, endpoint := range []string{s.AuthorizationEndpoint, s.TokenEndpoint, s.DeviceAuthorizationEndpoint} {
 		if endpoint == s.DeviceAuthorizationEndpoint && endpoint == "" {

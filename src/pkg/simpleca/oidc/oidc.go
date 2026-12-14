@@ -120,31 +120,37 @@ type idToken struct {
 	expires  time.Time
 }
 
-// Client serves the OIDC sign-in of the root CA in rootDir, caching the discovery document,
-// the JWKS keys by key ID and the used nonces.
-type Client struct {
-	rootDir   string
-	http      *http.Client
-	mu        sync.Mutex
-	issuer    string
+// issuerCache is the discovery document of an issuer, its JWKS keys by key ID and the time they
+// were fetched.
+type issuerCache struct {
 	discovery *oidcDiscovery
 	keys      map[string]crypto.PublicKey
 	keysAt    time.Time
-	nonces    map[string]time.Time
+}
+
+// Client serves the OIDC sign-in of the root CA in rootDir, caching the discovery document and
+// the JWKS keys of each issuer, and the used nonces.
+type Client struct {
+	rootDir string
+	http    *http.Client
+	mu      sync.Mutex
+	issuers map[string]*issuerCache
+	nonces  map[string]time.Time
 }
 
 // NewClient returns the client of the OIDC sign-in of the root CA in rootDir.
 func NewClient(rootDir string) *Client {
-	return &Client{rootDir: rootDir, http: &http.Client{Timeout: 10 * time.Second}, nonces: map[string]time.Time{}}
+	return &Client{rootDir: rootDir, http: &http.Client{Timeout: 10 * time.Second}, issuers: map[string]*issuerCache{},
+		nonces: map[string]time.Time{}}
 }
 
-// settings returns the resolved oidc section of simple-ca.json, and false when it is off.
-func (c *Client) settings() (simpleca.OIDCConfig, bool, error) {
+// settings returns the resolved SSO providers of simple-ca.json, none when the sign-in is off.
+func (c *Client) settings() ([]simpleca.OIDCConfig, error) {
 	cfg, err := simpleca.LoadConfig(c.rootDir)
 	if err != nil {
-		return simpleca.OIDCConfig{}, false, err
+		return nil, err
 	}
-	return Resolved(cfg.OIDC, cfg.Path)
+	return ResolvedAll(cfg)
 }
 
 // fetch reads the JSON document at url into v, at most oidcMaxDocument bytes.
@@ -172,13 +178,10 @@ func (c *Client) fetch(url string, v any) error {
 // c.mu held.
 func (c *Client) discover(oc simpleca.OIDCConfig) (*oidcDiscovery, error) {
 	c.mu.Lock()
-	cached := c.discovery
-	if c.issuer != oc.Issuer {
-		cached = nil
-	}
+	cached := c.issuers[oc.Issuer]
 	c.mu.Unlock()
 	if cached != nil {
-		return cached, nil
+		return cached.discovery, nil
 	}
 	var d oidcDiscovery
 	if err := c.fetch(strings.TrimSuffix(oc.Issuer, "/")+"/.well-known/openid-configuration", &d); err != nil {
@@ -200,7 +203,7 @@ func (c *Client) discover(oc simpleca.OIDCConfig) (*oidcDiscovery, error) {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.issuer, c.discovery, c.keys, c.keysAt = oc.Issuer, &d, nil, time.Time{}
+	c.issuers[oc.Issuer] = &issuerCache{discovery: &d}
 	return &d, nil
 }
 
@@ -212,17 +215,18 @@ func (c *Client) key(oc simpleca.OIDCConfig, kid string) (crypto.PublicKey, erro
 		return nil, err
 	}
 	find := func() (crypto.PublicKey, bool) {
-		if kid == "" && len(c.keys) == 1 {
-			for _, k := range c.keys {
+		keys := c.issuers[oc.Issuer].keys
+		if kid == "" && len(keys) == 1 {
+			for _, k := range keys {
 				return k, true
 			}
 		}
-		k, ok := c.keys[kid]
+		k, ok := keys[kid]
 		return k, ok && kid != ""
 	}
 	c.mu.Lock()
 	k, ok := find()
-	fetched := c.keys != nil && time.Since(c.keysAt) < keysRefetch
+	fetched := c.issuers[oc.Issuer].keys != nil && time.Since(c.issuers[oc.Issuer].keysAt) < keysRefetch
 	c.mu.Unlock()
 	switch {
 	case ok:
@@ -249,7 +253,7 @@ func (c *Client) key(oc simpleca.OIDCConfig, kid string) (crypto.PublicKey, erro
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.keys, c.keysAt = keys, time.Now()
+	c.issuers[oc.Issuer].keys, c.issuers[oc.Issuer].keysAt = keys, time.Now()
 	if k, ok := find(); ok {
 		return k, nil
 	}
@@ -482,10 +486,10 @@ func (p *oidcProfile) prepare(rootDir string, cfg *simpleca.Config, name string,
 	return tokens.PrepareToken(filepath.Join(rootDir, p.CA), name, nil, valid, scopes, types, domains, ips, clients)
 }
 
-// Check validates the oidc section of cfg, and reports in the log an oidc-users.json of rootDir
-// that is not valid and a certificate of a profile without ca.
+// Check validates the oidc section and the sso_providers of cfg, and reports in the log an
+// oidc-users.json of rootDir that is not valid and a certificate of a profile without ca.
 func Check(rootDir string, cfg *simpleca.Config) error {
-	if _, _, err := Resolved(cfg.OIDC, cfg.Path); err != nil {
+	if _, err := ResolvedAll(cfg); err != nil {
 		return err
 	}
 	for _, p := range loadOIDCUsers(rootDir, cfg).Profiles {
@@ -553,41 +557,86 @@ func (p *oidcProfile) certificate(rootDir string, cfg *simpleca.Config, rule *ek
 	return s, nil
 }
 
-// configured returns the OIDC settings, or answers with an error and returns false.
-func (c *Client) configured(w http.ResponseWriter) (simpleca.OIDCConfig, bool) {
-	oc, on, err := c.settings()
+// configured returns the SSO providers, or answers with an error and returns false.
+func (c *Client) configured(w http.ResponseWriter) ([]simpleca.OIDCConfig, bool) {
+	all, err := c.settings()
 	switch {
 	case err != nil:
 		slog.Error("serve.error", "error", err.Error())
 		Fail(w, http.StatusInternalServerError, "could not read the OIDC settings")
-	case !on:
+	case len(all) == 0:
 		Fail(w, http.StatusNotFound, "the OIDC sign-in is off")
 	}
-	return oc, err == nil && on
+	return all, err == nil && len(all) > 0
 }
 
-// APISettings answers GET /api/oidc with the settings of the sign-in.
-func (c *Client) APISettings(w http.ResponseWriter, r *http.Request) {
-	oc, ok := c.configured(w)
-	if !ok {
-		return
-	}
-	d, err := c.discover(oc)
-	if err != nil {
-		slog.Error("serve.error", "error", err.Error())
-		Fail(w, http.StatusBadGateway, "could not read the discovery document of the OIDC provider")
-		return
-	}
-	settings := map[string]any{"provider": oc.Provider, "label": oc.Label, "client_id": oc.ClientID,
-		"scopes": oc.Scopes, "authorization_endpoint": d.AuthorizationEndpoint, "token_endpoint": d.TokenEndpoint,
-		"redirect_path": CallbackPath, "reuse_token": oc.ReuseToken}
+// providerSettings returns the settings of the provider oc for a client: its id, provider type,
+// vendor and label, the client and endpoints of the pages, and, of a provider with a client for
+// request-cert, the settings of that client.
+func providerSettings(oc simpleca.OIDCConfig, d *oidcDiscovery) map[string]any {
+	settings := map[string]any{"id": oc.ID, "provider": oc.Provider, "vendor": Vendor(oc), "label": oc.Label,
+		"client_id": oc.ClientID, "scopes": oc.Scopes, "authorization_endpoint": d.AuthorizationEndpoint,
+		"token_endpoint": d.TokenEndpoint, "redirect_path": CallbackPath, "reuse_token": oc.ReuseToken}
 	if oc.CLIClientID != "" {
 		settings["cli_client_id"], settings["cli_scopes"], settings["email_claim"] = oc.CLIClientID, oc.CLIScopes, oc.EmailClaim
 		if d.DeviceAuthorizationEndpoint != "" {
 			settings["device_authorization_endpoint"] = d.DeviceAuthorizationEndpoint
 		}
 	}
-	Reply(w, http.StatusOK, settings)
+	return settings
+}
+
+// APISettings answers GET /api/oidc with the settings of the sign-in of the default provider.
+func (c *Client) APISettings(w http.ResponseWriter, r *http.Request) {
+	all, ok := c.configured(w)
+	if !ok {
+		return
+	}
+	oc := Default(all)
+	d, err := c.discover(oc)
+	if err != nil {
+		slog.Error("serve.error", "error", err.Error())
+		Fail(w, http.StatusBadGateway, "could not read the discovery document of the OIDC provider")
+		return
+	}
+	Reply(w, http.StatusOK, providerSettings(oc, d))
+}
+
+// APISSO answers GET /api/sso with the settings of the sign-in of every SSO provider, leaving out
+// one whose discovery document cannot be read.
+func (c *Client) APISSO(w http.ResponseWriter, r *http.Request) {
+	all, ok := c.configured(w)
+	if !ok {
+		return
+	}
+	providers := []map[string]any{}
+	for _, oc := range all {
+		d, err := c.discover(oc)
+		if err != nil {
+			slog.Error("serve.error", "provider", oc.ID, "error", err.Error())
+			continue
+		}
+		providers = append(providers, providerSettings(oc, d))
+	}
+	if len(providers) == 0 {
+		Fail(w, http.StatusBadGateway, "could not read the discovery document of any SSO provider")
+		return
+	}
+	Reply(w, http.StatusOK, providers)
+}
+
+// provider returns the provider id of all, the default provider for an empty id, or answers with
+// an error and returns false.
+func provider(w http.ResponseWriter, all []simpleca.OIDCConfig, id string) (simpleca.OIDCConfig, bool) {
+	if id == "" {
+		return Default(all), true
+	}
+	i := slices.IndexFunc(all, func(c simpleca.OIDCConfig) bool { return c.ID == id })
+	if i == -1 {
+		Fail(w, http.StatusBadRequest, fmt.Sprintf("unknown SSO provider %q", id))
+		return simpleca.OIDCConfig{}, false
+	}
+	return all[i], true
 }
 
 // decodeBody decodes the JSON body of r, at most maxBody bytes and without unknown keys, into v,
@@ -683,16 +732,21 @@ func (c *Client) signIn(w http.ResponseWriter, r *http.Request, oc simpleca.OIDC
 // scope self-cert alone, valid for cliTokenValid, which replaces the one before it. The answer of a
 // profile that gives a certificate names the CA that signs it, certificate_ca.
 func (c *Client) APIToken(w http.ResponseWriter, r *http.Request) {
-	oc, ok := c.configured(w)
+	all, ok := c.configured(w)
 	if !ok {
 		return
 	}
 	var req struct {
-		IDToken string `json:"id_token"`
-		Replace bool   `json:"replace"`
-		Reuse   bool   `json:"reuse"`
+		IDToken  string `json:"id_token"`
+		Provider string `json:"provider"`
+		Replace  bool   `json:"replace"`
+		Reuse    bool   `json:"reuse"`
 	}
 	if !decodeBody(w, r, &req, "the body is not a JSON object with the ID token") {
+		return
+	}
+	oc, ok := provider(w, all, req.Provider)
+	if !ok {
 		return
 	}
 	switch {
@@ -744,7 +798,7 @@ func (c *Client) APIToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sub, _ := s.token.claims["sub"].(string)
-	tok.OIDC = &tokens.TokenOIDC{Issuer: oc.Issuer, Subject: sub, User: user}
+	tok.OIDC = &tokens.TokenOIDC{Provider: oc.ID, Issuer: oc.Issuer, Subject: sub, User: user}
 	if profile.givesCertificate() {
 		tok.OIDC.Profile = profile.Name
 		tok.OIDC.Email, tok.OIDC.Name = certIdentity(oc, s.token)
@@ -778,7 +832,7 @@ func (c *Client) APIToken(w http.ResponseWriter, r *http.Request) {
 	case req.Replace || cli:
 		action = "replaced"
 	}
-	simpleca.Audit(dir, "token.oidc", "name", name, "user", user, "issuer", oc.Issuer, "client_id", s.token.clientID,
+	simpleca.Audit(dir, "token.oidc", "name", name, "user", user, "provider", oc.ID, "issuer", oc.Issuer, "client_id", s.token.clientID,
 		"profile", profile.Name, "action", action, "via", "oidc", "actor", user, "client", client.String())
 	answer := map[string]any{"ca": profile.CA, "name": name, "token": jwt, "scopes": given.EffectiveScopes(), "user": user}
 	if profile.givesCertificate() {
@@ -807,7 +861,7 @@ func certIdentity(oc simpleca.OIDCConfig, t *idToken) (email, name string) {
 // the email address and the name the sign-in recorded, for the public key of a CSR, or for a new
 // key it returns in a PKCS#12 bundle.
 func (c *Client) APISelfCert(w http.ResponseWriter, r *http.Request) {
-	oc, ok := c.configured(w)
+	all, ok := c.configured(w)
 	if !ok {
 		return
 	}
@@ -841,10 +895,19 @@ func (c *Client) APISelfCert(w http.ResponseWriter, r *http.Request) {
 	client := ClientAddr(r)
 	fail := failer(w, "could not issue the certificate")
 	who := tok.OIDC
-	if who == nil || who.Issuer != oc.Issuer || who.Profile == "" {
-		fail(StatusError(http.StatusForbidden, "the token %s was not made by the OIDC sign-in of %q", tokName, oc.Issuer))
+	if who == nil || who.Profile == "" {
+		fail(StatusError(http.StatusForbidden, "the token %s was not made by the OIDC sign-in", tokName))
 		return
 	}
+	// The provider is the one that made the token; a token of an older version names the issuer alone.
+	p := slices.IndexFunc(all, func(p simpleca.OIDCConfig) bool {
+		return p.Issuer == who.Issuer && (who.Provider == "" || p.ID == who.Provider)
+	})
+	if p == -1 {
+		fail(StatusError(http.StatusForbidden, "the token %s was not made by an OIDC sign-in of %q", tokName, who.Issuer))
+		return
+	}
+	oc := all[p]
 	user, email, name := who.User, who.Email, who.Name
 	cfg, err := simpleca.LoadConfig(c.rootDir)
 	if err != nil {
@@ -960,8 +1023,8 @@ func (c *Client) APISelfCert(w http.ResponseWriter, r *http.Request) {
 	if strings.HasSuffix(tokName, "-cli") {
 		via = "request-cert"
 	}
-	cert.AuditIssued(set.caDir, crt, certType, "via", via, "actor", tokName, "oidc_user", user, "issuer", oc.Issuer,
-		"profile", profile.Name, "generated_key", req.Generate, "client", client.String())
+	cert.AuditIssued(set.caDir, crt, certType, "via", via, "actor", tokName, "oidc_user", user, "provider", oc.ID,
+		"issuer", oc.Issuer, "profile", profile.Name, "generated_key", req.Generate, "client", client.String())
 
 	certPEM := string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: crt.Raw}))
 	chain := certPEM

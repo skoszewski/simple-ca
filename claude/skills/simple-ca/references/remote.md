@@ -90,7 +90,8 @@ request-cert --token-file FILE [--type TYPE] [--days DAYS] [--key-type TYPE] [--
 - The key is of the type of the key of the CA that signs the certificate, or of `--key-type
   rsa|ec|mldsa65`; so a CA whose key type changed changes the type of every renewed key. An
   ML-DSA-65 key needs OpenSSL 3.5 or later in the programs that run `openssl`.
-- The Go `request-cert` also has `--version` and `--oidc`, `--oidc-device`, `--no-browser` (a user
+- The Go `request-cert` also has `--version` and `--oidc`, `--oidc-device`, `--oidc-provider ID`,
+  `--no-browser` (a user
   certificate after an OIDC sign-in, see below). The Python, Node.js and shell versions in
   `examples/` take `--force`, `--setup-code` and `--key-type`, and the environment variables for
   the rest.
@@ -210,8 +211,10 @@ When the operator configured OIDC sign-in, a person signs in with a provider (Ke
 or another) and gets a token of the profile that `oidc-users.json` of the CA gives them, with
 a user certificate when the profile allows it:
 
-- `GET /api/oidc` answers the settings the pages sign in with, `404` when the sign-in is off.
-- `POST /api/oidc-token` with `{"id_token": "..."}` answers the token; for a profile that gives a
+- `GET /api/sso` answers the list of the SSO providers the pages sign in with, `GET /api/oidc` the
+  default one; `404` when the sign-in is off.
+- `POST /api/oidc-token` with `{"id_token": "...", "provider": "ID"}` (the provider is optional and
+  is the default one without it) answers the token; for a profile that gives a
   certificate it also names `certificate_ca`, the CA that signs it (empty for the root CA).
 - `POST /api/self-cert`, with a token of the scope `self-cert` as bearer and a body of `csr`, or
   `generate` with an optional `key_type` (`rsa`, `ec` or `mldsa65`; else the type of the signing

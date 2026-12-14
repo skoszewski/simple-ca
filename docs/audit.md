@@ -56,7 +56,7 @@ form. A record never holds a token, a setup code, an ID token, a key or a passwo
 | `token.revoke` | `name` |
 | `token.purge` | `name`, or `count` for a removal of all expired and revoked tokens |
 | `token.setup` | `name`, the token a setup code was exchanged for |
-| `token.oidc` | `name`, `user`, `issuer`, `profile`, `action`: `made`, `replaced` or `reused` |
+| `token.oidc` | `name`, `user`, `provider` (the id of the SSO provider), `issuer`, `profile`, `action`: `made`, `replaced` or `reused` |
 | `secret.create` | `name`, `valid`, the validity of its code, `networks`, the clients the code is used from, empty for any (see [One-time secrets](secrets.md)) |
 | `secret.get` | `name`, the secret shown to the holder of its code; `via` is `api` or `form` |
 | `secret.revoke` | `name` |

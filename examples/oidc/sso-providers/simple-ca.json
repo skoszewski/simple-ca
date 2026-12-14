@@ -1,0 +1,19 @@
+{
+  "sso_providers": [
+    {
+      "id": "staff",
+      "label": "Employees",
+      "provider": "keycloak",
+      "issuer": "https://sso.example.com/realms/lab",
+      "client_id": "simple-ca",
+      "cli_client_id": "simple-ca-cli"
+    },
+    {
+      "id": "partners",
+      "label": "Partners",
+      "provider": "entra",
+      "issuer": "https://login.microsoftonline.com/TENANT-ID/v2.0",
+      "client_id": "00001111-aaaa-2222-bbbb-3333cccc4444"
+    }
+  ]
+}

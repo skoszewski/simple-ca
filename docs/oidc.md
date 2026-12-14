@@ -9,13 +9,14 @@ the user a user certificate named after the user, from the page `/self-cert` or 
 `request-cert`; see [User certificates](#user-certificates). Generic OIDC providers, Keycloak and
 Microsoft Entra ID are supported.
 
-The sign-in is offered as a "Sign in with LABEL" button on:
+The sign-in is offered as a "Login with SSO" button, which opens a dialog listing the
+[SSO providers](#sso-providers), each with its label and its vendor, on:
 
+- the index page `/`, with `--webui`, next to its Login button; the token of the sign-in signs in,
+  and the index page links to the pages;
 - the token page `/tokens/`, the certificate page `/certificates/` and the audit page `/audit/`,
   in the dialog asking for the token; the token of the sign-in signs in, when it has the scope of
   the page;
-- the index page `/`, with `--webui`, in the same dialog, opened by its Login button; the token of
-  the sign-in signs in, and the index page links to the pages;
 - the signing forms `/sign` and `/NAME/sign`, where the token of the sign-in fills the token
   field, and the request and the type are kept while the browser is at the provider;
 - `/token-setup`, which shows the token once, with a Copy button, for scripts and the signing
@@ -26,15 +27,15 @@ The sign-in is offered as a "Sign in with LABEL" button on:
 The pages are a public client of the provider: the authorization code flow with PKCE (S256), and
 no client secret.
 
-1. The page gets the settings of the sign-in from `GET /api/oidc` and sends the browser to the
-   authorization endpoint of the provider, with a new `state`, `nonce` and PKCE challenge kept in
-   the browser tab.
+1. The page gets the settings of the providers from `GET /api/sso`, and the user chooses one in
+   the SSO dialog. The page sends the browser to the authorization endpoint of that provider, with
+   a new `state`, `nonce` and PKCE challenge kept in the browser tab.
 2. The provider sends the browser back to `/oidc-callback` of `serve`, the one redirect URI to
    register. The page there checks the `state` and redeems the code at the token endpoint of the
    provider from the browser, a cross-origin request the provider must allow. It checks that the
    `nonce` of the ID token is the one it sent.
-3. The page sends the ID token to `POST /api/oidc-token`. `serve` checks it against the JWKS of
-   the provider and gives the user a profile of `oidc-users.json`. It then makes the user's token
+3. The page sends the ID token and the id of the provider to `POST /api/oidc-token`. `serve`
+   checks it against the JWKS of the provider and gives the user a profile of `oidc-users.json`. It then makes the user's token
    in the CA of that profile and answers with it. The browser goes back to the page the sign-in
    started on, which takes the token.
 
@@ -83,7 +84,9 @@ The `oidc` section of [simple-ca.json](configuration.md) turns the sign-in on:
 - `client_id` - the client ID of the public client.
 - `scopes` - the scopes the pages ask for; `openid`, `profile` and `email` by default, and
   `openid` is always asked for.
-- `label` - the text after "Sign in with" on the button.
+- `label` - the name of the provider on its button in the SSO dialog; the one of the table below
+  by default.
+- `id` - the name of an entry of `sso_providers`; see [SSO providers](#sso-providers).
 - `user_claim` - the list of claims naming the user, the first one present naming the user.
 - `groups_claim` and `roles_claim` - the lists of claims holding the groups and the roles of the
   user.
@@ -117,6 +120,47 @@ of `cli_client_id` may lack it, as an ID token of the device authorization grant
 gives one token, and is refused after that; it is known by its `nonce`, or by its SHA-256 without
 one. The JWKS is fetched again
 for a key it does not have, at most once a minute.
+
+### SSO providers
+
+`sso_providers` is a list of sign-ins, each with the settings of `oidc` above and an `id`, for a
+CA whose users sign in at several providers:
+
+```json
+{
+  "sso_providers": [
+    {
+      "id": "staff",
+      "label": "Employees",
+      "provider": "keycloak",
+      "issuer": "https://sso.example.com/realms/lab",
+      "client_id": "simple-ca"
+    },
+    {
+      "id": "partners",
+      "label": "Partners",
+      "provider": "entra",
+      "issuer": "https://login.microsoftonline.com/TENANT-ID/v2.0",
+      "client_id": "00001111-aaaa-2222-bbbb-3333cccc4444"
+    }
+  ]
+}
+```
+
+- `oidc` and `sso_providers` exclude each other: giving both is an error. `oidc` alone is one
+  provider with the id `oidc`.
+- `id` is required, a name in kebab case, and unique in the list. `issuer` and `client_id` are
+  required in each entry.
+- The "Login with SSO" button opens a dialog with one button per provider: its `label`, and under
+  it the vendor of its `provider`, `Keycloak`, `Microsoft Entra ID` or `OpenID Connect` for
+  `generic`. A provider whose discovery document `serve` cannot read is left out of the dialog.
+- `oidc-users.json` is one file for all providers, its rules matching a user or a group whatever
+  the provider is. The users of two providers that give the same user claim get the same token
+  name, and the second one is refused while the first user's token exists.
+- The token and the `token.oidc` entry of the [audit log](audit.md) name the `provider`.
+- `GET /api/oidc` answers with the first provider with a `cli_client_id`, else the first one, for
+  older clients. `request-cert` uses `GET /api/sso`: its option `--oidc-provider ID` signs in at
+  the provider `ID`, and is needed only when several providers have a `cli_client_id`.
 
 ## oidc-users.json
 
@@ -213,7 +257,8 @@ change applies without a restart.
 
 `examples/oidc/` holds a `simple-ca.json` and an `oidc-users.json` for each provider, in
 `generic/`, `keycloak/` and `entra/`; the Entra ID one gives its profiles by app roles alone,
-apart from one user.
+apart from one user. `sso-providers/` has two providers, a Keycloak realm and an Entra ID tenant,
+in `sso_providers`.
 
 ## User certificates
 

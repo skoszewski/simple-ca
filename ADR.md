@@ -858,6 +858,29 @@ The claim settings of the `oidc` section, `user_claim`, `groups_claim`, `roles_c
 `email_claim` and `name_claim`, are lists only, also for a single claim. One shape needs no
 decoder of its own for the settings, and reads the same in every file that holds them.
 
+## The SSO providers are a list next to the oidc section, and the client keeps its caches by issuer
+
+A CA can have users at several identity providers, so `simple-ca.json` takes `sso_providers`, a
+list of the settings of `oidc`, each with an `id`. The `oidc` section stays as the one provider
+with the id `oidc`, so an existing file works unchanged, and the two exclude each other: a file
+with both has no order that is right for everyone, so it is an error. The `id` is the name the
+page, `request-cert` and the audit log know a provider by; a label would change when it is
+reworded, and the issuer may be shared by two clients.
+
+The pages list the providers from `GET /api/sso` and the user chooses one in a dialog opened by
+Login with SSO, a second control of the header beside Login, so the login dialog keeps to tokens.
+`GET /api/oidc` stays for older `request-cert` clients and answers with the default provider, the
+first one with a client for `request-cert`, else the first one; the exchange of an ID token names
+its provider, and without a name takes the default one, for the same clients.
+
+`oidc.Client` keeps the discovery document and the JWKS keys by issuer, not for the one issuer
+of the settings, so the providers share nothing but the single-use nonces, which are unique in
+every provider. A provider that fails discovery is left out of the list, and the others still
+sign in. `oidc-users.json` is one file for all providers, since a rule names a user or a group,
+which a provider's claims give, and a second file would add a setting nobody asked for. A token
+records its `provider`, which `/api/self-cert` reads to take the email claim of the provider that
+made it; a token of an older version has none, and is matched by its issuer.
+
 ## The CA core is pkg/simpleca with a subpackage per domain, and the client code pkg/client
 
 `simple-ca`, `simple-ca-lite` and `simple-ca-wif` share the code of a CA, so it is the public

@@ -176,7 +176,7 @@ function tokenAttributes(u, limits) {
   const attributes = [["Name", u.name], ["Status", status], ["Issued", time(u.issued)], ["Scopes", joined(u.scopes, "-")]];
   if (u.oidc) {
     attributes.push(["OIDC user", u.oidc.user], ["OIDC issuer", u.oidc.issuer],
-      ...[["OIDC profile", u.oidc.profile], ["OIDC email", u.oidc.email], ["OIDC name", u.oidc.name]].filter(([, v]) => v));
+      ...[["OIDC provider", u.oidc.provider], ["OIDC profile", u.oidc.profile], ["OIDC email", u.oidc.email], ["OIDC name", u.oidc.name]].filter(([, v]) => v));
   }
   if (!limits) {
     return attributes;

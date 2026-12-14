@@ -44,9 +44,23 @@
         <p id="error" class="mx-6 mt-5 hidden rounded-lg border border-bad-line bg-bad px-4 py-3 text-sm text-bad-ink"></p>
 {{- end}}
 
-{{/* The dialog asking for the token or a setup code, with the OIDC sign-in, the dialog showing a
-     token or a code once, and the one showing the signed-in token; the pages and the index page
-     share them, with login.js. */}}
+{{/* The dialog listing the SSO providers, which oidc.js fills; the pages with a Login with SSO
+     button include it. */}}
+{{define "sso-dialog" -}}
+    <dialog id="sso" class="m-auto w-[calc(100%-2rem)] max-w-xl rounded-2xl border border-line bg-card p-0 text-ink shadow-lg backdrop:bg-black/50">
+      <div class="space-y-4 px-6 py-5 text-center">
+        <h2 class="text-2xl font-semibold">Login with SSO</h2>
+        <div id="sso-list" class="space-y-2"></div>
+        <div class="flex justify-center pt-4">
+          <button id="sso-cancel" type="button" class="rounded-lg border border-field-line px-4 py-2 text-sm font-medium hover:bg-subtle">Cancel</button>
+        </div>
+      </div>
+    </dialog>
+{{- end}}
+
+{{/* The dialog asking for the token or a setup code, the SSO dialog, the dialog showing a token or a
+     code once, and the one showing the signed-in token; the pages and the index page share them,
+     with login.js. */}}
 {{define "login-dialogs" -}}
     <dialog id="login" class="m-auto w-[calc(100%-2rem)] max-w-xl rounded-2xl border border-line bg-card p-0 text-ink shadow-lg backdrop:bg-black/50">
       <form id="login-form" class="space-y-4 px-6 py-5">
@@ -57,11 +71,12 @@
         </label>
         <div class="flex flex-wrap justify-end gap-2 whitespace-nowrap">
           <button type="submit" class="rounded-lg bg-action px-4 py-2 text-sm font-semibold text-action-ink shadow-sm hover:bg-action-hover">Login with token</button>
-          <button id="login-oidc" type="button" class="hidden rounded-lg border border-field-line px-4 py-2 text-sm font-medium hover:bg-subtle"></button>
           <button id="login-cancel" type="button" class="rounded-lg border border-field-line px-4 py-2 text-sm font-medium hover:bg-subtle">Cancel</button>
         </div>
       </form>
     </dialog>
+
+    {{template "sso-dialog"}}
 
     <dialog id="shown" class="m-auto w-[calc(100%-2rem)] max-w-2xl rounded-2xl border border-line bg-card p-0 text-ink shadow-lg backdrop:bg-black/50">
       <form method="dialog" class="space-y-4 px-6 py-5">

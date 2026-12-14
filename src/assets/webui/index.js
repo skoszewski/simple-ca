@@ -13,9 +13,11 @@ if (location.hash) {
 
 // The links of the header come from /api/links, which gives those of the webui pages only for a
 // valid token. With the webui pages, after login.js, the header shows Login, which opens the login
-// dialog, or who is signed in, with Sign out; a token refused is forgotten, with its error in the
-// dialog.
+// dialog, and Login with SSO, which opens the dialog of the SSO providers when there are any, or who
+// is signed in, with Sign out; a token refused is forgotten, with its error in the dialog.
 const webui = typeof askToken === "function";
+let ssoOn = false;
+let signedUser = false;
 async function showLinks() {
   const token = webui ? sessionStorage.getItem(tokenName) : null;
   const response = await fetch("/api/links", { headers: token ? { Authorization: "Bearer " + token } : {} });
@@ -39,8 +41,14 @@ async function showLinks() {
   document.getElementById("user-row").classList.toggle("hidden", !answer.user);
   document.getElementById("user-row").classList.toggle("flex", Boolean(answer.user));
   document.getElementById("login-open").classList.toggle("hidden", Boolean(answer.user));
+  signedUser = Boolean(answer.user);
+  document.getElementById("sso-open").classList.toggle("hidden", signedUser || !ssoOn);
 }
 if (webui) {
+  oidcButton(document.getElementById("sso-open"), null, askToken).then((on) => {
+    ssoOn = on;
+    document.getElementById("sso-open").classList.toggle("hidden", signedUser || !ssoOn);
+  });
   // The token of a setup code is shown once, then signs in.
   signedIn = (setup) => {
     if (!setup) {

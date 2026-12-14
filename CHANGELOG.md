@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.40.0
+
+feature: the SSO login: simple-ca.json takes the list sso_providers next to oidc, the index page has
+a Login with SSO button next to Login that opens a dialog of the providers, and request-cert
+has --oidc-provider.
+
+- The new setting `sso_providers` of `simple-ca.json` is a list of the settings of `oidc`, each with
+  an `id`; `oidc` and `sso_providers` exclude each other, and `oidc` alone is the provider `oidc`.
+- The Login with SSO button of the index page, next to Login, opens a dialog with a button for each
+  provider, its label and its vendor under it, and a Cancel button; the login dialog has no OIDC
+  button, and the pages `/sign` and `/token-setup` open the same dialog.
+- `GET /api/sso` answers the list of the providers; `GET /api/oidc` answers the default one, and
+  `POST /api/oidc-token` takes an optional `provider`.
+- The token, the `token.oidc` and the `cert.issue` entries of the audit log name the `provider`.
+- `request-cert --oidc` and `--oidc-device` take `--oidc-provider ID`, needed when several providers
+  have a `cli_client_id`.
+- The examples hold `examples/oidc/sso-providers/`.
+
 ## 1.39.2
 
 fix: build.py docker prune removes the older versions of the image from the image store of the

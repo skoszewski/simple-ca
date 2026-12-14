@@ -102,16 +102,17 @@ type APIToken struct {
 	Federate *TokenFederate `json:"federate,omitempty"`
 }
 
-// TokenOIDC is the OIDC user a token was made for: issuer, subject and user claim, and, of a
-// token with the scope self-cert, the profile, the verified email address and the name of the
-// user certificate.
+// TokenOIDC is the OIDC user a token was made for: the id of the SSO provider, issuer, subject and
+// user claim, and, of a token with the scope self-cert, the profile, the verified email address and
+// the name of the user certificate.
 type TokenOIDC struct {
-	Issuer  string `json:"issuer"`
-	Subject string `json:"subject"`
-	User    string `json:"user"`
-	Profile string `json:"profile,omitempty"`
-	Email   string `json:"email,omitempty"`
-	Name    string `json:"name,omitempty"`
+	Provider string `json:"provider,omitempty"`
+	Issuer   string `json:"issuer"`
+	Subject  string `json:"subject"`
+	User     string `json:"user"`
+	Profile  string `json:"profile,omitempty"`
+	Email    string `json:"email,omitempty"`
+	Name     string `json:"name,omitempty"`
 }
 
 // TokenSetup is the one-time setup code a pending token waits for: the SHA-256 of the code, in

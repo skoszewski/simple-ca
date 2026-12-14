@@ -170,7 +170,7 @@ func TestOIDC(t *testing.T) {
 	first := fmt.Sprint(answer["token"])
 	status, answer = do("GET", "/tokens/api/cas", first, nil)
 	if user, _ := answer["user_token"].(map[string]any); status != http.StatusOK || answer["user"] != "alice-example-com" ||
-		fmt.Sprint(user["oidc"]) != fmt.Sprintf("map[issuer:%s subject:subject-alice@example.com user:alice@example.com]", idp.URL) {
+		fmt.Sprint(user["oidc"]) != fmt.Sprintf("map[issuer:%s provider:oidc subject:subject-alice@example.com user:alice@example.com]", idp.URL) {
 		t.Errorf("GET /tokens/api/cas with the token of alice: %d %v, want alice-example-com of OIDC user alice", status, answer)
 	}
 	if status, _ := signIn(alice); status != http.StatusUnauthorized {

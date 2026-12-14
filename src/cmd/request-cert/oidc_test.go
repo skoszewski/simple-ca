@@ -30,6 +30,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -51,6 +52,8 @@ type fakeOIDC struct {
 	*httptest.Server
 	mu        sync.Mutex
 	settings  map[string]any
+	sso       []map[string]any
+	provider  string
 	certCA    *string
 	caPEM     []byte
 	auth      url.Values
@@ -84,6 +87,12 @@ func newFakeOIDC(t *testing.T) *fakeOIDC {
 		switch r.URL.Path {
 		case "/api/oidc":
 			json.NewEncoder(w).Encode(f.settings)
+		case "/api/sso":
+			if f.sso == nil {
+				http.NotFound(w, r)
+				return
+			}
+			json.NewEncoder(w).Encode(f.sso)
 		case "/device":
 			if r.PostForm.Get("client_id") != "simple-ca-cli" || r.PostForm.Get("scope") != "openid email" {
 				oauthError("invalid_client")
@@ -116,7 +125,7 @@ func newFakeOIDC(t *testing.T) *fakeOIDC {
 		case "/api/oidc-token":
 			var body map[string]string
 			json.NewDecoder(r.Body).Decode(&body)
-			f.exchanged = body["id_token"]
+			f.exchanged, f.provider = body["id_token"], body["provider"]
 			answer := map[string]any{"ca": "", "name": "alice-cli", "token": "tok-cli", "scopes": []string{"self-cert"}}
 			if f.certCA != nil {
 				answer["certificate_ca"] = *f.certCA
@@ -231,6 +240,59 @@ func TestRequestCertOIDC(t *testing.T) {
 	}
 	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
 		t.Errorf("a refused sign-in left %v", entries)
+	}
+}
+
+func TestRequestCertOIDCProviders(t *testing.T) {
+	f := newFakeOIDC(t)
+	staff := maps.Clone(f.settings)
+	staff["id"] = "staff"
+	partners := maps.Clone(f.settings)
+	partners["id"] = "partners"
+	web := map[string]any{"id": "web", "authorization_endpoint": f.URL + "/authorize", "token_endpoint": f.URL + "/token"}
+
+	// The only provider with a client for request-cert is used, and the exchange names it.
+	f.sso = []map[string]any{web, staff}
+	if err := runWith(t, "", "--oidc", "--type", "user", "--out-dir", t.TempDir(), f.URL); err != nil {
+		t.Fatalf("one provider with a CLI client: %v", err)
+	}
+	if f.provider != "staff" {
+		t.Errorf("the exchange named the provider %q, want staff", f.provider)
+	}
+
+	// With several, --oidc-provider chooses one, and without it the command lists their ids.
+	f.sso = []map[string]any{staff, partners}
+	if err := runWith(t, "", "--oidc", "--type", "user", "--out-dir", t.TempDir(), f.URL); err == nil ||
+		!strings.Contains(err.Error(), "--oidc-provider") || !strings.Contains(err.Error(), "staff, partners") {
+		t.Errorf("two providers without --oidc-provider: %v, want an error listing staff and partners", err)
+	}
+	if err := runWith(t, "", "--oidc", "--oidc-provider", "partners", "--type", "user", "--out-dir", t.TempDir(), f.URL); err != nil {
+		t.Fatalf("--oidc-provider partners: %v", err)
+	}
+	if f.provider != "partners" {
+		t.Errorf("the exchange named the provider %q, want partners", f.provider)
+	}
+	if err := runWith(t, "", "--oidc", "--oidc-provider", "nobody", "--out-dir", t.TempDir(), f.URL); err == nil ||
+		!strings.Contains(err.Error(), `no SSO provider "nobody"`) {
+		t.Errorf("an unknown provider: %v, want an error naming it", err)
+	}
+	f.sso = []map[string]any{web}
+	if err := runWith(t, "", "--oidc", "--oidc-provider", "web", "--out-dir", t.TempDir(), f.URL); err == nil ||
+		!strings.Contains(err.Error(), "cli_client_id") {
+		t.Errorf("a provider without a CLI client: %v, want an error naming cli_client_id", err)
+	}
+	if err := runWith(t, "", "--oidc-provider", "staff", f.URL, "web.example.com"); err == nil ||
+		!strings.Contains(err.Error(), "goes with --oidc") {
+		t.Errorf("--oidc-provider without --oidc: %v, want an error", err)
+	}
+
+	// A serve without /api/sso has the one provider of /api/oidc, which the exchange does not name.
+	f.sso = nil
+	if err := runWith(t, "", "--oidc", "--type", "user", "--out-dir", t.TempDir(), f.URL); err != nil || f.provider != "" {
+		t.Errorf("a serve without /api/sso: %v, provider %q, want none", err, f.provider)
+	}
+	if err := runWith(t, "", "--oidc", "--oidc-provider", "staff", "--out-dir", t.TempDir(), f.URL); err == nil {
+		t.Error("--oidc-provider at a serve without /api/sso succeeded, want an error")
 	}
 }
 

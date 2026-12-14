@@ -115,11 +115,11 @@ func TestOIDCKeys(t *testing.T) {
 	if _, err := client.checkIDToken(oc, idToken("k1", key1, user("alice@example.com", nil)), []string{oc.ClientID}, true); err != nil {
 		t.Fatalf("checkIDToken: %v", err)
 	}
-	client.keys = map[string]crypto.PublicKey{"k1": &key1.PublicKey}
+	client.issuers[oc.Issuer].keys = map[string]crypto.PublicKey{"k1": &key1.PublicKey}
 	if _, err := client.checkIDToken(oc, idToken("k2", key2, user("alice@example.com", nil)), []string{oc.ClientID}, true); err == nil {
 		t.Error("checkIDToken with a key of the JWKS not fetched again yet succeeded, want an error")
 	}
-	client.keysAt = time.Now().Add(-keysRefetch)
+	client.issuers[oc.Issuer].keysAt = time.Now().Add(-keysRefetch)
 	if _, err := client.checkIDToken(oc, idToken("k2", key2, user("alice@example.com", nil)), []string{oc.ClientID}, true); err != nil {
 		t.Errorf("checkIDToken with the new key k2: %v", err)
 	}

@@ -68,8 +68,8 @@ The Go `request-cert` also takes options, each of which replaces its environment
 SIMPLE_CA_TOKEN=TOKEN request-cert [options] CA_URL CN [DNS_NAME ...]
 request-cert --token-file FILE [options] CA_URL CN [DNS_NAME ...]
 request-cert --setup-code CODE [--token-file FILE] [options] CA_URL CN [DNS_NAME ...]
-request-cert --oidc [--no-browser] [--type TYPE] [--key-type TYPE] [--name NAME] [--out-dir DIR] SERVE_URL
-request-cert --oidc-device [--type TYPE] [--key-type TYPE] [--name NAME] [--out-dir DIR] SERVE_URL
+request-cert --oidc [--oidc-provider ID] [--no-browser] [--type TYPE] [--key-type TYPE] [--name NAME] [--out-dir DIR] SERVE_URL
+request-cert --oidc-device [--oidc-provider ID] [--type TYPE] [--key-type TYPE] [--name NAME] [--out-dir DIR] SERVE_URL
 ```
 
 - `--force` - overwrites the existing key and, with `--setup-code`, the existing token file.
@@ -90,6 +90,9 @@ request-cert --oidc-device [--type TYPE] [--key-type TYPE] [--name NAME] [--out-
   browser.
 - `--oidc-device` - signs in with a code entered on any device, the device authorization grant,
   and requests a user certificate of the signed-in person.
+- `--oidc-provider ID` - the id of the [SSO provider](oidc.md#sso-providers) of `serve` to sign in
+  at, with `--oidc` or `--oidc-device`; without it, the only provider with a `cli_client_id` is
+  used, and several are refused with the list of their ids.
 
 With `--oidc` and `--oidc-device`, `SERVE_URL` is the URL of `serve`, `--type` names one of the
 types of the profile of the user, needed when it offers several, `--name` names the files written

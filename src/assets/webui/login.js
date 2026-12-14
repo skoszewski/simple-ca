@@ -57,7 +57,6 @@ document.getElementById("shown").addEventListener("close", () => {
   document.getElementById("shown-download").onclick = null;
 });
 copying(document.getElementById("shown-copy"), document.getElementById("shown-value"));
-oidcButton(document.getElementById("login-oidc"), null, askToken);
 
 // showUser shows who is signed in, the token name of the CA ca, empty for the root CA, and puts the
 // attributes of the token u, as the API answers with it, in the dialog its name opens.

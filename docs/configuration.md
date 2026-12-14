@@ -107,6 +107,8 @@ writes it, and it can be written or edited by hand. A setting not described here
   `issuer`, `client_id`, `scopes`, `label`, `user_claim`, `groups_claim`, `roles_claim`,
   `email_claim`, `name_claim`, `reuse_token`, `cli_client_id` and `cli_scopes`; the users get their
   tokens and their certificates from the profiles of `oidc-users.json` in the root CA directory.
+- `sso_providers` - a list of the settings of `oidc`, each with an `id`, for
+  [several SSO providers](oidc.md#sso-providers); it excludes `oidc`.
 - `serve` - the settings of [serve](serve.md):
   - `trusted_proxies` - the addresses and prefixes of the proxies whose `X-Forwarded-For` header
     names the client of every request to `serve`, such as of the [signing API](signing-api.md),

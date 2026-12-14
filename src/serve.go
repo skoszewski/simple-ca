@@ -538,6 +538,7 @@ func newServeMux(rootDir string, webui bool) *serveMux {
 	// The OIDC sign-in.
 	oidcClient := oidc.NewClient(rootDir)
 	mux.HandleFunc("GET /api/oidc", oidcClient.APISettings)
+	mux.HandleFunc("GET /api/sso", oidcClient.APISSO)
 	mux.HandleFunc("POST /api/oidc-token", oidcClient.APIToken)
 	mux.HandleFunc("POST /api/self-cert", oidcClient.APISelfCert)
 	mux.HandleFunc("GET "+oidc.CallbackPath, oidcClient.CallbackPage)

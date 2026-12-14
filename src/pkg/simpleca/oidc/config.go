@@ -32,16 +32,69 @@ import (
 	"github.com/skoszewski/simple-ca/src/pkg/weburl"
 )
 
-// oidcProviders are the label and claim defaults of each provider.
+// oidcProviders are the label, the vendor and the claim defaults of each provider.
 var oidcProviders = map[string]struct {
-	label                            string
+	label, vendor                    string
 	user, groups, roles, email, name []string
 }{
-	"generic": {"OIDC", []string{"sub"}, []string{"groups"}, []string{"roles"}, []string{"email"}, []string{"name"}},
-	"keycloak": {"Keycloak", []string{"preferred_username"}, []string{"groups"},
+	"generic": {"OIDC", "OpenID Connect", []string{"sub"}, []string{"groups"}, []string{"roles"}, []string{"email"}, []string{"name"}},
+	"keycloak": {"Keycloak", "Keycloak", []string{"preferred_username"}, []string{"groups"},
 		[]string{"realm_access.roles", "resource_access.CLIENT_ID.roles"}, []string{"email"}, []string{"name"}},
-	"entra": {"Entra ID", []string{"preferred_username"}, []string{"groups"}, []string{"roles"},
+	"entra": {"Entra ID", "Microsoft Entra ID", []string{"preferred_username"}, []string{"groups"}, []string{"roles"},
 		[]string{"email", "preferred_username"}, []string{"name"}},
+}
+
+// Vendor returns the vendor of the provider of c, which Resolved has given its name.
+func Vendor(c simpleca.OIDCConfig) string {
+	return oidcProviders[c.Provider].vendor
+}
+
+// OldID is the id of the provider of the oidc section of simple-ca.json.
+const OldID = "oidc"
+
+// ResolvedAll returns the SSO providers of cfg, each validated by Resolved: the oidc section as the
+// provider OldID, or the entries of sso_providers, each with a unique id in kebab case, which
+// exclude each other. It returns none when the sign-in is off.
+func ResolvedAll(cfg *simpleca.Config) ([]simpleca.OIDCConfig, error) {
+	switch {
+	case cfg.OIDC.Issuer != "" && len(cfg.SSOProviders) > 0:
+		return nil, fmt.Errorf("oidc and sso_providers of %q exclude each other", cfg.Path)
+	case cfg.OIDC.ID != "":
+		return nil, fmt.Errorf("oidc.id of %q is not used: the id of the oidc section is %q", cfg.Path, OldID)
+	case len(cfg.SSOProviders) == 0:
+		c, on, err := Resolved(cfg.OIDC, cfg.Path)
+		if err != nil || !on {
+			return nil, err
+		}
+		c.ID = OldID
+		return []simpleca.OIDCConfig{c}, nil
+	}
+	var all []simpleca.OIDCConfig
+	for i, p := range cfg.SSOProviders {
+		switch {
+		case !simpleca.KebabCaseRE.MatchString(p.ID):
+			return nil, fmt.Errorf("sso_providers[%d].id of %q must be a name in kebab case, not %q", i, cfg.Path, p.ID)
+		case slices.ContainsFunc(all, func(o simpleca.OIDCConfig) bool { return o.ID == p.ID }):
+			return nil, fmt.Errorf("sso_providers[%d].id of %q repeats %q", i, cfg.Path, p.ID)
+		case p.Issuer == "":
+			return nil, fmt.Errorf("sso_providers[%d].issuer of %q is required", i, cfg.Path)
+		}
+		c, _, err := Resolved(p, cfg.Path)
+		if err != nil {
+			return nil, fmt.Errorf("sso_providers %q: %w", p.ID, err)
+		}
+		all = append(all, c)
+	}
+	return all, nil
+}
+
+// Default returns the provider of all that a client without a provider id uses: the first one with a
+// client for request-cert, else the first one.
+func Default(all []simpleca.OIDCConfig) simpleca.OIDCConfig {
+	if i := slices.IndexFunc(all, func(c simpleca.OIDCConfig) bool { return c.CLIClientID != "" }); i != -1 {
+		return all[i]
+	}
+	return all[0]
 }
 
 // Resolved returns c validated, with the defaults of its provider, and false when it is off.

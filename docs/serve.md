@@ -48,8 +48,10 @@ page has a Login button where it shows who is signed in. It opens the login dial
 
 - **Login with token:** takes a token, or a setup code, which is exchanged and its token shown
   once.
-- **Sign in with LABEL:** the OIDC sign-in, when it is set up.
 - **Cancel:** closes the dialog.
+
+When `simple-ca.json` sets up the [OIDC sign-in](oidc.md), the index page has a second button,
+Login with SSO, which opens a dialog with a button for each SSO provider and a Cancel button.
 
 The token is kept for the browser tab, which the pages share, and Sign out forgets it.
 
@@ -130,8 +132,9 @@ simple-ca serve --ca-dir /etc/simple-ca --trusted-proxy 127.0.0.1
 | `/.well-known/openid-configuration` | the OpenID Connect discovery document of the tokens of the root CA, `404 Not Found` without an issuer, see [Workload identity federation](workload-identity.md) | `application/json` |
 | `/jwks.json` | the JSON Web Key Set verifying the tokens of the root CA, `404 Not Found` without an issuer | `application/json` |
 | `/NAME/.well-known/openid-configuration`, `/NAME/jwks.json` | the same of the issuing CA `NAME` | `application/json` |
-| `/api/oidc` | the settings of the [OIDC sign-in](oidc.md), `404 Not Found` when it is off, `502 Bad Gateway` when the discovery document of the provider cannot be read | `application/json` |
-| `/api/oidc-token` | the exchange of an ID token for the token of its user, `POST` | `application/json` |
+| `/api/oidc` | the settings of the default provider of the [OIDC sign-in](oidc.md), `404 Not Found` when it is off, `502 Bad Gateway` when the discovery document of the provider cannot be read | `application/json` |
+| `/api/sso` | the settings of the SSO providers of the [OIDC sign-in](oidc.md#sso-providers), a list; `404 Not Found` when it is off, `502 Bad Gateway` when no discovery document can be read | `application/json` |
+| `/api/oidc-token` | the exchange of an ID token for the token of its user, `POST`; the body names the provider | `application/json` |
 | `/api/self-cert` | the user certificate of the OIDC user of a token of the scope `self-cert`, `POST` | `application/json` |
 | `/oidc-callback` | the page the OIDC provider sends the browser back to, its redirect URI | `text/html` |
 | `/self-cert` | "Get my certificate", the page of the user certificate of the OIDC user signed in | `text/html` |
