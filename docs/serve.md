@@ -28,8 +28,9 @@ such as those of Go 1.27 or later, but not to web browsers.
 With `--webui`, it also serves the [token page](signing-api.md#token-page) at `/tokens/`, the
 [certificate page](usage.md#certificate-page) at `/certificates/`, the
 [audit page](audit.md#the-audit-page) at `/audit/` and the [secret page](secrets.md#secret-page)
-at `/secrets/`. They ask for a token with the scope `tokens`, `certs`, `audit` or `secrets`, or
-for the [OIDC sign-in](oidc.md) when `simple-ca.json` sets it up. Over
+at `/secrets/`. They need a token with the scope `tokens`, `certs`, `audit` or `secrets`, and
+without a token send the browser to the index page, which signs in with a token or with the
+[OIDC sign-in](oidc.md) when `simple-ca.json` sets it up. Over
 plain HTTP, the tokens cross the network in clear, which `serve` mentions at start for an address
 other than a loopback one; `--tls-cert` and `--tls-key` serve the pages over HTTPS where that
 matters. The names `help`, `docs`, `tokens`, `certificates`, `audit`, `secrets`, `downloads` and

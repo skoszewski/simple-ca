@@ -227,15 +227,16 @@ With `--webui`, `serve` serves a web page at `/tokens/` for managing the tokens 
 and all its issuing CAs; the index page links to it once a valid token is signed in. Refresh
 loads its list again, and its settings refresh it automatically, see [serve](serve.md).
 
-The page asks for a token with the scope `tokens`, or a
-[setup code](#one-time-setup-codes) of one, and keeps the token for the browser tab. A setup
+The page needs a token with the scope `tokens`; without a token, the browser goes to the index
+page, which signs in with a token, a [setup code](#one-time-setup-codes) of one, or the
+[OIDC sign-in](oidc.md), and keeps the token for the browser tab. A setup
 code is exchanged for its token, which the page shows once and signs in with once that dialog is
 closed; a token without the scope of the page is shown once too, and the page then asks for
-another. Its buttons are "Login with token", "Sign in with LABEL" with the
-[OIDC sign-in](oidc.md), whose token signs in when it has the scope of the page, and Cancel,
-which returns to the index page. A token without the
+another, in a dialog with the buttons "Login with token" and Cancel, which returns to the index
+page. A token without the
 scope of the page, or not allowed from the client, stays kept for the other pages of the tab, and
-another token given replaces it; an invalid token is forgotten. The page shows who is signed
+another token given replaces it; an invalid token is forgotten, with its error in the same
+dialog. The page shows who is signed
 in, with a Sign out button; the name opens a dialog of the attributes of the token, as
 `token describe` prints them. The index page shows the name too, opening the same dialog, with
 Sign out, for a valid token, and otherwise a Login button opening the login dialog; it links to

@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.40.1
+
+fix: the token, certificate, audit and secret pages send the browser to the index page when they
+have no token, for example after Sign out, instead of showing the login dialog without the SSO
+option.
+
+- The pages `/tokens/`, `/certificates/`, `/audit/` and `/secrets/` go to the index page, which has
+  Login and Login with SSO, when the tab has no token, and after Sign out; a refused token or a
+  token without the scope of the page still shows the dialog with the reason.
+
 ## 1.40.0
 
 feature: the SSO login: simple-ca.json takes the list sso_providers next to oidc, the index page has

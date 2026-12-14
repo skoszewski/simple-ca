@@ -15,7 +15,7 @@ const $ = (id) => document.getElementById(id);
 // hides the error shown, and leaves the message.
 async function api(method, path, body) {
   if (!sessionStorage.getItem(tokenName)) {
-    askToken("");
+    location.assign("/");
     throw new Error("no token");
   }
   const headers = { Authorization: "Bearer " + sessionStorage.getItem(tokenName) };
@@ -29,7 +29,11 @@ async function api(method, path, body) {
     if (response.status === 401) {
       sessionStorage.removeItem(tokenName);
     }
-    askToken(refused);
+    if (refused) {
+      askToken(refused);
+    } else {
+      location.assign("/");
+    }
     throw new Error("no token");
   }
   if (!response.ok) {
@@ -40,8 +44,9 @@ async function api(method, path, body) {
   return answer;
 }
 
-// The page needs a token: the dialog does not close with Escape, and Cancel leaves for the index
-// page.
+// The page needs a token: without one the browser goes to the index page, which signs in with a
+// token or with SSO. The dialog asking for another token after a refused one or one without the
+// scope of the page does not close with Escape, and Cancel leaves for the index page.
 $("login").addEventListener("cancel", (event) => event.preventDefault());
 cancelLogin = () => location.assign("/");
 // A token signs in. The token of a setup code is shown once and signs in once its dialog is
@@ -66,7 +71,7 @@ $("sign-out").addEventListener("click", () => {
   sessionStorage.removeItem(tokenName);
   clearTimeout(refreshTimer);
   $("user-row").classList.replace("flex", "hidden");
-  askToken("");
+  location.assign("/");
 });
 
 // say shows a message, or an error, above the CA, and hides the other.
@@ -365,6 +370,6 @@ function start() {
   if (sessionStorage.getItem(tokenName)) {
     load();
   } else {
-    askToken("");
+    location.assign("/");
   }
 }
