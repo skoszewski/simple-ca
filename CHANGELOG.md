@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.39.2
+
+fix: build.py docker prune removes the older versions of the image from the image store of the
+Docker engine, or with --dry-run only lists them, --prune of docker build and publish is removed,
+and --registry is repeatable and SIMPLE_CA_REGISTRY takes several registries.
+
+- `./build.py docker prune [--image NAME] [--registry REGISTRY] [--dry-run]` removes every tag of
+  the image whose image is not the one tagged `latest`, with the docker CLI; --dry-run only lists
+  them.
+- The option `--prune` of `docker build` and `publish` is removed.
+- `--registry` is repeatable and SIMPLE_CA_REGISTRY takes white-space separated registries: `docker
+  build` tags the image as `:X.Y.Z` and `:latest` below each of them, `docker push` pushes to each,
+  and `docker prune` prunes below each.
+
 ## 1.39.1
 
 fix: simple-ca-macos-install has only options of its own, and the arguments after -- are those of

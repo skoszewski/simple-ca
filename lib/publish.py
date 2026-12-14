@@ -18,4 +18,4 @@ def publish(args):
     site(args)
     build_images(args)
     if args.push:
-        push_images(args, args.registry)
+        push_images(args, args.registries)

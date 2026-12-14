@@ -18,8 +18,9 @@ def _parser():
         return parent
 
     context = options("--context", help="the Docker context of every docker and buildx command")
-    registry = options("--registry", help="the registry of the image names (default: SIMPLE_CA_REGISTRY)")
-    prune = options("--prune", action="store_true", help="remove the older local versions of the images")
+    registry = options("--registry", action="append", metavar="REGISTRY",
+                       help="a registry of the image names, repeatable (default: the white-space separated SIMPLE_CA_REGISTRY)")
+    image = options("--image", default="simple-ca", help="the name of the image (default: %(default)s)")
     serve = options("--serve", action="store_true",
                     help="the pages simple-ca serve --site serves: absolute links and no landing page")
     binaries = options("--binaries", action="store_true",
@@ -48,9 +49,11 @@ def _parser():
     action(actions, "check", "check the formatting, vet and run the tests", target)
     action(actions, "clean", "remove the build files", target)
 
-    docker = action(actions, "docker", "build or push the container image")
-    subcommands = docker.add_subparsers(dest="subcommand", metavar="build|push", required=True)
-    action(subcommands, "build", "build the image", context, registry, prune, platforms)
+    docker = action(actions, "docker", "build, push or prune the container image")
+    subcommands = docker.add_subparsers(dest="subcommand", metavar="build|push|prune", required=True)
+    action(subcommands, "build", "build the image", context, registry, platforms)
+    prune = action(subcommands, "prune", "remove the older versions of the image", context, registry, image)
+    prune.add_argument("--dry-run", action="store_true", help="only list the tags to remove")
     action(subcommands, "push", "push the built image", context, registry)
 
     action(actions, "deb", "build the Debian packages with docker", context)
@@ -68,7 +71,7 @@ def _parser():
                                    "repository, as a web site", serve, binaries)
     site.add_argument("dest", nargs="?", metavar="DEST", help="the directory of the site (default: site/)")
     publish = action(actions, "publish", "run site and docker build in turn, with --binaries dist and apt first",
-                     key, passphrase, context, registry, prune, serve, binaries, platforms)
+                     key, passphrase, context, registry, serve, binaries, platforms)
     publish.add_argument("--download", action="store_true",
                          help="with --binaries, dist downloads the archives and the Debian packages of the release from GitHub "
                               "instead of building them for every platform")
@@ -84,7 +87,7 @@ def parse_arguments(argv=None):
     args = parser.parse_args(argv or ["build"])
     # Every attribute an action reads, for the actions that do not take its option.
     for name, default in (("subcommand", ""), ("platform", None), ("self_contained", False), ("push", False),
-                          ("prune", False), ("dpkg", False), ("all_platforms", False), ("registry", None),
+                          ("image", "simple-ca"), ("dry_run", False), ("dpkg", False), ("all_platforms", False), ("registry", None),
                           ("context", None), ("key", None), ("passphrase_file", None), ("serve", False), ("binaries", False),
                           ("download", False), ("source", None), ("dest", None), ("directory", None)):
         if not hasattr(args, name):
@@ -101,8 +104,9 @@ def parse_arguments(argv=None):
     image_build = action == "publish" or args.subcommand == "build"
     apt_build = action == "apt" or (action == "publish" and args.binaries)
     image_push = args.subcommand == "push"
-    if args.registry is None and (image_build or image_push):
-        args.registry = os.environ.get("SIMPLE_CA_REGISTRY") or None
+    image_prune = args.subcommand == "prune"
+    if args.registry is None and (image_build or image_push or image_prune):
+        args.registry = os.environ.get("SIMPLE_CA_REGISTRY", "").split() or None
     if args.key is None and apt_build:
         args.key = os.environ.get("SIMPLE_CA_GPG_KEY_FILE") or None
     if args.passphrase_file is None and apt_build:
@@ -114,7 +118,8 @@ def parse_arguments(argv=None):
 
     for value, message in ((args.key, "--key needs a file"),
                            (args.passphrase_file, "--passphrase-file needs a file"),
-                           (args.registry, "--registry needs a registry"),
+                           ("" if "" in (args.registry or []) else None, "--registry needs a registry"),
+                           (args.image, "--image needs an image name"),
                            (args.context, "--context needs a Docker context")):
         if value == "":
             parser.error(message)
@@ -122,6 +127,8 @@ def parse_arguments(argv=None):
         parser.error(f"{action} needs the signing key: give --key FILE or export SIMPLE_CA_GPG_KEY_FILE")
     if image_push and args.registry is None:
         parser.error("docker push needs the registry: give --registry or export SIMPLE_CA_REGISTRY")
+    # The registries of the image names, none for the bare name.
+    args.registries = args.registry or []
 
     # --context forces the Docker context of every docker and buildx command.
     if args.context is not None:

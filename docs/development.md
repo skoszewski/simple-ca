@@ -90,7 +90,7 @@ export SIMPLE_CA_GPG_PASSPHRASE_FILE=$HOME/.config/simple-ca/apt-signing-key.pas
 ```
 
 `./build.py publish` runs `site` and `docker build` in turn, with their options: `--serve` and
-`--binaries` of `site`, and `--registry`, `--prune` and the platforms of `docker build`. With
+`--binaries` of `site`, and `--registry` and the platforms of `docker build`. With
 `--binaries` it runs `dist --all --dpkg` and `apt` before them, with `--key` and
 `--passphrase-file` of `apt`, which also come from `SIMPLE_CA_GPG_KEY_FILE` and
 `SIMPLE_CA_GPG_PASSPHRASE_FILE`; without it, it needs no signing key. `--download`, which needs
@@ -309,8 +309,8 @@ PLATFORMS=linux/amd64,linux/arm64
 - `./build.py docker push` pushes them to the registry of `--registry`, `SIMPLE_CA_REGISTRY` by
   default, without building (see [Docker](docker.md)).
 - `--registry` of `docker build` names the image below a registry.
-- `--prune` removes the local tags of the older versions of the image after the build, all but
-  the image tagged `latest`.
+- `./build.py docker prune` removes the local tags of the older versions of the image, all but the
+  image tagged `latest`, from the image store of the Docker engine (see [Docker](docker.md)).
 - A comma-separated list of platforms builds for them instead of the platform of the engine.
 
 [Docker](docker.md) describes the image and how to run it.

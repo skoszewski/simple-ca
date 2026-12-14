@@ -16,13 +16,17 @@ arguments it runs them as a command. `VERSION` sets the version `--version` prin
 of the newest `CHANGELOG.md` entry, and `simple-ca:latest`, with `VERSION` set to `vX.Y.Z`, also
 for an entry `X.Y.Z-N`, whose image is `simple-ca:X.Y.Z-N`;
 `--registry REGISTRY`, or else `SIMPLE_CA_REGISTRY` when it is set, puts both below the registry,
-as `REGISTRY/simple-ca:X.Y.Z`. The image is for the platform of the Docker engine, which may be
+as `REGISTRY/simple-ca:X.Y.Z`; a repeated `--registry`, or white-space separated registries in `SIMPLE_CA_REGISTRY`, tag the
+image, both versions, below each of them. The image is for the platform of the Docker engine, which may be
 a remote host of the docker context, and a platform such as `linux/arm64` builds for it instead.
 The build stage runs on the platform of the engine and cross-compiles the programs, so a platform
 of another architecture needs no emulation on the engine. The image is loaded into the local image
 store, and `docker push` below puts it in a registry.
-`--prune` then removes from the local image store every tag of `simple-ca` whose image is not the
-one tagged `latest`; the registry keeps them.
+
+`./build.py docker prune` removes from the image store of the Docker engine, which may be a remote
+host of the docker context, every tag of `simple-ca` whose image is not the one tagged `latest`;
+`--image NAME` names another image, and `--registry REGISTRY`, or else `SIMPLE_CA_REGISTRY`, the
+registries below which the tags are looked for, each in turn. `--dry-run` only lists them. The registry keeps them.
 
 `./build.py docker build` takes a comma-separated list of platforms for a multi-platform image, one
 image index with an image of each platform:
@@ -47,9 +51,10 @@ registries:
 ```
 
 It takes `simple-ca:X.Y.Z` as `./build.py docker build` names it without `--registry`, below
-`SIMPLE_CA_REGISTRY` when that is set, and fails when the local image store lacks it. It tags it
-as `REGISTRY/simple-ca:X.Y.Z` and `REGISTRY/simple-ca:latest` and pushes both; `REGISTRY` is that
-of `--registry`, else `SIMPLE_CA_REGISTRY`, such as a host name or a Docker Hub user.
+`SIMPLE_CA_REGISTRY` when that is set, the first of them when there are several, and fails when
+the local image store lacks it. It tags it as `REGISTRY/simple-ca:X.Y.Z` and
+`REGISTRY/simple-ca:latest` and pushes both, for each `REGISTRY` of `--registry`, else
+`SIMPLE_CA_REGISTRY`, such as a host name or a Docker Hub user.
 
 ```sh
 IMAGE=${SIMPLE_CA_REGISTRY:+$SIMPLE_CA_REGISTRY/}simple-ca
