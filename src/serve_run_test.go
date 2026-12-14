@@ -187,7 +187,7 @@ func TestRunHTTPServerRefusals(t *testing.T) {
 		{"key of another certificate", "127.0.0.1", srvFreePort(t), certFile, filepath.Join(caDir, "ca_key.pem"),
 			"does not match the certificate"},
 	} {
-		err := runHTTPServer(context.Background(), http.NotFoundHandler(), c.address, c.port, c.cert, c.key, never)
+		err := runHTTPServer(context.Background(), http.NotFoundHandler(), c.address, c.port, c.cert, c.key, "", never)
 		if err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: %v, want %q", c.name, err, c.want)
 		}
@@ -236,7 +236,7 @@ func TestRunHTTPServer(t *testing.T) {
 		port := srvFreePort(t)
 		ctx, stop := context.WithCancel(context.Background())
 		go func() {
-			errs <- runHTTPServer(ctx, handler, "localhost", port, c.cert, c.key, func(origin string) { origins <- origin })
+			errs <- runHTTPServer(ctx, handler, "localhost", port, c.cert, c.key, "", func(origin string) { origins <- origin })
 		}()
 		defer srvStopServer(t, c.name, stop, errs, port)
 		var origin string
@@ -305,7 +305,7 @@ func TestRunHTTPServerMLDSA(t *testing.T) {
 	ctx, stop := context.WithCancel(context.Background())
 	go func() {
 		errs <- runHTTPServer(ctx, http.NotFoundHandler(), "localhost", port, filepath.Join(tlsDir, "localhost_cert.pem"),
-			filepath.Join(tlsDir, "localhost_key.pem"), func(origin string) { origins <- origin })
+			filepath.Join(tlsDir, "localhost_key.pem"), "", func(origin string) { origins <- origin })
 	}()
 	defer srvStopServer(t, "ML-DSA-65", stop, errs, port)
 	select {
@@ -324,6 +324,64 @@ func TestRunHTTPServerMLDSA(t *testing.T) {
 	if resp.TLS == nil || resp.TLS.Version != tls.VersionTLS13 || resp.TLS.PeerCertificates[0].PublicKeyAlgorithm != x509.MLDSA {
 		t.Errorf("TLS state of an ML-DSA-65 server certificate, want TLS 1.3 with the ML-DSA key")
 	}
+}
+
+// TestRunHTTPServerEncryptedKey checks that the TLS key is decrypted with the passphrase it is given,
+// which is not the passphrase of the CA keys.
+func TestRunHTTPServerEncryptedKey(t *testing.T) {
+	srvLogState(t)
+	requestLog = false
+	caDir, tlsDir := srvTLSFiles(t)
+	certFile, keyFile := filepath.Join(tlsDir, "localhost_cert.pem"), filepath.Join(tlsDir, "localhost_key.pem")
+	key, err := simpleca.LoadKey(keyFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	der, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if der, err = simpleca.EncryptKeyDER(der, "tls-pass"); err != nil {
+		t.Fatal(err)
+	}
+	encrypted := filepath.Join(t.TempDir(), "tls_key.pem")
+	if err := os.WriteFile(encrypted, pem.EncodeToMemory(&pem.Block{Type: "ENCRYPTED PRIVATE KEY", Bytes: der}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	never := func(string) { t.Error("the server listens, want a refusal") }
+	for _, pass := range []string{"", "ca-pass"} {
+		if err := runHTTPServer(context.Background(), http.NotFoundHandler(), "localhost", srvFreePort(t), certFile, encrypted,
+			pass, never); err == nil {
+			t.Errorf("the passphrase %q: no error, want a refusal", pass)
+		}
+	}
+	pool := x509.NewCertPool()
+	caPEM, err := os.ReadFile(filepath.Join(caDir, "ca_cert.pem"))
+	if err != nil || !pool.AppendCertsFromPEM(caPEM) {
+		t.Fatalf("CA certificate: %v", err)
+	}
+	origins := make(chan string, 1)
+	errs := make(chan error, 1)
+	port := srvFreePort(t)
+	ctx, stop := context.WithCancel(context.Background())
+	go func() {
+		errs <- runHTTPServer(ctx, http.NotFoundHandler(), "localhost", port, certFile, encrypted, "tls-pass",
+			func(origin string) { origins <- origin })
+	}()
+	defer srvStopServer(t, "encrypted key", stop, errs, port)
+	select {
+	case <-origins:
+	case err := <-errs:
+		t.Fatal(err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("the server does not listen")
+	}
+	client := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool}}}
+	resp, err := client.Get("https://localhost:" + strconv.Itoa(port) + "/")
+	if err != nil {
+		t.Fatalf("GET with an encrypted TLS key: %v", err)
+	}
+	resp.Body.Close()
 }
 
 // srvStopServer stops the server of runHTTPServer named name with stop, and fails t unless it
@@ -364,7 +422,7 @@ func TestRunHTTPServerShutdown(t *testing.T) {
 	port := srvFreePort(t)
 	ctx, stop := context.WithCancel(context.Background())
 	go func() {
-		errs <- runHTTPServer(ctx, handler, "localhost", port, "", "", func(origin string) { origins <- origin })
+		errs <- runHTTPServer(ctx, handler, "localhost", port, "", "", "", func(origin string) { origins <- origin })
 	}()
 	var origin string
 	select {

@@ -88,6 +88,9 @@ docker run -d --rm -p 8443:8443 -v simple-ca:/data \
   simple-ca serve --address 0.0.0.0 --port 8443
 ```
 
+The passphrase of an encrypted key is `SIMPLE_CA_TLS_KEY_PASSWORD_FILE`, or `SIMPLE_CA_TLS_KEY_PASSWORD`,
+which is not that of the CA keys.
+
 `request-cert` runs with `--entrypoint`. It writes the key, the certificate and the chain to its
 working directory, so a host directory is mounted there, with `--user` of its owner:
 

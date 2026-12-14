@@ -215,6 +215,79 @@ func TestKeyPassphrase(t *testing.T) {
 	}
 }
 
+// TestReadTLSKeyPassphrase checks that the TLS key has a passphrase of its own, from its variable,
+// its file or the prompt, and never the one of the CA keys.
+func TestReadTLSKeyPassphrase(t *testing.T) {
+	resetKeys(t)
+	t.Setenv("SIMPLE_CA_TLS_KEY_PASSWORD", "")
+	t.Setenv("SIMPLE_CA_TLS_KEY_PASSWORD_FILE", "")
+	dir := t.TempDir()
+	key := newKey(t, "ec")
+	encrypted, plain := filepath.Join(dir, "encrypted.pem"), filepath.Join(dir, "plain.pem")
+	writeKey(t, encrypted, key, "tls-pass")
+	writeKey(t, plain, key, "")
+	write := func(name, content string) string {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	PromptPassphrase = nil
+
+	if pass, err := ReadTLSKeyPassphrase(plain, ""); err != nil || pass != "" {
+		t.Errorf("a key that is not encrypted: %q, %v, want no passphrase", pass, err)
+	}
+	t.Setenv("SIMPLE_CA_KEY_PASSWORD", "ca-pass")
+	if _, err := ReadTLSKeyPassphrase(encrypted, ""); !errors.Is(err, ErrNoTLSPassphrase) {
+		t.Errorf("an encrypted key with the CA passphrase only: %v, want ErrNoTLSPassphrase", err)
+	}
+	t.Setenv("SIMPLE_CA_TLS_KEY_PASSWORD", "tls-pass")
+	if pass, err := ReadTLSKeyPassphrase(encrypted, ""); err != nil || pass != "tls-pass" {
+		t.Errorf("the variable: %q, %v, want tls-pass", pass, err)
+	}
+	if _, err := ReadTLSKeyPassphrase(encrypted, write("flag-pass", "flag-pass\n")); err == nil ||
+		!strings.Contains(err.Error(), "must not be set together") {
+		t.Errorf("the variable and a file: %v, want an error", err)
+	}
+	t.Setenv("SIMPLE_CA_TLS_KEY_PASSWORD", "")
+	if pass, err := ReadTLSKeyPassphrase(encrypted, write("flag-pass", "flag-pass\r\n")); err != nil || pass != "flag-pass" {
+		t.Errorf("the file of the flag: %q, %v, want flag-pass", pass, err)
+	}
+	t.Setenv("SIMPLE_CA_TLS_KEY_PASSWORD_FILE", write("env-pass", "env-pass\n"))
+	if pass, err := ReadTLSKeyPassphrase(encrypted, ""); err != nil || pass != "env-pass" {
+		t.Errorf("the file of the variable: %q, %v, want env-pass", pass, err)
+	}
+	if pass, err := ReadTLSKeyPassphrase(encrypted, write("other", "other")); err != nil || pass != "other" {
+		t.Errorf("the flag over the file of the variable: %q, %v, want other", pass, err)
+	}
+	t.Setenv("SIMPLE_CA_TLS_KEY_PASSWORD_FILE", "")
+	var prompts []string
+	PromptPassphrase = func(prompt string) ([]byte, error) {
+		prompts = append(prompts, prompt)
+		return []byte("typed"), nil
+	}
+	if pass, err := ReadTLSKeyPassphrase(encrypted, ""); err != nil || pass != "typed" || len(prompts) != 1 ||
+		!strings.Contains(prompts[0], "TLS key") {
+		t.Errorf("the prompt: %q, %v, %q, want typed after a TLS key prompt", pass, err, prompts)
+	}
+	PromptPassphrase = func(string) ([]byte, error) { return nil, ErrNoPassphrase }
+	if _, err := ReadTLSKeyPassphrase(encrypted, ""); !errors.Is(err, ErrNoTLSPassphrase) {
+		t.Errorf("the prompt without a terminal: %v, want ErrNoTLSPassphrase", err)
+	}
+
+	// The key loads with its own passphrase while the CA one is another.
+	if got, err := LoadKeyWith(encrypted, func() (string, error) { return "tls-pass", nil }); err != nil || !samePublic(got, key) {
+		t.Errorf("LoadKeyWith: %v, want the key", err)
+	}
+	loadedKeysMu.Lock()
+	clear(loadedKeys)
+	loadedKeysMu.Unlock()
+	if _, err := LoadKeyWith(encrypted, func() (string, error) { return "ca-pass", nil }); err == nil {
+		t.Error("LoadKeyWith with the CA passphrase succeeded, want an error")
+	}
+}
+
 func TestEncryptedKey(t *testing.T) {
 	for _, keyType := range []string{"ec", "mldsa65"} {
 		t.Run(keyType, func(t *testing.T) {

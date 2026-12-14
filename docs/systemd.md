@@ -125,3 +125,6 @@ sudo -u simple-ca simple-ca cert create --ca-dir /etc/simple-ca --cert-dir /etc/
 Environment=SIMPLE_CA_TLS_CERT=/etc/simple-ca/pki_cert.pem
 Environment=SIMPLE_CA_TLS_KEY=/etc/simple-ca/pki_key.pem
 ```
+
+An encrypted key needs its own passphrase, which is not that of the CA keys:
+`Environment=SIMPLE_CA_TLS_KEY_PASSWORD_FILE=` names its file.

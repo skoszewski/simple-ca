@@ -94,14 +94,18 @@ With [encrypted private keys](usage.md#encrypted-private-keys), both agents need
 kept in a file readable by the user alone, outside the CA directory:
 
 ```sh
-CA_DIR="$HOME/Library/Application Support/simple-ca"
-PASSWORD_FILE="$HOME/Library/Application Support/simple-ca-key-password"
+export SIMPLE_CA_DIR="$HOME/Library/Application Support/simple-ca"
+export SIMPLE_CA_KEY_PASSWORD_FILE="$HOME/Library/Application Support/simple-ca-key-password"
 
-simple-ca password --output "$PASSWORD_FILE"
-SIMPLE_CA_KEY_PASSWORD_FILE="$PASSWORD_FILE" simple-ca key encrypt --ca-dir "$CA_DIR" --all
-examples/launchd/install.py --key-password-file "$PASSWORD_FILE"
+simple-ca password --output "$SIMPLE_CA_KEY_PASSWORD_FILE"
+simple-ca key encrypt --all
+examples/launchd/install.py --key-password-file "$SIMPLE_CA_KEY_PASSWORD_FILE"
 examples/launchd/simple-ca-service.py load
 ```
 
+A new CA is created encrypted with `simple-ca ca create --encrypt-key`, which writes the passphrase
+file when it is missing.
+
 `SIMPLE_CA_TLS_CERT` and `SIMPLE_CA_TLS_KEY`, added to `EnvironmentVariables` of the `serve` plist
-of `examples/launchd/`, serve it over HTTPS.
+of `examples/launchd/`, serve it over HTTPS; the passphrase of an encrypted TLS key is
+`SIMPLE_CA_TLS_KEY_PASSWORD_FILE`, not that of the CA keys.

@@ -64,12 +64,14 @@ func runServeContext(ctx context.Context, args []string) error {
 	fs := cli.NewFlagSet("serve", "",
 		"Serves the certificates and CRLs of the root CA of the CA in --ca-dir and of its issuing CAs\n"+
 			"over HTTP, with the signing API, ACME and, with --webui, the web pages. Encrypted CA keys need\n"+
-			"their passphrase.")
+			"their passphrase, and an encrypted --tls-key its own.")
 	caDir := fs.String("ca-dir", "", "CA `directory`, root or issuing CA")
 	address := fs.String("address", "127.0.0.1", "`address` of the interface to listen on; 0.0.0.0 for all interfaces")
 	port := fs.Int("port", 8080, "TCP `port` to listen on")
 	tlsCert := fs.String("tls-cert", "", "serve HTTPS with the certificate chain in this PEM `file` (default: $SIMPLE_CA_TLS_CERT)")
 	tlsKey := fs.String("tls-key", "", "private key of --tls-cert, a PEM `file` (default: $SIMPLE_CA_TLS_KEY)")
+	tlsKeyPassFile := fs.String("tls-key-password-file", "", "`file` with the passphrase of an encrypted --tls-key, which is not that of the CA keys\n"+
+		"(default: $SIMPLE_CA_TLS_KEY_PASSWORD_FILE, else $SIMPLE_CA_TLS_KEY_PASSWORD)")
 	site := fs.String("site", "", "the `site` of the guides, the downloads and the apt repository: the directory ./build.py\n"+
 		"site --serve wrote, served at /docs/, /downloads/ and /apt/, or the http:// or https://\n"+
 		"address of the site on another web server, which the pages link (default: serve.site of\n"+
@@ -108,9 +110,6 @@ func runServeContext(ctx context.Context, args []string) error {
 		return err
 	}
 	var keys []string
-	if *tlsKey != "" {
-		keys = append(keys, *tlsKey)
-	}
 	for _, id := range simpleca.CAIDs(rootDir) {
 		if _, err := loadTheme(filepath.Join(rootDir, id)); err != nil {
 			return err
@@ -119,6 +118,12 @@ func runServeContext(ctx context.Context, args []string) error {
 	}
 	if err := simpleca.ReadKeyPassphrase(keys...); err != nil {
 		return err
+	}
+	var tlsPass string
+	if *tlsKey != "" {
+		if tlsPass, err = simpleca.ReadTLSKeyPassphrase(*tlsKey, *tlsKeyPassFile); err != nil {
+			return err
+		}
 	}
 	if err := oidc.Check(rootDir, cfg); err != nil {
 		return err
@@ -184,7 +189,7 @@ func runServeContext(ctx context.Context, args []string) error {
 	var purging sync.WaitGroup
 	purge, endPurge := context.WithCancel(ctx)
 	defer endPurge()
-	err = runHTTPServer(ctx, mux, *address, *port, *tlsCert, *tlsKey, func(origin string) {
+	err = runHTTPServer(ctx, mux, *address, *port, *tlsCert, *tlsKey, tlsPass, func(origin string) {
 		slog.Info("serve.start", "version", version(), "root", rootDir, "origin", origin, "request_log", requestLog)
 		pages := [][2]string{{"index", "/"}}
 		if *webui {

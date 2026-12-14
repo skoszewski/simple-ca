@@ -12,7 +12,10 @@ certificate can be one of the CA itself. Without them, `SIMPLE_CA_TLS_CERT` and
 `SIMPLE_CA_TLS_KEY` name the two files; either way, the two are given together. When the key or
 a CA key is [encrypted](usage.md#encrypted-private-keys), `serve` gets the passphrase at start,
 from `SIMPLE_CA_KEY_PASSWORD` or `SIMPLE_CA_KEY_PASSWORD_FILE`, else at the prompt of its
-terminal, and does not start without it. With `--site`, it serves the guides of `simple-ca`, the
+terminal, and does not start without it. The TLS key has a passphrase of its own, since its
+certificate may not be one of the CA: `--tls-key-password-file`, else
+`SIMPLE_CA_TLS_KEY_PASSWORD_FILE`, else `SIMPLE_CA_TLS_KEY_PASSWORD`, else the prompt; the
+passphrase of the CA keys is never used for it. With `--site`, it serves the guides of `simple-ca`, the
 release archives and the apt repository of a [site](#site), or links to them on another web server.
 
 Over HTTPS, the key exchange is the default of Go's `crypto/tls`, which includes the hybrid

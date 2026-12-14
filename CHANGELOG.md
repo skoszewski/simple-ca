@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.38.1
+
+fix: an encrypted --tls-key of serve is decrypted with a passphrase of its
+own, --tls-key-password-file, SIMPLE_CA_TLS_KEY_PASSWORD_FILE or SIMPLE_CA_TLS_KEY_PASSWORD, never
+with the passphrase of the CA keys.
+
+- serve reads the passphrase of an encrypted TLS key from `--tls-key-password-file`, else
+  `SIMPLE_CA_TLS_KEY_PASSWORD_FILE`, else `SIMPLE_CA_TLS_KEY_PASSWORD` (not both of the last two),
+  else the prompt of a terminal, before it listens; without one it does not start.
+- The passphrase of the CA keys, `SIMPLE_CA_KEY_PASSWORD` and `SIMPLE_CA_KEY_PASSWORD_FILE`, is no
+  longer used for the TLS key, whose certificate may be an external one; a TLS key made by `cert
+  create` under the CA passphrase needs the same passphrase given as the TLS one.
+
 ## 1.38.0
 
 feature: simple-ca ca create --encrypt-key makes the passphrase of the private keys with the root

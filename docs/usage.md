@@ -56,7 +56,8 @@ simple-ca audit list   [--ca-dir DIR] [--event EVENT] [--ca NAME] [--actor ACTOR
                        [--since TIME] [--until TIME]
 
 simple-ca serve        [--ca-dir DIR] [--address ADDRESS] [--port PORT]
-                       [--tls-cert FILE --tls-key FILE] [--site DIR|URL] [--webui]
+                       [--tls-cert FILE --tls-key FILE [--tls-key-password-file FILE]]
+                       [--site DIR|URL] [--webui]
                        [--trusted-proxy ADDRESS ...] [--request-log]
 simple-ca --version
 simple-ca
@@ -76,7 +77,9 @@ not given takes the values its CA's [context](#contexts) holds, if any.
 
 The certificate and the key of HTTPS of `serve` are `--tls-cert` and `--tls-key`, else
 `SIMPLE_CA_TLS_CERT` and `SIMPLE_CA_TLS_KEY`, given together. The key may be encrypted, as
-described under [Encrypted private keys](#encrypted-private-keys).
+described under [Encrypted private keys](#encrypted-private-keys), with a passphrase of its own,
+from `--tls-key-password-file`, else `SIMPLE_CA_TLS_KEY_PASSWORD_FILE`, else
+`SIMPLE_CA_TLS_KEY_PASSWORD`, else the prompt, never the one of the CA keys.
 
 ## ca create
 
@@ -459,8 +462,8 @@ without its line end; setting both is an error, and so is an empty passphrase.
 A command that reads an encrypted key gets the passphrase at its start. When neither variable is
 set and the standard input is a terminal, it asks for it, without echo:
 `Passphrase for private keys:`. Without a terminal it fails with `no passphrase for private keys`.
-`serve` gets it before it listens, when a CA key or its `--tls-key` is encrypted, so it never
-asks while serving.
+`serve` gets it before it listens, when a CA key is encrypted, and the passphrase of an encrypted
+`--tls-key` apart, as above, so it never asks while serving.
 
 A command that knows the passphrase writes the keys it makes encrypted. These are the keys of
 `ca create`, `cert create` and the certificate page. It knows the passphrase from the variables,

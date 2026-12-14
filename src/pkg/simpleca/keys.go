@@ -75,36 +75,69 @@ func KeyPassphrase(tty bool) (string, error) {
 	if keyPassword != "" {
 		return keyPassword, nil
 	}
-	env, file := os.Getenv("SIMPLE_CA_KEY_PASSWORD"), os.Getenv("SIMPLE_CA_KEY_PASSWORD_FILE")
-	var pass string
+	pass, err := readPassphrase("SIMPLE_CA_KEY_PASSWORD", "SIMPLE_CA_KEY_PASSWORD_FILE",
+		os.Getenv("SIMPLE_CA_KEY_PASSWORD_FILE"), "Passphrase for private keys: ", tty, ErrNoPassphrase)
+	if err != nil {
+		return "", err
+	}
+	keyPassword = pass
+	return pass, nil
+}
+
+// ErrNoTLSPassphrase is the error of ReadTLSKeyPassphrase when no source gives the passphrase.
+var ErrNoTLSPassphrase = errors.New("no passphrase for the TLS key; set SIMPLE_CA_TLS_KEY_PASSWORD or SIMPLE_CA_TLS_KEY_PASSWORD_FILE")
+
+// ReadTLSKeyPassphrase returns the passphrase of the TLS private key path, which is its own and
+// never that of the CA keys: $SIMPLE_CA_TLS_KEY_PASSWORD, else the file, else
+// $SIMPLE_CA_TLS_KEY_PASSWORD_FILE, without its line end, else one PromptPassphrase reads; it is
+// empty for a key that is not encrypted, and fails with ErrNoTLSPassphrase when none gives it.
+func ReadTLSKeyPassphrase(path, file string) (string, error) {
+	if !KeyEncrypted(path) {
+		return "", nil
+	}
+	if file == "" {
+		file = os.Getenv("SIMPLE_CA_TLS_KEY_PASSWORD_FILE")
+	}
+	pass, err := readPassphrase("SIMPLE_CA_TLS_KEY_PASSWORD", "SIMPLE_CA_TLS_KEY_PASSWORD_FILE", file,
+		"Passphrase for the TLS key: ", true, ErrNoTLSPassphrase)
+	if errors.Is(err, ErrNoPassphrase) {
+		return "", ErrNoTLSPassphrase
+	}
+	return pass, err
+}
+
+// readPassphrase returns the passphrase in the environment variable envName, else in the file,
+// without its line end, else, with tty, one that PromptPassphrase reads after prompt; it fails with
+// none when no source gives it, and when both the variable and the file are set, fileVar naming
+// the file in the message.
+func readPassphrase(envName, fileVar, file, prompt string, tty bool, none error) (string, error) {
+	env := os.Getenv(envName)
 	switch {
 	case env != "" && file != "":
-		return "", errors.New("SIMPLE_CA_KEY_PASSWORD and SIMPLE_CA_KEY_PASSWORD_FILE must not be set together")
+		return "", fmt.Errorf("%s and %s must not be set together", envName, fileVar)
 	case env != "":
-		pass = env
+		return env, nil
 	case file != "":
 		b, err := os.ReadFile(file)
 		if err != nil {
 			return "", err
 		}
-		pass = strings.TrimSuffix(strings.TrimSuffix(string(b), "\n"), "\r")
+		pass := strings.TrimSuffix(strings.TrimSuffix(string(b), "\n"), "\r")
 		if pass == "" {
 			return "", fmt.Errorf("the passphrase in %q is empty", file)
 		}
+		return pass, nil
 	case tty && PromptPassphrase != nil:
-		b, err := PromptPassphrase("Passphrase for private keys: ")
+		b, err := PromptPassphrase(prompt)
 		if err != nil {
 			return "", err
 		}
 		if len(b) == 0 {
 			return "", errors.New("the passphrase must not be empty")
 		}
-		pass = string(b)
-	default:
-		return "", ErrNoPassphrase
+		return string(b), nil
 	}
-	keyPassword = pass
-	return pass, nil
+	return "", none
 }
 
 // SetKeyPassphrase makes pass the passphrase of the private keys that KeyPassphrase returns.
@@ -323,8 +356,13 @@ type loadedKey struct {
 
 // LoadKey reads the first PEM block of path as a private key: PKCS#8 RSA, ECDSA P-256 or ML-DSA-65,
 // encrypted or not, PKCS#1 RSA, or SEC1 ECDSA P-256; a key is read again only when its file
-// changes.
+// changes; the passphrase of an encrypted key is that of the CA keys, KeyPassphrase.
 func LoadKey(path string) (crypto.Signer, error) {
+	return LoadKeyWith(path, func() (string, error) { return KeyPassphrase(false) })
+}
+
+// LoadKeyWith is LoadKey with the passphrase of an encrypted key from passphrase.
+func LoadKeyWith(path string, passphrase func() (string, error)) (crypto.Signer, error) {
 	b, err := FS.ReadFile(path)
 	if err != nil {
 		return nil, err
@@ -341,7 +379,7 @@ func LoadKey(path string) (crypto.Signer, error) {
 	}
 	der := block.Bytes
 	if block.Type == "ENCRYPTED PRIVATE KEY" {
-		pass, err := KeyPassphrase(false)
+		pass, err := passphrase()
 		if err != nil {
 			return nil, fmt.Errorf("%q is encrypted: %w", path, err)
 		}
