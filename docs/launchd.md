@@ -6,9 +6,9 @@ title: launchd
 `simple-ca-service.py`. A launch agent runs as the user who loads it, while that user is logged
 in, with the user's own `simple-ca`, wherever it is installed:
 
-- the CA in `~/Library/Application Support/simple-ca`;
-- the logs in `~/Library/Logs/simple-ca`;
-- the agents in `~/Library/LaunchAgents`.
+- the CA in `$HOME/Library/Application Support/simple-ca`;
+- the logs in `$HOME/Library/Logs/simple-ca`;
+- the agents in `$HOME/Library/LaunchAgents`.
 
 `pl.waw.koszewscy.simple-ca.plist` runs `serve`:
 
@@ -46,7 +46,7 @@ The CRL is renewed daily, well within `days.crl`, 30 days by default.
   `/opt/homebrew/bin/simple-ca` kept as it is;
 - sets `--ca-dir` and the log files to full paths, and `SIMPLE_CA_KEY_PASSWORD_FILE` with
   `--key-password-file`;
-- writes the plist to `~/Library/LaunchAgents`, creating it and the log directory when missing.
+- writes the plist to `$HOME/Library/LaunchAgents`, creating it and the log directory when missing.
 
 It stops before writing anything when `simple-ca` is not found, the CA directory has no CA, or
 the passphrase file is missing.
@@ -54,10 +54,10 @@ the passphrase file is missing.
 | Option | Default | |
 | --- | --- | --- |
 | `--executable` | the one found on the `PATH` | the `simple-ca` executable the agents run |
-| `--ca-dir` | `~/Library/Application Support/simple-ca` | the CA directory, created with `simple-ca ca create` |
-| `--log-dir` | `~/Library/Logs/simple-ca` | the directory of `serve.log` and `crl.log`, created when missing |
+| `--ca-dir` | `$HOME/Library/Application Support/simple-ca` | the CA directory, created with `simple-ca ca create` |
+| `--log-dir` | `$HOME/Library/Logs/simple-ca` | the directory of `serve.log` and `crl.log`, created when missing |
 | `--key-password-file` | | sets `SIMPLE_CA_KEY_PASSWORD_FILE`, see [Encrypted keys](#encrypted-keys) |
-| `--dest` | `~/Library/LaunchAgents` | the directory the agents are written to |
+| `--dest` | `$HOME/Library/LaunchAgents` | the directory the agents are written to |
 
 Other settings, such as the port or the time of the CRLs, are changed in the plists of
 `examples/launchd/`, then `install.py` is run again and the agents are loaded again.
@@ -72,7 +72,7 @@ examples/launchd/simple-ca-service.py load
 simple-ca-service.py load|unload [--dest DIR] [serve] [crl]
 ```
 
-`load` loads the agents of `~/Library/LaunchAgents` with `launchctl bootstrap gui/UID`, unloading
+`load` loads the agents of `$HOME/Library/LaunchAgents` with `launchctl bootstrap gui/UID`, unloading
 an agent loaded already first, and `unload` unloads them with `launchctl bootout`; without `serve`
 or `crl`, both. `bootout` sends `SIGTERM`, so `serve` finishes its requests and logs `serve.stop`.
 An agent stays unloaded until the next `load` or login.
@@ -97,9 +97,8 @@ kept in a file readable by the user alone, outside the CA directory:
 CA_DIR="$HOME/Library/Application Support/simple-ca"
 PASSWORD_FILE="$HOME/Library/Application Support/simple-ca-key-password"
 
-simple-ca key encrypt --ca-dir "$CA_DIR" --all
-install -m 600 /dev/null "$PASSWORD_FILE"
-vi "$PASSWORD_FILE"
+simple-ca password --output "$PASSWORD_FILE"
+SIMPLE_CA_KEY_PASSWORD_FILE="$PASSWORD_FILE" simple-ca key encrypt --ca-dir "$CA_DIR" --all
 examples/launchd/install.py --key-password-file "$PASSWORD_FILE"
 examples/launchd/simple-ca-service.py load
 ```

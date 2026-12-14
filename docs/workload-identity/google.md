@@ -41,7 +41,7 @@ below do the same by hand.
 - Application Default Credentials: the file named by `GOOGLE_APPLICATION_CREDENTIALS`, of the
   type `authorized_user` or `service_account`, or else the file that
   `gcloud auth application-default login` writes in the gcloud configuration directory:
-  `CLOUDSDK_CONFIG` when it is set, else `~/.config/gcloud`, or `%APPDATA%\gcloud` on Windows.
+  `CLOUDSDK_CONFIG` when it is set, else `$HOME/.config/gcloud`, or `%APPDATA%\gcloud` on Windows.
 
 The metadata server is not used. The account of the credentials needs these IAM roles in the
 project:

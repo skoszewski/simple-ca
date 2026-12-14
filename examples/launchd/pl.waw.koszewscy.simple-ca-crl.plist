@@ -2,9 +2,9 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!--
   The daily launch agent of simple-ca crl create on macOS, run as the user who loads it: the CRLs
-  of the root CA in ~/Library/Application Support/simple-ca and of all its issuing CAs, at 03:15,
+  of the root CA in $HOME/Library/Application Support/simple-ca and of all its issuing CAs, at 03:15,
   on the next wake when the Mac sleeps then, and at every login. Its output goes to
-  ~/Library/Logs/simple-ca/crl.log. Installed by install.py, see docs/launchd.md.
+  $HOME/Library/Logs/simple-ca/crl.log. Installed by install.py, see docs/launchd.md.
 -->
 <plist version="1.0">
 <dict>
@@ -16,7 +16,7 @@
     <string>crl</string>
     <string>create</string>
     <string>--ca-dir</string>
-    <string>~/Library/Application Support/simple-ca</string>
+    <string>$HOME/Library/Application Support/simple-ca</string>
     <string>--all</string>
   </array>
   <key>StartCalendarInterval</key>
@@ -29,8 +29,8 @@
   <key>RunAtLoad</key>
   <true/>
   <key>StandardOutPath</key>
-  <string>~/Library/Logs/simple-ca/crl.log</string>
+  <string>$HOME/Library/Logs/simple-ca/crl.log</string>
   <key>StandardErrorPath</key>
-  <string>~/Library/Logs/simple-ca/crl.log</string>
+  <string>$HOME/Library/Logs/simple-ca/crl.log</string>
 </dict>
 </plist>

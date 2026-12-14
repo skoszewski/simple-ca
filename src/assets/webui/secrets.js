@@ -60,6 +60,12 @@ $("create-dialog").addEventListener("close", () => {
   $("create-form").elements.secret.value = "";
 });
 $("create-cancel").addEventListener("click", () => $("create-dialog").close());
+// Generate password puts 24 random bytes in base64 in the secret, as simple-ca password does.
+$("create-generate").addEventListener("click", () => {
+  const bytes = crypto.getRandomValues(new Uint8Array(24));
+  $("create-form").elements.secret.value = btoa(String.fromCharCode(...bytes));
+});
+copying($("create-copy"), $("create-form").elements.secret);
 $("create-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const fields = event.target.elements;

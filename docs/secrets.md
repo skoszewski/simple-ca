@@ -60,7 +60,9 @@ does. Refresh loads its list again, and its settings refresh it automatically, s
   the clients it is used from, and the token that created them, and find them with the search;
 - revoke a secret, confirming first;
 - create a secret: its name, the validity of its code, 1 day at first, the value, and the
-  clients the code is used from. The code is shown once, with a Copy button.
+  clients the code is used from. Generate password puts in the value a password of 24 random
+  bytes in base64, as `simple-ca password` makes, and Copy secret copies the value to the
+  clipboard. The code is shown once, with a Copy button.
 
 ### API
 

@@ -66,13 +66,13 @@ the keys and certificates of the CA.
 ## Encrypted keys
 
 With [encrypted private keys](usage.md#encrypted-private-keys), both services need the
-passphrase, since neither has a terminal to ask at. `key encrypt` asks for it on the terminal,
-and a file readable by root alone keeps it for the services:
+passphrase, since neither has a terminal to ask at. `password` makes it in a file readable by
+root alone, and `key encrypt` encrypts the keys with it:
 
 ```sh
-sudo -u simple-ca simple-ca key encrypt --ca-dir /etc/simple-ca --all
-sudo install -m 600 /dev/null /etc/simple-ca-key-password
-sudoedit /etc/simple-ca-key-password
+sudo simple-ca password --output /etc/simple-ca-key-password
+sudo -u simple-ca env SIMPLE_CA_KEY_PASSWORD="$(sudo cat /etc/simple-ca-key-password)" \
+  simple-ca key encrypt --ca-dir /etc/simple-ca --all
 ```
 
 A credential passes the file to each service, in a drop-in of each, made with

@@ -66,7 +66,7 @@ func TestUsage(t *testing.T) {
 	if !strings.HasPrefix(out, "Usage: simple-ca-lite GROUP COMMAND [options] [ARGS]\n") {
 		t.Errorf("usage does not name simple-ca-lite:\n%s", out)
 	}
-	for _, g := range []string{"ca", "cert", "crl", "key"} {
+	for _, g := range []string{"ca", "cert", "crl", "key", "password"} {
 		if !strings.Contains(out, "\n  "+g+" ") {
 			t.Errorf("usage does not list the group %s:\n%s", g, out)
 		}

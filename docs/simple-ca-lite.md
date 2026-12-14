@@ -59,6 +59,7 @@ sudo dpkg -i "$DEB"
 | `crl create` | writes the CRL of the CA, or of every CA with `--all` |
 | `key encrypt` | encrypts the private keys of the CA, or of every CA with `--all` |
 | `key decrypt` | writes the private keys of the CA unencrypted |
+| `password` | prints a random password, or writes it to a new file of mode 0600 |
 
 The options, the defaults and the behaviour of each command are those of `simple-ca`, described in
 [Usage](usage.md). `simple-ca-lite -h` lists the groups, `simple-ca-lite GROUP -h` the commands of

@@ -60,8 +60,8 @@ type Command struct {
 	Sub           []Command
 }
 
-// CertGroups returns the groups of the certificate commands, ca, cert, crl and key, in the order
-// of the usage text.
+// CertGroups returns the groups of the certificate commands, ca, cert, crl and key, and the
+// command password, in the order of the usage text.
 func CertGroups() []Command {
 	return []Command{
 		{Name: "ca", Summary: "Create and show root and issuing CAs.", Sub: []Command{
@@ -83,6 +83,7 @@ func CertGroups() []Command {
 			{Name: "encrypt", Summary: "Encrypt the private keys of a CA with the passphrase.", Run: runKeyEncrypt},
 			{Name: "decrypt", Summary: "Decrypt the private keys of a CA.", Run: runKeyDecrypt},
 		}},
+		{Name: "password", Summary: "Print a random password, or write it to a new file of mode 0600.", Run: runPassword},
 	}
 }
 

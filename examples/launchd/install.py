@@ -17,28 +17,28 @@ LABELS = ("pl.waw.koszewscy.simple-ca", "pl.waw.koszewscy.simple-ca-crl")
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--executable",
                     help="the simple-ca executable the agents run (default: the one found on the PATH)")
-parser.add_argument("--ca-dir", default="~/Library/Application Support/simple-ca",
+parser.add_argument("--ca-dir", default="$HOME/Library/Application Support/simple-ca",
                     help="the CA directory (default: %(default)s)")
-parser.add_argument("--log-dir", default="~/Library/Logs/simple-ca",
+parser.add_argument("--log-dir", default="$HOME/Library/Logs/simple-ca",
                     help="the directory of serve.log and crl.log (default: %(default)s)")
 parser.add_argument("--key-password-file",
                     help="the file of the passphrase of encrypted keys, set as SIMPLE_CA_KEY_PASSWORD_FILE")
-parser.add_argument("--dest", default="~/Library/LaunchAgents",
+parser.add_argument("--dest", default="$HOME/Library/LaunchAgents",
                     help="the directory the agents are written to (default: %(default)s)")
 args = parser.parse_args()
 
-found = shutil.which(os.path.expanduser(args.executable or "simple-ca"))
+found = shutil.which(os.path.expandvars(args.executable or "simple-ca"))
 if not found:
     parser.error(f"{args.executable}: no such executable" if args.executable else "simple-ca: not found on the PATH")
 simple_ca = os.path.abspath(found)
-ca_dir = pathlib.Path(args.ca_dir).expanduser().resolve()
+ca_dir = pathlib.Path(os.path.expandvars(args.ca_dir)).resolve()
 if not (ca_dir / "ca_cert.pem").is_file():
     parser.error(f"{ca_dir}: no CA; create it with simple-ca ca create first")
-log_dir = pathlib.Path(args.log_dir).expanduser().resolve()
-dest = pathlib.Path(args.dest).expanduser().resolve()
+log_dir = pathlib.Path(os.path.expandvars(args.log_dir)).resolve()
+dest = pathlib.Path(os.path.expandvars(args.dest)).resolve()
 password_file = None
 if args.key_password_file:
-    password_file = pathlib.Path(args.key_password_file).expanduser().resolve()
+    password_file = pathlib.Path(os.path.expandvars(args.key_password_file)).resolve()
     if not password_file.is_file():
         parser.error(f"{password_file}: no such file")
 

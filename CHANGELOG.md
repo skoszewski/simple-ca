@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.38.0
+
+feature: simple-ca ca create --encrypt-key makes the passphrase of the private keys with the root
+CA, simple-ca password makes a random password, and the secret page generates and copies the value
+of a secret.
+
+- `ca create --encrypt-key` of a root CA, without `SIMPLE_CA_KEY_PASSWORD` or an existing file of
+  `SIMPLE_CA_KEY_PASSWORD_FILE`, makes a passphrase of 24 random bytes in base64, writes it to the
+  missing file of `SIMPLE_CA_KEY_PASSWORD_FILE` as a new file of mode 0600, else prints it on
+  stderr, and encrypts the root CA key with it; with a passphrase given, the key is encrypted with
+  that one. It is refused with `--issuing-ca`, `--recreate` and `--csr`.
+- `password [--length N] [--output FILE]` prints a password of N random bytes in base64, 24 by
+  default and a multiple of 3, or writes it to FILE, a new file of mode 0600; the file is written
+  through the local file system whatever the storage of the CA.
+- Both are in `simple-ca-lite` too.
+- The dialog creating a secret on the secret page has Generate password, which puts a password of 24
+  random bytes in base64 in the value, and Copy secret, which copies the value to the clipboard.
+- The guides systemd and launchd make the passphrase file with `simple-ca password --output`.
+- The options of `examples/launchd/install.py` and `simple-ca-service.py` expand environment
+  variables, so their defaults are `$HOME/Library/...`, and the docs write `$HOME` for the home
+  directory.
+
 ## 1.37.2-3
 
 fix: the launch agents of examples/launchd have the labels pl.waw.koszewscy.simple-ca and

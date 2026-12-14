@@ -93,7 +93,7 @@ func TestPrintUsage(t *testing.T) {
 	var b bytes.Buffer
 	PrintUsage(&b, CertGroups(), nil)
 	usage := b.String()
-	if !strings.HasPrefix(usage, "Usage: other-ca GROUP COMMAND [options] [ARGS]\n\n") ||
+	if !strings.HasPrefix(usage, "Usage: other-ca GROUP COMMAND [options] [ARGS]\n       other-ca password [options]\n\n") ||
 		strings.Contains(usage, "simple-ca") {
 		t.Errorf("usage:\n%s\nwant the name other-ca alone", usage)
 	}
@@ -103,15 +103,15 @@ func TestPrintUsage(t *testing.T) {
 	for _, line := range strings.Split(list, "\n") {
 		listed = append(listed, strings.Fields(line)[0])
 	}
-	if !slices.Equal(listed, []string{"ca", "cert", "crl", "key"}) {
-		t.Errorf("the usage lists %v, want the groups of CertGroups, ca, cert, crl and key", listed)
+	if !slices.Equal(listed, []string{"ca", "cert", "crl", "key", "password"}) {
+		t.Errorf("the usage lists %v, want the groups of CertGroups, ca, cert, crl and key, and password", listed)
 	}
 
 	// The usage lines of the program follow the synopsis, and a group lists its commands.
 	setProgram(t, "other-ca", []string{"other-ca --extra"})
 	b.Reset()
 	PrintUsage(&b, CertGroups(), nil)
-	if !strings.HasPrefix(b.String(), "Usage: other-ca GROUP COMMAND [options] [ARGS]\n       other-ca --extra\n\n") {
+	if !strings.HasPrefix(b.String(), "Usage: other-ca GROUP COMMAND [options] [ARGS]\n       other-ca password [options]\n       other-ca --extra\n\n") {
 		t.Errorf("usage with UsageLines:\n%s", b.String())
 	}
 	groups := CertGroups()

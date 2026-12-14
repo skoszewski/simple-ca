@@ -130,11 +130,12 @@ function withPopup(target, popup) {
   return target;
 }
 
-// copying makes button copy the value of field, a token or a setup code shown once, to the
-// clipboard, through the selection where the page is not a secure context, and say so for a
-// moment; the field selects its value when it gets the focus.
+// copying makes button copy the value of field to the clipboard, through the selection where the
+// page is not a secure context, and say so for a moment; a read-only field selects its value when
+// it gets the focus.
 function copying(button, field) {
-  field.addEventListener("focus", () => field.select());
+  const label = button.textContent;
+  field.addEventListener("focus", () => field.readOnly && field.select());
   button.addEventListener("click", async () => {
     try {
       await navigator.clipboard.writeText(field.value);
@@ -143,7 +144,7 @@ function copying(button, field) {
       document.execCommand("copy");
     }
     button.textContent = "Copied";
-    setTimeout(() => { button.textContent = "Copy"; }, 2000);
+    setTimeout(() => { button.textContent = label; }, 2000);
   });
 }
 

@@ -67,6 +67,8 @@ func runCACreate(args []string) error {
 	fs.BoolVar(&o.force, "force", false, "replace an existing CA with one of a new key, keeping copies of its files; with\n"+
 		"--csr, replace the certificate of an external CA")
 	fs.BoolVar(&o.yes, "yes", false, "with --recreate or --csr, sign without asking")
+	encryptKey := fs.Bool("encrypt-key", false, "encrypt the root CA key; without a passphrase, generate one and write it to the missing\n"+
+		"file of SIMPLE_CA_KEY_PASSWORD_FILE, else print it on stderr")
 	rest, given, err := ParseArgs(fs, args, 0, 1)
 	if err != nil {
 		return err
@@ -89,6 +91,8 @@ func runCACreate(args []string) error {
 		return errors.New("--csr needs --issuing-ca, the directory of the new CA")
 	case o.csr != "" && o.baseURL != "":
 		return errors.New("--csr takes no --ca-url; the URLs are those of the signing CA")
+	case *encryptKey && (o.issuingCA != "" || *recreate || o.csr != ""):
+		return errors.New("--encrypt-key is for a new root CA; it takes no --issuing-ca, --recreate or --csr")
 	case *recreate:
 		return recreateCA(o)
 	case o.csr != "":
@@ -104,6 +108,24 @@ func runCACreate(args []string) error {
 		if err := simpleca.ReadKeyPassphrase(filepath.Join(o.dir, "ca_key.pem")); err != nil {
 			return err
 		}
+	}
+	// Without SIMPLE_CA_KEY_PASSWORD or an existing passphrase file, --encrypt-key makes the passphrase.
+	file := os.Getenv("SIMPLE_CA_KEY_PASSWORD_FILE")
+	_, statErr := os.Stat(file)
+	if *encryptKey && os.Getenv("SIMPLE_CA_KEY_PASSWORD") == "" && (file == "" || statErr != nil) {
+		pass, err := simpleca.NewPassword(24)
+		if err != nil {
+			return err
+		}
+		if file != "" {
+			if err := simpleca.WritePassword(file, pass); err != nil {
+				return err
+			}
+			fmt.Fprintf(os.Stderr, "Passphrase for private keys written to %q\n", file)
+		} else {
+			fmt.Fprintf(os.Stderr, "Passphrase for private keys: %s\n", pass)
+		}
+		simpleca.SetKeyPassphrase(pass)
 	}
 	cfg, err := simpleca.LoadConfig(o.dir)
 	if err != nil {

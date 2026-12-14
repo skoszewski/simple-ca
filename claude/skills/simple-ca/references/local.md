@@ -245,8 +245,11 @@ without a terminal it fails with `no passphrase for private keys`. A command tha
 passphrase writes the keys it makes encrypted; without it, unencrypted. `simple-ca key encrypt`
 encrypts `ca_key.pem` and the `*_key.pem` files of a CA directory, and `simple-ca key decrypt`
 writes them unencrypted; both take `--ca-dir DIR` and `--all` (the root CA and every issuing CA),
-and are in `simple-ca-lite` too. To hand a server an unencrypted key, decrypt with openssl into
-the server's location:
+and are in `simple-ca-lite` too. `simple-ca ca create --encrypt-key` of a root CA makes the
+passphrase when neither variable gives one, writes it to the missing file of
+`SIMPLE_CA_KEY_PASSWORD_FILE` (mode 0600) or prints it on stderr, and encrypts the root CA key with
+it; `simple-ca password [--length N] [--output FILE]` makes one on its own. To hand a server an
+unencrypted key, decrypt with openssl into the server's location:
 
 ```sh
 openssl pkey -in web_key.pem -passin env:SIMPLE_CA_KEY_PASSWORD -out /etc/ssl/private/web_key.pem
@@ -263,7 +266,7 @@ may run on the directory while `serve` runs; the per-file locks keep the writes 
 options as `NAME=VALUE` (no dashes, no spaces around `=`), and `context use NAME` (short: `use
 NAME`) switches to the issuing CA `NAME`. The `context` group also has `set`, `add`, `delete`,
 `list` and `show`. `help` and `help GROUP` list the commands; at a prompt, Tab completes groups,
-commands, option names and issuing CA names, and the history is kept in `~/.simple-ca_history`,
+commands, option names and issuing CA names, and the history is kept in `$HOME/.simple-ca_history`,
 or the file of `SIMPLE_CA_HISTORY` (mode 0600, the last 500 lines). A script stops at the first
 failing line, with the exit status 2 for a wrong command line, else 1. Its commands read no
 input, so use `force=true` for `cert sign` and set the passphrase variables.

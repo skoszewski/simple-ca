@@ -8,7 +8,7 @@ write in [directory-layout.md](directory-layout.md).
 
 ```sh
 simple-ca ca create    [--ca-dir DIR] [--days N] [--ca-url URL] [--key-type rsa|ec|mldsa65]
-                       [--issuing-ca NAME] [--path-length N] [--force] CA_NAME
+                       [--issuing-ca NAME] [--path-length N] [--force] [--encrypt-key] CA_NAME
 simple-ca ca create    --recreate [--ca-dir DIR] [--issuing-ca NAME] [--days N]
                        [--path-length N] [--ca-url URL] [--yes] [CA_NAME]
 simple-ca ca create    --csr FILE --issuing-ca NAME [--ca-dir DIR] [--days N]
@@ -50,6 +50,7 @@ simple-ca secret revoke [--ca-dir DIR] NAME
 
 simple-ca key encrypt  [--ca-dir DIR] [--all]
 simple-ca key decrypt  [--ca-dir DIR] [--all]
+simple-ca password     [--length N] [--output FILE]
 
 simple-ca audit list   [--ca-dir DIR] [--event EVENT] [--ca NAME] [--actor ACTOR]
                        [--since TIME] [--until TIME]
@@ -466,6 +467,24 @@ A command that knows the passphrase writes the keys it makes encrypted. These ar
 or from the prompt when it read an encrypted key. Without the passphrase it writes them
 unencrypted. Unencrypted keys are read as before.
 
+`ca create --encrypt-key` of a root CA makes the passphrase when neither variable gives one: 24
+random bytes in base64, 32 characters. It writes it to the file of `SIMPLE_CA_KEY_PASSWORD_FILE`
+when that variable names a missing file, as a new file of mode 0600, else prints it on the
+standard error, and encrypts the root CA key with it. With a passphrase given, it encrypts the
+key with that one.
+
+```sh
+export SIMPLE_CA_KEY_PASSWORD_FILE=/etc/simple-ca/key-password
+simple-ca ca create --ca-dir /tmp/ca --encrypt-key "My Root CA"
+```
+
+`password` prints such a passphrase, `--length` random bytes in base64, 24 by default and a
+multiple of 3, or writes it to `--output`, a new file of mode 0600:
+
+```sh
+simple-ca password --output /etc/simple-ca/key-password
+```
+
 An encrypted key is an `ENCRYPTED PRIVATE KEY` block with these parameters:
 
 - PBES2, with PBKDF2-HMAC-SHA256, 600000 iterations and a 16-byte salt, and AES-256-CBC;
@@ -653,7 +672,7 @@ simple-ca:servers> exit
 
 - **Editing:** the arrow keys, Home and End move in the line, and up and down recall earlier
   lines.
-- **History:** the lines are kept in `~/.simple-ca_history`, or the file of
+- **History:** the lines are kept in `$HOME/.simple-ca_history`, or the file of
   `SIMPLE_CA_HISTORY`, mode 0600, the last 500 of them.
 - **Tab** completes the groups and their commands, also after `help`, and the option names of a
   command as `NAME=`; after `context use` and `use` the issuing CAs, after `context set` and

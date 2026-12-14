@@ -38,14 +38,19 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/asn1"
+	"encoding/base64"
 	"encoding/pem"
 	"errors"
 	"fmt"
 	"hash"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
+
+	"github.com/skoszewski/simple-storage/files"
+	"github.com/skoszewski/simple-storage/files/localfs"
 )
 
 // ErrNoPassphrase is the error of KeyPassphrase when no source gives the passphrase.
@@ -100,6 +105,41 @@ func KeyPassphrase(tty bool) (string, error) {
 	}
 	keyPassword = pass
 	return pass, nil
+}
+
+// SetKeyPassphrase makes pass the passphrase of the private keys that KeyPassphrase returns.
+func SetKeyPassphrase(pass string) {
+	keyPasswordMu.Lock()
+	defer keyPasswordMu.Unlock()
+	keyPassword = pass
+}
+
+// NewPassword returns n random bytes in base64; n is a positive multiple of 3, so the base64 has
+// no padding.
+func NewPassword(n int) (string, error) {
+	if n <= 0 || n%3 != 0 {
+		return "", fmt.Errorf("the length must be a positive multiple of 3, not %d", n)
+	}
+	b := make([]byte, n)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	return base64.StdEncoding.EncodeToString(b), nil
+}
+
+// WritePassword writes pass to the new file path of mode 0600 through the local file system,
+// whatever FS is; an existing file is an error.
+func WritePassword(path, pass string) error {
+	path = filepath.Join(RealDir(filepath.Dir(path)), filepath.Base(path))
+	f, err := localfs.NewOS(files.Options{ExactPerm: true}).OpenFile(path,
+		os.O_WRONLY|os.O_CREATE|os.O_EXCL|files.O_SETPERM, 0o600)
+	if err != nil {
+		return err
+	}
+	if _, err := f.Write([]byte(pass)); err != nil {
+		return errors.Join(err, f.Discard())
+	}
+	return f.Close()
 }
 
 // ReadKeyPassphrase reads the passphrase of the private keys, from a terminal too, when one of the

@@ -671,7 +671,7 @@ type fileHistory struct {
 	entries []string
 }
 
-// historyPath returns the file of the history: $SIMPLE_CA_HISTORY, else ~/.simple-ca_history.
+// historyPath returns the file of the history: $SIMPLE_CA_HISTORY, else $HOME/.simple-ca_history.
 func historyPath() string {
 	if path := os.Getenv("SIMPLE_CA_HISTORY"); path != "" {
 		return path

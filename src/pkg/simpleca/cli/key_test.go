@@ -37,8 +37,9 @@ import (
 )
 
 // inChild runs the test name again in a new process of the test binary with the passphrase of
-// the private keys in SIMPLE_CA_KEY_PASSWORD, and reports whether this is that process.
-func inChild(t *testing.T, name string) bool {
+// the private keys in SIMPLE_CA_KEY_PASSWORD, or the variables env instead, and reports whether
+// this is that process.
+func inChild(t *testing.T, name string, env ...string) bool {
 	t.Helper()
 	if os.Getenv("SIMPLE_CA_TEST_CHILD") == name {
 		return true
@@ -50,6 +51,7 @@ func inChild(t *testing.T, name string) bool {
 	cmd := exec.Command(exe, "-test.run=^"+name+"$", "-test.count=1", "-test.v")
 	cmd.Env = append(os.Environ(), "SIMPLE_CA_TEST_CHILD="+name, "SIMPLE_CA_KEY_PASSWORD=key-secret",
 		"SIMPLE_CA_KEY_PASSWORD_FILE=")
+	cmd.Env = append(cmd.Env, env...)
 	out, err := cmd.CombinedOutput()
 	if err != nil || !strings.Contains(string(out), "--- PASS: "+name) {
 		t.Fatalf("%s in a new process: %v\n%s", name, err, out)
@@ -174,5 +176,124 @@ func TestKeyCommands(t *testing.T) {
 		"key.encrypt servers ca_key.pem,web_key.pem", "key.encrypt  ca_key.pem"}
 	if fmt.Sprint(records) != fmt.Sprint(wantRecords) {
 		t.Errorf("audit records %q, want %q", records, wantRecords)
+	}
+}
+
+// TestEncryptKeyPrinted checks that ca create --encrypt-key without a passphrase encrypts the root
+// CA key with a generated one, which it prints on stderr.
+func TestEncryptKeyPrinted(t *testing.T) {
+	if !inChild(t, "TestEncryptKeyPrinted", "SIMPLE_CA_KEY_PASSWORD=") {
+		return
+	}
+	root := t.TempDir()
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stderr := os.Stderr
+	os.Stderr = w
+	err = run([]string{"ca", "create", "--ca-dir", root, "--key-type", "ec", "--encrypt-key", "Test CA"})
+	os.Stderr = stderr
+	w.Close()
+	out, _ := io.ReadAll(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pass, ok := strings.CutPrefix(strings.TrimSpace(string(out)), "Passphrase for private keys: ")
+	if !ok || len(pass) != 32 {
+		t.Fatalf("stderr %q, want the passphrase of 32 characters", out)
+	}
+	if got := keyTypes(t, root, "ca_key.pem")["ca_key.pem"]; got != "ENCRYPTED PRIVATE KEY" {
+		t.Errorf("ca_key.pem is %q, want ENCRYPTED PRIVATE KEY", got)
+	}
+	if cached, err := simpleca.KeyPassphrase(false); err != nil || cached != pass {
+		t.Errorf("passphrase %q, %v, want the printed one", cached, err)
+	}
+	if _, err := simpleca.LoadKey(filepath.Join(root, "ca_key.pem")); err != nil {
+		t.Errorf("load ca_key.pem: %v", err)
+	}
+}
+
+// TestEncryptKeyFile checks that ca create --encrypt-key writes the generated passphrase to the
+// missing file of SIMPLE_CA_KEY_PASSWORD_FILE, of mode 0600, and that it uses the passphrase of an
+// existing file.
+func TestEncryptKeyFile(t *testing.T) {
+	dir := os.Getenv("SIMPLE_CA_TEST_DIR")
+	if dir == "" {
+		dir = t.TempDir()
+	}
+	file := filepath.Join(dir, "key-password")
+	if !inChild(t, "TestEncryptKeyFile", "SIMPLE_CA_KEY_PASSWORD=", "SIMPLE_CA_KEY_PASSWORD_FILE="+file,
+		"SIMPLE_CA_TEST_DIR="+dir) {
+		b, err := os.ReadFile(file)
+		if err != nil || len(b) != 32 {
+			t.Fatalf("passphrase file: %q, %v, want 32 characters", b, err)
+		}
+		if fi, err := os.Stat(file); err != nil || fi.Mode().Perm() != 0o600 {
+			t.Errorf("passphrase file mode: %v, want 0600", fi.Mode().Perm())
+		}
+
+		// An existing passphrase file is used and kept.
+		if !inChild(t, "TestEncryptKeyFile", "SIMPLE_CA_KEY_PASSWORD=", "SIMPLE_CA_KEY_PASSWORD_FILE="+file,
+			"SIMPLE_CA_TEST_DIR="+dir) {
+			if again, _ := os.ReadFile(file); string(again) != string(b) {
+				t.Errorf("passphrase file changed from %q to %q", b, again)
+			}
+		}
+		return
+	}
+	root := t.TempDir()
+	if err := run([]string{"ca", "create", "--ca-dir", root, "--key-type", "ec", "--encrypt-key", "Test CA"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := keyTypes(t, root, "ca_key.pem")["ca_key.pem"]; got != "ENCRYPTED PRIVATE KEY" {
+		t.Errorf("ca_key.pem is %q, want ENCRYPTED PRIVATE KEY", got)
+	}
+	b, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cached, err := simpleca.KeyPassphrase(false); err != nil || cached != string(b) {
+		t.Errorf("passphrase %q, %v, want the one of the file %q", cached, err, b)
+	}
+}
+
+// TestEncryptKeyRefused checks that ca create --encrypt-key is refused for an issuing CA.
+func TestEncryptKeyRefused(t *testing.T) {
+	err := run([]string{"ca", "create", "--ca-dir", t.TempDir(), "--issuing-ca", "servers", "--encrypt-key", "Servers CA"})
+	if err == nil || !strings.Contains(err.Error(), "--encrypt-key is for a new root CA") {
+		t.Errorf("--encrypt-key with --issuing-ca: %v, want it refused", err)
+	}
+}
+
+// TestPassword checks the password command: its length, the new file of mode 0600, an existing
+// file and a length that is not a multiple of 3.
+func TestPassword(t *testing.T) {
+	out, err := captureStdout(t, "password")
+	if err != nil || len(strings.TrimSpace(out)) != 32 {
+		t.Errorf("password: %v, %q, want 32 characters", err, out)
+	}
+	if out, err := captureStdout(t, "password", "--length", "3"); err != nil || len(strings.TrimSpace(out)) != 4 {
+		t.Errorf("password --length 3: %v, %q, want 4 characters", err, out)
+	}
+	if err := run([]string{"password", "--length", "4"}); err == nil || !strings.Contains(err.Error(), "multiple of 3") {
+		t.Errorf("password --length 4: %v, want it refused", err)
+	}
+	file := filepath.Join(t.TempDir(), "key-password")
+	if err := run([]string{"password", "--output", file}); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(file)
+	if err != nil || len(b) != 32 {
+		t.Errorf("password file: %q, %v, want 32 characters", b, err)
+	}
+	if fi, err := os.Stat(file); err != nil || fi.Mode().Perm() != 0o600 {
+		t.Errorf("password file mode: %v, want 0600", fi.Mode().Perm())
+	}
+	if err := run([]string{"password", "--output", file}); err == nil {
+		t.Error("password --output of an existing file: no error")
+	}
+	if again, _ := os.ReadFile(file); string(again) != string(b) {
+		t.Errorf("password file changed from %q to %q", b, again)
 	}
 }

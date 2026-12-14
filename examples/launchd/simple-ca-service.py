@@ -16,14 +16,14 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("action", choices=("load", "unload"),
                     help="load (an agent loaded already is loaded again) or unload")
 parser.add_argument("agent", nargs="*", metavar="AGENT", help="serve or crl (default: both)")
-parser.add_argument("--dest", default="~/Library/LaunchAgents",
+parser.add_argument("--dest", default="$HOME/Library/LaunchAgents",
                     help="the directory of the agents (default: %(default)s)")
 args = parser.parse_args()
 for agent in args.agent:
     if agent not in AGENTS:
         parser.error(f"{agent}: not serve or crl")
 
-dest = pathlib.Path(args.dest).expanduser().resolve()
+dest = pathlib.Path(os.path.expandvars(args.dest)).resolve()
 domain = f"gui/{os.getuid()}"
 for agent in dict.fromkeys(args.agent or AGENTS):
     label = AGENTS[agent]

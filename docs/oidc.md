@@ -336,7 +336,7 @@ profile gives the CA. `--type` names the type, among those of the profile, and i
 offers several. `--token-file`, `--setup-code`, `--days` and a CN are refused with these options.
 
 ```sh
-request-cert --oidc --out-dir ~/.certs https://pki.example.com:8443
+request-cert --oidc --out-dir $HOME/.certs https://pki.example.com:8443
 request-cert --oidc-device --type person --name laptop https://pki.example.com:8443
 ```
 
