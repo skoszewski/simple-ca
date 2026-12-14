@@ -145,12 +145,21 @@ export SIMPLE_CA_GPG_PASSPHRASE_FILE=$HOME/.config/simple-ca/apt-signing-key.pas
                                # simple-ca-wif-linux-arm64, simple-ca-lite-linux-arm64 and
                                # simple-ca-trust-linux-arm64
 ./build.py test               # run the tests
+./build.py test --docker      # run the tests in the image of src/Dockerfile.test
 ./build.py check              # check formatting, vet and run the tests
+./build.py check --docker     # check formatting and vet, and run the tests in Docker
 ./build.py clean              # remove bin/, .build/, dist/, apt/, site/ and the build files
                                # of trust/macos and trust/windows
 ```
 
 The actions that take a platform refuse `darwin/amd64`; macOS is built for `darwin/arm64`.
+
+`test` and `check` run the Go commands without any variable whose name starts with `SIMPLE_CA_`,
+so that the variables of the shell, such as `SIMPLE_CA_DIR` or `SIMPLE_CA_KEY_PASSWORD_FILE`,
+never reach a test. With `--docker`, the tests run on Linux in the image of `src/Dockerfile.test`
+as the user 1000, in the Docker context that `docker` selects or that `--context CONTEXT` names;
+they take no platform, and nothing of the environment of the shell reaches them. `check --docker`
+still checks the guides, the formatting and `go vet` on the host.
 
 Every action of `./build.py` prints each step it takes on stderr, such as
 `Building dist/simple-ca-1.7.0-linux-amd64.tar.gz...`, and the files it writes on stdout. A

@@ -13,7 +13,7 @@ not here is looked up in the order SKILL.md gives: the docs of an instance, then
 - Federation JWTs on the host: token issue, token jwks
 - One-time secrets
 - The audit log
-- The passphrase of the private keys
+- The password of the private keys
 - Sessions and scripts
 - Where the files are
 - Converting an old CA tree
@@ -237,16 +237,16 @@ or a prefix ending in a dot (`cert.`), `--ca` an issuing CA name (`/` or empty f
 newest 1000 records to a token with the scope `audit`. The log is the file `audit.log` of the
 root CA directory (the `audit.file` setting of `simple-ca.json`).
 
-## The passphrase of the private keys
+## The password of the private keys
 
-One passphrase serves every CA: `SIMPLE_CA_KEY_PASSWORD`, else the file named by
+One password serves every CA: `SIMPLE_CA_KEY_PASSWORD`, else the file named by
 `SIMPLE_CA_KEY_PASSWORD_FILE` (not both). With neither and a terminal, the command asks;
-without a terminal it fails with `no passphrase for private keys`. A command that knows the
-passphrase writes the keys it makes encrypted; without it, unencrypted. `simple-ca key encrypt`
+without a terminal it fails with `no password for private keys`. A command that knows the
+password writes the keys it makes encrypted; without it, unencrypted. `simple-ca key encrypt`
 encrypts `ca_key.pem` and the `*_key.pem` files of a CA directory, and `simple-ca key decrypt`
 writes them unencrypted; both take `--ca-dir DIR` and `--all` (the root CA and every issuing CA),
 and are in `simple-ca-lite` too. `simple-ca ca create --encrypt-key` of a root CA makes the
-passphrase when neither variable gives one, writes it to the missing file of
+password when neither variable gives one, writes it to the missing file of
 `SIMPLE_CA_KEY_PASSWORD_FILE` (mode 0600) or prints it on stderr, and encrypts the root CA key with
 it; `simple-ca password [--length N] [--output FILE]` makes one on its own. To hand a server an
 unencrypted key, decrypt with openssl into the server's location:
@@ -269,7 +269,7 @@ NAME`) switches to the issuing CA `NAME`. The `context` group also has `set`, `a
 commands, option names and issuing CA names, and the history is kept in `$HOME/.simple-ca_history`,
 or the file of `SIMPLE_CA_HISTORY` (mode 0600, the last 500 lines). A script stops at the first
 failing line, with the exit status 2 for a wrong command line, else 1. Its commands read no
-input, so use `force=true` for `cert sign` and set the passphrase variables.
+input, so use `force=true` for `cert sign` and set the password variables.
 
 ```sh
 simple-ca console --ca-dir /etc/simple-ca <<'EOF'

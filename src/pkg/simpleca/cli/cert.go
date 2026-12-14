@@ -39,7 +39,7 @@ import (
 func runCertCreate(args []string) error {
 	fs := NewFlagSet("cert create", "CN|EMAIL [EMAIL|CN] [SAN ...]",
 		"Creates a key and a certificate of the --type type signed by the CA in --ca-dir.\n"+
-			"An encrypted CA key needs its passphrase.")
+			"An encrypted CA key needs its password.")
 	certDir := fs.String("cert-dir", "", "output `directory` (default: the CA directory)")
 	caDir := fs.String("ca-dir", "", "`directory` of the signing CA, root or issuing CA")
 	certType := fs.String("type", "server", "certificate `type`: server, user, none or a type of simple-ca.json")
@@ -52,7 +52,7 @@ func runCertCreate(args []string) error {
 		return err
 	}
 	dir := ResolveCADir(*caDir)
-	if err := simpleca.ReadKeyPassphrase(filepath.Join(dir, "ca_key.pem")); err != nil {
+	if err := simpleca.ReadKeyPassword(filepath.Join(dir, "ca_key.pem")); err != nil {
 		return err
 	}
 	cfg, err := simpleca.LoadRootConfig(dir)
@@ -81,7 +81,7 @@ func runCertCreate(args []string) error {
 func runCertSign(args []string) error {
 	fs := NewFlagSet("cert sign", "CSR_FILE",
 		"Signs the certificate signing request in CSR_FILE, PEM or DER, with the CA in --ca-dir; it\n"+
-			"shows the certificate and signs it after you answer y. An encrypted CA key needs its passphrase.")
+			"shows the certificate and signs it after you answer y. An encrypted CA key needs its password.")
 	certDir := fs.String("cert-dir", "", "output `directory` (default: the CA directory)")
 	caDir := fs.String("ca-dir", "", "`directory` of the signing CA, root or issuing CA")
 	certType := fs.String("type", "server", "certificate `type`: server, user, none or a type of simple-ca.json")
@@ -93,7 +93,7 @@ func runCertSign(args []string) error {
 		return err
 	}
 	dir := ResolveCADir(*caDir)
-	if err := simpleca.ReadKeyPassphrase(filepath.Join(dir, "ca_key.pem")); err != nil {
+	if err := simpleca.ReadKeyPassword(filepath.Join(dir, "ca_key.pem")); err != nil {
 		return err
 	}
 	cfg, err := simpleca.LoadRootConfig(dir)
@@ -117,7 +117,7 @@ func runCertSign(args []string) error {
 func runCertPFX(args []string) error {
 	fs := NewFlagSet("cert pfx", "CERT",
 		"Creates a PKCS#12 (PFX) bundle of the leaf certificate CERT, its key and the chain of the CA in\n"+
-			"--ca-dir. An encrypted certificate key needs its passphrase.\n"+certSelection)
+			"--ca-dir. An encrypted certificate key needs its password.\n"+certSelection)
 	caDir := fs.String("ca-dir", "", "`directory` of the CA that signed the certificate")
 	password := fs.String("password", "", "PFX `password` (default: changeit)")
 	force := fs.Bool("force", false, "overwrite the PFX file when it exists")
@@ -136,7 +136,7 @@ func runCertPFX(args []string) error {
 	if !strings.HasSuffix(path, "_cert.pem") || !simpleca.FileExists(keyPath) {
 		return fmt.Errorf("the certificate %q has no NAME_key.pem beside its NAME_cert.pem", path)
 	}
-	if err := simpleca.ReadKeyPassphrase(keyPath); err != nil {
+	if err := simpleca.ReadKeyPassword(keyPath); err != nil {
 		return err
 	}
 	if err := cert.MakePFX(path, dir, *password, *force); err != nil {

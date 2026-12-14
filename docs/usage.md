@@ -77,7 +77,7 @@ not given takes the values its CA's [context](#contexts) holds, if any.
 
 The certificate and the key of HTTPS of `serve` are `--tls-cert` and `--tls-key`, else
 `SIMPLE_CA_TLS_CERT` and `SIMPLE_CA_TLS_KEY`, given together. The key may be encrypted, as
-described under [Encrypted private keys](#encrypted-private-keys), with a passphrase of its own,
+described under [Encrypted private keys](#encrypted-private-keys), with a password of its own,
 from `--tls-key-password-file`, else `SIMPLE_CA_TLS_KEY_PASSWORD_FILE`, else
 `SIMPLE_CA_TLS_KEY_PASSWORD`, else the prompt, never the one of the CA keys.
 
@@ -409,7 +409,7 @@ usage, DNS, IP, email, URI and registered ID subject alternative names, subject 
 IDs, AIA and CRL Distribution Point URLs, and the SHA-256 fingerprint. A field the certificate
 does not have is left out.
 
-`Private key` follows the fields: `ENC` for a key file encrypted with the passphrase of the
+`Private key` follows the fields: `ENC` for a key file encrypted with the password of the
 [private keys](#encrypted-private-keys), `PLAIN` for an unencrypted one, and `-` for none. `ca
 show` gives it for `ca_key.pem`. `cert show` gives it for a file of one certificate named
 `NAME_cert.pem`, for `NAME_key.pem` beside it.
@@ -455,25 +455,25 @@ revoked  2027-10-30 21:51:52 UTC  2026-10-30 21:51:52 UTC  keyCompromise  PLAIN 
 ## Encrypted private keys
 
 The private keys, the `ca_key.pem` of the CAs and the `{name}_key.pem` of the certificates, are
-PKCS#8 PEM files, encrypted with a passphrase or not. One passphrase serves every CA. It is
+PKCS#8 PEM files, encrypted with a password or not. One password serves every CA. It is
 `SIMPLE_CA_KEY_PASSWORD`, else the content of the file named by `SIMPLE_CA_KEY_PASSWORD_FILE`,
-without its line end; setting both is an error, and so is an empty passphrase.
+without its line end; setting both is an error, and so is an empty password.
 
-A command that reads an encrypted key gets the passphrase at its start. When neither variable is
+A command that reads an encrypted key gets the password at its start. When neither variable is
 set and the standard input is a terminal, it asks for it, without echo:
-`Passphrase for private keys:`. Without a terminal it fails with `no passphrase for private keys`.
-`serve` gets it before it listens, when a CA key is encrypted, and the passphrase of an encrypted
+`Password for private keys:`. Without a terminal it fails with `no password for private keys`.
+`serve` gets it before it listens, when a CA key is encrypted, and the password of an encrypted
 `--tls-key` apart, as above, so it never asks while serving.
 
-A command that knows the passphrase writes the keys it makes encrypted. These are the keys of
-`ca create`, `cert create` and the certificate page. It knows the passphrase from the variables,
-or from the prompt when it read an encrypted key. Without the passphrase it writes them
+A command that knows the password writes the keys it makes encrypted. These are the keys of
+`ca create`, `cert create` and the certificate page. It knows the password from the variables,
+or from the prompt when it read an encrypted key. Without the password it writes them
 unencrypted. Unencrypted keys are read as before.
 
-`ca create --encrypt-key` of a root CA makes the passphrase when neither variable gives one: 24
+`ca create --encrypt-key` of a root CA makes the password when neither variable gives one: 24
 random bytes in base64, 32 characters. It writes it to the file of `SIMPLE_CA_KEY_PASSWORD_FILE`
 when that variable names a missing file, as a new file of mode 0600, else prints it on the
-standard error, and encrypts the root CA key with it. With a passphrase given, it encrypts the
+standard error, and encrypts the root CA key with it. With a password given, it encrypts the
 key with that one.
 
 ```sh
@@ -481,7 +481,7 @@ export SIMPLE_CA_KEY_PASSWORD_FILE=/etc/simple-ca/key-password
 simple-ca ca create --ca-dir /tmp/ca --encrypt-key "My Root CA"
 ```
 
-`password` prints such a passphrase, `--length` random bytes in base64, 24 by default and a
+`password` prints such a password, `--length` random bytes in base64, 24 by default and a
 multiple of 3, or writes it to `--output`, a new file of mode 0600:
 
 ```sh
@@ -510,7 +510,7 @@ CA of the CA directory and of all its issuing CAs. The behaviour of both command
   [private mode](#file-modes-and-a-shared-ca);
 - keys written to a `--cert-dir` outside the CA directories are not converted.
 
-A passphrase is changed with `key decrypt` under the old one, then `key encrypt` under the new
+A password is changed with `key decrypt` under the old one, then `key encrypt` under the new
 one.
 
 ```sh
@@ -684,7 +684,7 @@ simple-ca:servers> exit
 - **Ending:** Ctrl-D, Ctrl-C, `exit` and `quit` end the session. Ctrl-C while a command runs
   ends simple-ca too.
 - **Errors:** a failing command prints its error, and the session goes on.
-- **Passphrase:** with [encrypted private keys](#encrypted-private-keys), the passphrase is asked
+- **Password:** with [encrypted private keys](#encrypted-private-keys), the password is asked
   once, for the whole session.
 
 ### Contexts
@@ -734,7 +734,7 @@ ignores the value.
 
 A script runs its lines in order and stops at the first failing one, naming its line, with the
 exit status of that command: 2 for a wrong command line, else 1. Its commands read no standard
-input, which holds the script, so `cert sign` needs `force=true`, and the passphrase comes from
+input, which holds the script, so `cert sign` needs `force=true`, and the password comes from
 `SIMPLE_CA_KEY_PASSWORD` or `SIMPLE_CA_KEY_PASSWORD_FILE`.
 
 ```sh

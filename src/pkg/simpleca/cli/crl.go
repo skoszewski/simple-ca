@@ -38,7 +38,7 @@ import (
 func runCRLCreate(args []string) error {
 	fs := NewFlagSet("crl create", "",
 		"Generates the CRL of the CA in --ca-dir, or with --all of its root CA and all its issuing CAs.\n"+
-			"An encrypted CA key needs its passphrase.")
+			"An encrypted CA key needs its password.")
 	caDir, days, all := CRLFlags(fs)
 	if _, _, err := ParseArgs(fs, args, 0, 0); err != nil {
 		return err
@@ -55,7 +55,7 @@ func CRLFlags(fs *flag.FlagSet) (caDir *string, days *int, all *bool) {
 
 // MakeCRLs writes the CRL of the CA in caDir, resolved by ResolveCADir, or with all those of its
 // root CA and of all its issuing CAs, going on past a CA that fails, valid for days, with 0
-// days.crl of simple-ca.json, else 30; an encrypted CA key needs its passphrase.
+// days.crl of simple-ca.json, else 30; an encrypted CA key needs its password.
 func MakeCRLs(caDir string, days int, all bool) error {
 	dir := ResolveCADir(caDir)
 	if err := simpleca.CheckOperable(dir); err != nil {
@@ -71,7 +71,7 @@ func MakeCRLs(caDir string, days int, all bool) error {
 	}
 	days = cmp.Or(days, max(cfg.Days.CRL, 0), 30)
 	if !all {
-		if err := simpleca.ReadKeyPassphrase(filepath.Join(dir, "ca_key.pem")); err != nil {
+		if err := simpleca.ReadKeyPassword(filepath.Join(dir, "ca_key.pem")); err != nil {
 			return err
 		}
 		if err := cert.MakeCRL(dir, days); err != nil {
@@ -98,7 +98,7 @@ func MakeCRLs(caDir string, days int, all bool) error {
 	for i, d := range dirs {
 		keys[i] = filepath.Join(d, "ca_key.pem")
 	}
-	if err := simpleca.ReadKeyPassphrase(keys...); err != nil {
+	if err := simpleca.ReadKeyPassword(keys...); err != nil {
 		return err
 	}
 	var errs []error

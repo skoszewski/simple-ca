@@ -30,11 +30,11 @@ import (
 	"golang.org/x/term"
 )
 
-// init lets simpleca.KeyPassphrase read the passphrase of the private keys from a terminal.
+// init lets simpleca.KeyPassword read the password of the private keys from a terminal.
 func init() {
-	simpleca.PromptPassphrase = func(prompt string) ([]byte, error) {
+	simpleca.PromptPassword = func(prompt string) ([]byte, error) {
 		if !term.IsTerminal(int(os.Stdin.Fd())) {
-			return nil, simpleca.ErrNoPassphrase
+			return nil, simpleca.ErrNoPassword
 		}
 		fmt.Fprint(os.Stderr, prompt)
 		b, err := term.ReadPassword(int(os.Stdin.Fd()))

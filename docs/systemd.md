@@ -66,7 +66,7 @@ the keys and certificates of the CA.
 ## Encrypted keys
 
 With [encrypted private keys](usage.md#encrypted-private-keys), both services need the
-passphrase, since neither has a terminal to ask at. `password` makes it in a file readable by
+password, since neither has a terminal to ask at. `password` makes it in a file readable by
 root alone, and `key encrypt` encrypts the keys with it:
 
 ```sh
@@ -126,5 +126,5 @@ Environment=SIMPLE_CA_TLS_CERT=/etc/simple-ca/pki_cert.pem
 Environment=SIMPLE_CA_TLS_KEY=/etc/simple-ca/pki_key.pem
 ```
 
-An encrypted key needs its own passphrase, which is not that of the CA keys:
+An encrypted key needs its own password, which is not that of the CA keys:
 `Environment=SIMPLE_CA_TLS_KEY_PASSWORD_FILE=` names its file.

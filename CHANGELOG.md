@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.40.2
+
+fix: the help, messages, prompts and documentation call the password of the private keys a password,
+as the variables and options do, passphrase stays for the GPG key of build.py, and build.py test and
+check run without the SIMPLE_CA_ variables of the shell and with --docker run the tests in Docker.
+
+- The prompt for the CA key password reads Password for private keys: and the TLS key one Password
+  for the TLS key:, and the messages say no password for private keys, no password for the TLS key
+  and wrong password.
+- The help of the commands that read an encrypted CA key, of ca create --encrypt-key and
+  of --tls-key-password-file says password.
+- build.py test and build.py check run the Go commands without any variable that starts with
+  SIMPLE_CA_.
+- build.py test --docker and build.py check --docker run the tests in the image of
+  src/Dockerfile.test, in the Docker context that docker selects or --context names.
+
 ## 1.40.1
 
 fix: the token, certificate, audit and secret pages send the browser to the index page when they

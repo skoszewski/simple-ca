@@ -2,7 +2,7 @@
 
 import shutil
 
-from .context import BIN_DIR, BUILD_DIR, DEV_VERSION, ENV, HOST, ROOT, fail, run, step
+from .context import BIN_DIR, BUILD_DIR, DEV_VERSION, ENV, HOST, ROOT, SRC, fail, run, step
 from .site import check_guides
 
 #: The programs of build and their packages in src/.
@@ -39,13 +39,18 @@ def build(args):
 
 
 def test(args):
-    """Run the tests."""
+    """Run the tests, with --docker in the image of src/Dockerfile.test."""
+    if args.docker:
+        step("Running go test in Docker...")
+        run("docker", "buildx", "build", "-f", SRC / "Dockerfile.test", "--progress", "plain", "--output",
+            "type=cacheonly", SRC)
+        return
     step("Running go test...")
     run("go", "test", "./...", env=ENV)
 
 
 def check(args):
-    """Check the formatting, vet and run the tests, and check the guides."""
+    """Check the formatting, vet and run the tests, with --docker in Docker, and check the guides."""
     check_guides()
     step("Checking gofmt...")
     unformatted = run("gofmt", "-l", ".", capture=True).strip()

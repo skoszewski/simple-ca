@@ -146,8 +146,8 @@ func writeConfig(t *testing.T, dir, settings string) {
 	}
 }
 
-// resetKeys forgets the passphrase and the keys read, and restores PromptPassphrase when the test
-// ends; it clears the passphrase variables of the environment for the test.
+// resetKeys forgets the password and the keys read, and restores PromptPassword when the test
+// ends; it clears the password variables of the environment for the test.
 func resetKeys(t *testing.T) {
 	t.Helper()
 	t.Setenv("SIMPLE_CA_KEY_PASSWORD", "")
@@ -161,9 +161,9 @@ func resetKeys(t *testing.T) {
 		loadedKeysMu.Unlock()
 	}
 	forget()
-	prompt := PromptPassphrase
+	prompt := PromptPassword
 	t.Cleanup(func() {
 		forget()
-		PromptPassphrase = prompt
+		PromptPassword = prompt
 	})
 }

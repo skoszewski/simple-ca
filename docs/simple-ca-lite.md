@@ -66,7 +66,7 @@ The options, the defaults and the behaviour of each command are those of `simple
 a group, `simple-ca-lite GROUP COMMAND -h` the options of a command, and
 `simple-ca-lite --version` prints the version.
 
-The CA directory is `--ca-dir`, else `SIMPLE_CA_DIR`, else the working directory. The passphrase
+The CA directory is `--ca-dir`, else `SIMPLE_CA_DIR`, else the working directory. The password
 of [encrypted private keys](usage.md#encrypted-private-keys) is `SIMPLE_CA_KEY_PASSWORD` or the
 content of the file `SIMPLE_CA_KEY_PASSWORD_FILE` names, and setting both is an error; with
 neither, it is asked for on a terminal.

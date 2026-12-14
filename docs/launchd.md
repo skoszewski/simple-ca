@@ -51,7 +51,7 @@ The CRL is renewed daily, well within `days.crl`, 30 days by default.
    ```
 
    The arguments after `--` are those of `simple-ca serve`, and replace its default ones. To serve
-   HTTPS, with the certificate and the key, and the file of the passphrase of an encrypted key:
+   HTTPS, with the certificate and the key, and the file of the password of an encrypted key:
 
    ```sh
    simple-ca-macos-install -- --address 0.0.0.0 --port 8443 --webui \
@@ -67,7 +67,7 @@ The CRL is renewed daily, well within `days.crl`, 30 days by default.
 - writes the plist to `$HOME/Library/LaunchAgents`, creating it and the log directory when missing.
 
 It stops before writing anything when `simple-ca` is not found, the CA directory has no CA, or
-the passphrase file is missing.
+the password file is missing.
 
 | Option | Default | |
 | --- | --- | --- |
@@ -108,7 +108,7 @@ CRLs at once.
 
 ## Encrypted keys
 
-With [encrypted private keys](usage.md#encrypted-private-keys), both agents need the passphrase,
+With [encrypted private keys](usage.md#encrypted-private-keys), both agents need the password,
 kept in a file readable by the user alone, outside the CA directory:
 
 ```sh
@@ -121,8 +121,8 @@ simple-ca-macos-install --key-password-file "$SIMPLE_CA_KEY_PASSWORD_FILE"
 simple-ca-macos-service load
 ```
 
-A new CA is created encrypted with `simple-ca ca create --encrypt-key`, which writes the passphrase
+A new CA is created encrypted with `simple-ca ca create --encrypt-key`, which writes the password
 file when it is missing.
 
 The `serve` arguments `--tls-cert` and `--tls-key`, with `--tls-key-password-file` for an encrypted
-key, make `serve` serve HTTPS. The passphrase of the TLS key is its own, not that of the CA keys.
+key, make `serve` serve HTTPS. The password of the TLS key is its own, not that of the CA keys.

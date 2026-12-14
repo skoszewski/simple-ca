@@ -41,7 +41,7 @@ import (
 func runCRLCreate(args []string) error {
 	fs := cli.NewFlagSet("crl create", "",
 		"Generates the CRL of the CA in --ca-dir, or with --all of its root CA and all its issuing CAs.\n"+
-			"An encrypted CA key needs its passphrase. With --ca-url, the serve of the CA URL generates\n"+
+			"An encrypted CA key needs its password. With --ca-url, the serve of the CA URL generates\n"+
 			"them, for a token with the scope crl in SIMPLE_CA_TOKEN or in --token-file.")
 	caDir, days, all := cli.CRLFlags(fs)
 	caURL := fs.String("ca-url", "", "CA `URL` of serve generating the CRL, such as https://pki.example.com or\n"+

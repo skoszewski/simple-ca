@@ -159,8 +159,8 @@ These exist because the material is secret and some actions cannot be undone.
   Revocation reaches relying parties only after `crl create`.
 - **Private keys stay where they are made.** `cert create` and `request-cert` write the key next
   to the certificate with mode 0600; the signing API and ACME never see the key. The CA key
-  passphrase comes from `SIMPLE_CA_KEY_PASSWORD` or `SIMPLE_CA_KEY_PASSWORD_FILE`; in scripts
-  without a terminal it must be set, or the command fails with `no passphrase for private keys`.
+  password comes from `SIMPLE_CA_KEY_PASSWORD` or `SIMPLE_CA_KEY_PASSWORD_FILE`; in scripts
+  without a terminal it must be set, or the command fails with `no password for private keys`.
 - **Produce with simple-ca, check with openssl.** Issue, sign, revoke and make tokens with the
   simple-ca programs; use `openssl` to verify results (`openssl verify -CAfile ca_bundle.pem`),
   not to replace a simple-ca step. `openssl req` belongs only where a key and CSR are needed for

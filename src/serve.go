@@ -106,7 +106,7 @@ const shutdownWait = 60 * time.Second
 
 /*
 runHTTPServer serves handler on the TCP port of address, over HTTPS with the certificate chain in
-the PEM file tlsCert and its key in tlsKey, encrypted with the passphrase tlsPass, when they are
+the PEM file tlsCert and its key in tlsKey, encrypted with the password tlsPass, when they are
 given, logging each request with requestLog; listening is called with the origin of the server,
 such as http://127.0.0.1:8080, once it listens. It returns the error of the server when it fails, and nil when ctx is done and the
 requests in progress have finished; those still running after shutdownWait are cut off, and that

@@ -79,7 +79,7 @@ newest certificate of a name replaces the file of the one before it, which
 
 The keys, `ca_key.pem` and `{name}_key.pem`, are PKCS#8 PEM files with the private mode of
 [File modes and a shared CA](usage.md#file-modes-and-a-shared-ca), by default 0600, encrypted with
-the passphrase of the private keys when it is set, as described under
+the password of the private keys when it is set, as described under
 [Encrypted private keys](usage.md#encrypted-private-keys).
 
 Use `ca_bundle.pem` with `openssl verify -CAfile CA_DIR/ca_bundle.pem`; this works the same on

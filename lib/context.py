@@ -17,8 +17,10 @@ SRC = ROOT / "src"
 BIN_DIR = ROOT / "bin"
 BUILD_DIR = ROOT / ".build"
 
-#: The environment of the Go builds; the command line may set GOOS and GOARCH.
-ENV = {**os.environ, "CGO_ENABLED": "0"}
+#: The environment of the Go builds and tests, without any variable of simple-ca, so that the
+#: variables of the shell never reach the tests; the command line may set GOOS and GOARCH.
+ENV = {**{name: value for name, value in os.environ.items() if not name.startswith("SIMPLE_CA_")},
+       "CGO_ENABLED": "0"}
 
 #: The platform of the host, as Go names it.
 HOST = {"darwin": "darwin", "linux": "linux", "win32": "windows"}.get(sys.platform, sys.platform)

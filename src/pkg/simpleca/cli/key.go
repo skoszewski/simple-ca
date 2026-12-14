@@ -52,7 +52,7 @@ func convertKeys(args []string, encrypt bool) error {
 		verb, what = "encrypt", "Encrypts the private keys of the CA in --ca-dir, ca_key.pem and the *_key.pem files, as\n"+
 			"encrypted PKCS#8."
 	}
-	fs := NewFlagSet("key "+verb, "", what+" The passphrase is SIMPLE_CA_KEY_PASSWORD, else the file of\n"+
+	fs := NewFlagSet("key "+verb, "", what+" The password is SIMPLE_CA_KEY_PASSWORD, else the file of\n"+
 		"SIMPLE_CA_KEY_PASSWORD_FILE, else typed at the prompt of a terminal.")
 	caDir := fs.String("ca-dir", "", "CA `directory`, root or issuing CA")
 	all := fs.Bool("all", false, verb+" the keys of the root CA of --ca-dir and of all its issuing CAs")
@@ -83,9 +83,9 @@ func convertKeys(args []string, encrypt bool) error {
 		paths = append(paths, keys[d]...)
 	}
 	if encrypt {
-		_, err = simpleca.KeyPassphrase(true)
+		_, err = simpleca.KeyPassword(true)
 	} else {
-		err = simpleca.ReadKeyPassphrase(paths...)
+		err = simpleca.ReadKeyPassword(paths...)
 	}
 	if err != nil {
 		return err

@@ -97,7 +97,7 @@ parser.add_argument("--executable",
 parser.add_argument("--log-dir", default="$HOME/Library/Logs/simple-ca",
                     help="the directory of serve.log and crl.log (default: %(default)s)")
 parser.add_argument("--key-password-file",
-                    help="the file of the passphrase of encrypted keys, set as SIMPLE_CA_KEY_PASSWORD_FILE")
+                    help="the file of the password of encrypted keys, set as SIMPLE_CA_KEY_PASSWORD_FILE")
 parser.add_argument("--dest", default="$HOME/Library/LaunchAgents",
                     help="the directory the agents are written to (default: %(default)s)")
 parser.add_argument("serve_arguments", nargs="*", metavar="SERVE_ARG", help=argparse.SUPPRESS)

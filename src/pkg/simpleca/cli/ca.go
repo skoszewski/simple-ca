@@ -51,7 +51,7 @@ func runCACreate(args []string) error {
 			"With --recreate, signs a new certificate for the CA of --ca-dir or --issuing-ca with its key.\n"+
 			"With --csr, signs the certificate of an external CA, which keeps its key, with the CA of --ca-dir, in\n"+
 			"the directory --issuing-ca of the root CA. CA_NAME is optional with both. An encrypted CA key\n"+
-			"needs its passphrase.")
+			"needs its password.")
 	var o caOptions
 	fs.IntVar(&o.days, "days", 3650, "validity period in `days`; an issuing CA is valid as long as its signer by default")
 	fs.StringVar(&o.issuingCA, "issuing-ca", "", "directory `name` of the issuing CA")
@@ -67,7 +67,7 @@ func runCACreate(args []string) error {
 	fs.BoolVar(&o.force, "force", false, "replace an existing CA with one of a new key, keeping copies of its files; with\n"+
 		"--csr, replace the certificate of an external CA")
 	fs.BoolVar(&o.yes, "yes", false, "with --recreate or --csr, sign without asking")
-	encryptKey := fs.Bool("encrypt-key", false, "encrypt the root CA key; without a passphrase, generate one and write it to the missing\n"+
+	encryptKey := fs.Bool("encrypt-key", false, "encrypt the root CA key; without a password, generate one and write it to the missing\n"+
 		"file of SIMPLE_CA_KEY_PASSWORD_FILE, else print it on stderr")
 	rest, given, err := ParseArgs(fs, args, 0, 1)
 	if err != nil {
@@ -105,11 +105,11 @@ func runCACreate(args []string) error {
 
 	target := filepath.Join(o.dir, o.issuingCA)
 	if o.issuingCA != "" {
-		if err := simpleca.ReadKeyPassphrase(filepath.Join(o.dir, "ca_key.pem")); err != nil {
+		if err := simpleca.ReadKeyPassword(filepath.Join(o.dir, "ca_key.pem")); err != nil {
 			return err
 		}
 	}
-	// Without SIMPLE_CA_KEY_PASSWORD or an existing passphrase file, --encrypt-key makes the passphrase.
+	// Without SIMPLE_CA_KEY_PASSWORD or an existing password file, --encrypt-key makes the password.
 	file := os.Getenv("SIMPLE_CA_KEY_PASSWORD_FILE")
 	_, statErr := os.Stat(file)
 	if *encryptKey && os.Getenv("SIMPLE_CA_KEY_PASSWORD") == "" && (file == "" || statErr != nil) {
@@ -121,11 +121,11 @@ func runCACreate(args []string) error {
 			if err := simpleca.WritePassword(file, pass); err != nil {
 				return err
 			}
-			fmt.Fprintf(os.Stderr, "Passphrase for private keys written to %q\n", file)
+			fmt.Fprintf(os.Stderr, "Password for private keys written to %q\n", file)
 		} else {
-			fmt.Fprintf(os.Stderr, "Passphrase for private keys: %s\n", pass)
+			fmt.Fprintf(os.Stderr, "Password for private keys: %s\n", pass)
 		}
-		simpleca.SetKeyPassphrase(pass)
+		simpleca.SetKeyPassword(pass)
 	}
 	cfg, err := simpleca.LoadConfig(o.dir)
 	if err != nil {
@@ -169,7 +169,7 @@ func recreateCA(o caOptions) error {
 	if err := checkKeyType(o, old); err != nil {
 		return err
 	}
-	if err := simpleca.ReadKeyPassphrase(filepath.Join(target, "ca_key.pem"), filepath.Join(rootDir, "ca_key.pem")); err != nil {
+	if err := simpleca.ReadKeyPassword(filepath.Join(target, "ca_key.pem"), filepath.Join(rootDir, "ca_key.pem")); err != nil {
 		return err
 	}
 	cfg, err := simpleca.LoadConfig(rootDir)
@@ -218,7 +218,7 @@ func signCA(o caOptions) error {
 	if err != nil {
 		return err
 	}
-	if err := simpleca.ReadKeyPassphrase(filepath.Join(o.dir, "ca_key.pem")); err != nil {
+	if err := simpleca.ReadKeyPassword(filepath.Join(o.dir, "ca_key.pem")); err != nil {
 		return err
 	}
 	cfg, err := simpleca.LoadConfig(rootDir)

@@ -50,7 +50,7 @@ func randomSerial() (*big.Int, error) {
 	return rand.Int(rand.Reader, limit)
 }
 
-// encodeKey returns key as a PKCS#8 PEM file, encrypted with the passphrase of the private keys
+// encodeKey returns key as a PKCS#8 PEM file, encrypted with the password of the private keys
 // when it is known.
 func encodeKey(key crypto.Signer) ([]byte, error) {
 	der, err := x509.MarshalPKCS8PrivateKey(key)
@@ -58,9 +58,9 @@ func encodeKey(key crypto.Signer) ([]byte, error) {
 		return nil, err
 	}
 	blockType := "ENCRYPTED PRIVATE KEY"
-	pass, err := simpleca.KeyPassphrase(false)
+	pass, err := simpleca.KeyPassword(false)
 	switch {
-	case errors.Is(err, simpleca.ErrNoPassphrase):
+	case errors.Is(err, simpleca.ErrNoPassword):
 		blockType = "PRIVATE KEY"
 	case err != nil:
 		return nil, err
@@ -144,7 +144,7 @@ func ConvertKey(path string, encrypt bool) (bool, error) {
 	}
 	blockType := "PRIVATE KEY"
 	if encrypt {
-		pass, err := simpleca.KeyPassphrase(false)
+		pass, err := simpleca.KeyPassword(false)
 		if err != nil {
 			return false, err
 		}

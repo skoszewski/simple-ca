@@ -326,8 +326,8 @@ func TestRunHTTPServerMLDSA(t *testing.T) {
 	}
 }
 
-// TestRunHTTPServerEncryptedKey checks that the TLS key is decrypted with the passphrase it is given,
-// which is not the passphrase of the CA keys.
+// TestRunHTTPServerEncryptedKey checks that the TLS key is decrypted with the password it is given,
+// which is not the password of the CA keys.
 func TestRunHTTPServerEncryptedKey(t *testing.T) {
 	srvLogState(t)
 	requestLog = false
@@ -352,7 +352,7 @@ func TestRunHTTPServerEncryptedKey(t *testing.T) {
 	for _, pass := range []string{"", "ca-pass"} {
 		if err := runHTTPServer(context.Background(), http.NotFoundHandler(), "localhost", srvFreePort(t), certFile, encrypted,
 			pass, never); err == nil {
-			t.Errorf("the passphrase %q: no error, want a refusal", pass)
+			t.Errorf("the password %q: no error, want a refusal", pass)
 		}
 	}
 	pool := x509.NewCertPool()

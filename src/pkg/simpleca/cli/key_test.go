@@ -36,7 +36,7 @@ import (
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca/cert"
 )
 
-// inChild runs the test name again in a new process of the test binary with the passphrase of
+// inChild runs the test name again in a new process of the test binary with the password of
 // the private keys in SIMPLE_CA_KEY_PASSWORD, or the variables env instead, and reports whether
 // this is that process.
 func inChild(t *testing.T, name string, env ...string) bool {
@@ -120,7 +120,7 @@ func TestKeyCommands(t *testing.T) {
 		}
 	}
 	const plain, encrypted = "PRIVATE KEY", "ENCRYPTED PRIVATE KEY"
-	want("the keys written with the passphrase", encrypted, encrypted, encrypted)
+	want("the keys written with the password", encrypted, encrypted, encrypted)
 
 	// key decrypt --all decrypts the keys of the root CA and of its issuing CAs, once.
 	out, err := captureStdout(t, "key", "decrypt", "--ca-dir", servers, "--all")
@@ -179,7 +179,7 @@ func TestKeyCommands(t *testing.T) {
 	}
 }
 
-// TestEncryptKeyPrinted checks that ca create --encrypt-key without a passphrase encrypts the root
+// TestEncryptKeyPrinted checks that ca create --encrypt-key without a password encrypts the root
 // CA key with a generated one, which it prints on stderr.
 func TestEncryptKeyPrinted(t *testing.T) {
 	if !inChild(t, "TestEncryptKeyPrinted", "SIMPLE_CA_KEY_PASSWORD=") {
@@ -199,23 +199,23 @@ func TestEncryptKeyPrinted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pass, ok := strings.CutPrefix(strings.TrimSpace(string(out)), "Passphrase for private keys: ")
+	pass, ok := strings.CutPrefix(strings.TrimSpace(string(out)), "Password for private keys: ")
 	if !ok || len(pass) != 32 {
-		t.Fatalf("stderr %q, want the passphrase of 32 characters", out)
+		t.Fatalf("stderr %q, want the password of 32 characters", out)
 	}
 	if got := keyTypes(t, root, "ca_key.pem")["ca_key.pem"]; got != "ENCRYPTED PRIVATE KEY" {
 		t.Errorf("ca_key.pem is %q, want ENCRYPTED PRIVATE KEY", got)
 	}
-	if cached, err := simpleca.KeyPassphrase(false); err != nil || cached != pass {
-		t.Errorf("passphrase %q, %v, want the printed one", cached, err)
+	if cached, err := simpleca.KeyPassword(false); err != nil || cached != pass {
+		t.Errorf("password %q, %v, want the printed one", cached, err)
 	}
 	if _, err := simpleca.LoadKey(filepath.Join(root, "ca_key.pem")); err != nil {
 		t.Errorf("load ca_key.pem: %v", err)
 	}
 }
 
-// TestEncryptKeyFile checks that ca create --encrypt-key writes the generated passphrase to the
-// missing file of SIMPLE_CA_KEY_PASSWORD_FILE, of mode 0600, and that it uses the passphrase of an
+// TestEncryptKeyFile checks that ca create --encrypt-key writes the generated password to the
+// missing file of SIMPLE_CA_KEY_PASSWORD_FILE, of mode 0600, and that it uses the password of an
 // existing file.
 func TestEncryptKeyFile(t *testing.T) {
 	dir := os.Getenv("SIMPLE_CA_TEST_DIR")
@@ -227,17 +227,17 @@ func TestEncryptKeyFile(t *testing.T) {
 		"SIMPLE_CA_TEST_DIR="+dir) {
 		b, err := os.ReadFile(file)
 		if err != nil || len(b) != 32 {
-			t.Fatalf("passphrase file: %q, %v, want 32 characters", b, err)
+			t.Fatalf("password file: %q, %v, want 32 characters", b, err)
 		}
 		if fi, err := os.Stat(file); err != nil || fi.Mode().Perm() != 0o600 {
-			t.Errorf("passphrase file mode: %v, want 0600", fi.Mode().Perm())
+			t.Errorf("password file mode: %v, want 0600", fi.Mode().Perm())
 		}
 
-		// An existing passphrase file is used and kept.
+		// An existing password file is used and kept.
 		if !inChild(t, "TestEncryptKeyFile", "SIMPLE_CA_KEY_PASSWORD=", "SIMPLE_CA_KEY_PASSWORD_FILE="+file,
 			"SIMPLE_CA_TEST_DIR="+dir) {
 			if again, _ := os.ReadFile(file); string(again) != string(b) {
-				t.Errorf("passphrase file changed from %q to %q", b, again)
+				t.Errorf("password file changed from %q to %q", b, again)
 			}
 		}
 		return
@@ -253,8 +253,8 @@ func TestEncryptKeyFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cached, err := simpleca.KeyPassphrase(false); err != nil || cached != string(b) {
-		t.Errorf("passphrase %q, %v, want the one of the file %q", cached, err, b)
+	if cached, err := simpleca.KeyPassword(false); err != nil || cached != string(b) {
+		t.Errorf("password %q, %v, want the one of the file %q", cached, err, b)
 	}
 }
 

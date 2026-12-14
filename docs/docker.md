@@ -93,7 +93,7 @@ docker run -d --rm -p 8443:8443 -v simple-ca:/data \
   simple-ca serve --address 0.0.0.0 --port 8443
 ```
 
-The passphrase of an encrypted key is `SIMPLE_CA_TLS_KEY_PASSWORD_FILE`, or `SIMPLE_CA_TLS_KEY_PASSWORD`,
+The password of an encrypted key is `SIMPLE_CA_TLS_KEY_PASSWORD_FILE`, or `SIMPLE_CA_TLS_KEY_PASSWORD`,
 which is not that of the CA keys.
 
 `request-cert` runs with `--entrypoint`. It writes the key, the certificate and the chain to its
@@ -106,7 +106,7 @@ docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/work" -w /work -e SIMPLE_CA
 ```
 
 With [encrypted private keys](usage.md#encrypted-private-keys), a container without a terminal
-gets the passphrase from a file, mounted read-only and readable by the user of the container, and
+gets the password from a file, mounted read-only and readable by the user of the container, and
 named by `SIMPLE_CA_KEY_PASSWORD_FILE`:
 
 ```sh

@@ -54,7 +54,7 @@ import (
 func runTokenCreate(args []string) error {
 	fs := cli.NewFlagSet("token create", "NAME",
 		"Creates the token NAME of the CA in --ca-dir and prints it, or with --otc a one-time setup\n"+
-			"code. An encrypted CA key needs its passphrase.")
+			"code. An encrypted CA key needs its password.")
 	caDir := fs.String("ca-dir", "", "CA `directory`, root or issuing CA")
 	valid := cli.DurationVar(fs, "valid", time.Hour, "validity `period` of the token: minutes, or a number with h, d, m (30 days) or y\n"+
 		"(365 days), such as 30, 8h, 180d or 1y")
@@ -103,7 +103,7 @@ func runTokenCreate(args []string) error {
 	if err := simpleca.CheckOperable(dir); err != nil {
 		return err
 	}
-	if err := simpleca.ReadKeyPassphrase(filepath.Join(dir, "ca_key.pem")); err != nil {
+	if err := simpleca.ReadKeyPassword(filepath.Join(dir, "ca_key.pem")); err != nil {
 		return err
 	}
 	cfg, err := simpleca.LoadRootConfig(dir)
@@ -187,7 +187,7 @@ func claimFlag(claims *map[string]string) func(string) error {
 func runTokenIssue(args []string) error {
 	fs := cli.NewFlagSet("token issue", "NAME",
 		"Prints a JWT of the --token-type token type for NAME, signed with the key of the CA in\n"+
-			"--ca-dir, for workload identity federation; it is not stored. An encrypted CA key needs its passphrase.")
+			"--ca-dir, for workload identity federation; it is not stored. An encrypted CA key needs its password.")
 	caDir := fs.String("ca-dir", "", "CA `directory`, root or issuing CA")
 	var fed tokens.TokenFederate
 	fs.StringVar(&fed.Type, "token-type", "", "token `type`: google, azure or a type of federation-config.json of the CA")
@@ -214,7 +214,7 @@ func runTokenIssue(args []string) error {
 	if !simpleca.FileExists(filepath.Join(dir, "ca_cert.pem")) || !simpleca.FileExists(caKeyPath) {
 		return fmt.Errorf("CA certificate and key not found in %q. Please point --ca-dir to a CA directory", dir)
 	}
-	if err := simpleca.ReadKeyPassphrase(caKeyPath); err != nil {
+	if err := simpleca.ReadKeyPassword(caKeyPath); err != nil {
 		return err
 	}
 	cfg, err := simpleca.LoadRootConfig(dir)
@@ -649,7 +649,7 @@ func runTokenPurge(args []string) error {
 func runTokenRenew(args []string) error {
 	fs := cli.NewFlagSet("token renew", "NAME",
 		"Renews the token NAME of the CA in --ca-dir with a new JWT and prints it, or with --otc a\n"+
-			"one-time setup code; the old JWT stops working. An encrypted CA key needs its passphrase.")
+			"one-time setup code; the old JWT stops working. An encrypted CA key needs its password.")
 	caDir := fs.String("ca-dir", "", "CA `directory`, root or issuing CA")
 	valid := cli.DurationVar(fs, "valid", 0, "validity `period` of the token, such as 30 (minutes), 8h, 180d, 6m or 1y (default:\n"+
 		"the period it had)")
@@ -663,7 +663,7 @@ func runTokenRenew(args []string) error {
 		return err
 	}
 	dir := cli.ResolveCADir(*caDir)
-	if err := simpleca.ReadKeyPassphrase(filepath.Join(dir, "ca_key.pem")); err != nil {
+	if err := simpleca.ReadKeyPassword(filepath.Join(dir, "ca_key.pem")); err != nil {
 		return err
 	}
 	token, err := reissueToken(dir, rest[0], *valid, setupValid, setupClients)

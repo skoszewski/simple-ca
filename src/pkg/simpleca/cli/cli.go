@@ -80,7 +80,7 @@ func CertGroups() []Command {
 			{Name: "create", Summary: "Create the CRL of a CA, or of a root CA and all its issuing CAs.", Run: runCRLCreate},
 		}},
 		{Name: "key", Summary: "Encrypt and decrypt the private keys of CAs and certificates.", Sub: []Command{
-			{Name: "encrypt", Summary: "Encrypt the private keys of a CA with the passphrase.", Run: runKeyEncrypt},
+			{Name: "encrypt", Summary: "Encrypt the private keys of a CA with the password.", Run: runKeyEncrypt},
 			{Name: "decrypt", Summary: "Decrypt the private keys of a CA.", Run: runKeyDecrypt},
 		}},
 		{Name: "password", Summary: "Print a random password, or write it to a new file of mode 0600.", Run: runPassword},

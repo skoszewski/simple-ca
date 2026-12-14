@@ -208,8 +208,8 @@ func TestLiteParity(t *testing.T) {
 
 	// A step with refused set is one both programs have to fail with.
 	type step struct {
-		line, input, passphrase string
-		refused                 bool
+		line, input, password string
+		refused               bool
 	}
 	steps := []step{
 		{line: "ca create --ca-dir ca --key-type ec --days 3650 --ca-url http://pki.example.com Root"},
@@ -249,10 +249,10 @@ func TestLiteParity(t *testing.T) {
 		{line: "ca show --ca-dir ca/pq"},
 		{line: "ca create --csr external.csr --ca-dir ca/partners --issuing-ca outside --key-type mldsa65 --days 20 --yes",
 			refused: true},
-		{line: "key encrypt --all --ca-dir ca", passphrase: "key-secret"},
-		{line: "cert create --ca-dir ca/pq locked-pq.example.com", passphrase: "key-secret"},
-		{line: "cert create --ca-dir ca/servers --key-type ec locked.example.com", passphrase: "key-secret"},
-		{line: "key decrypt --all --ca-dir ca", passphrase: "key-secret"},
+		{line: "key encrypt --all --ca-dir ca", password: "key-secret"},
+		{line: "cert create --ca-dir ca/pq locked-pq.example.com", password: "key-secret"},
+		{line: "cert create --ca-dir ca/servers --key-type ec locked.example.com", password: "key-secret"},
+		{line: "key decrypt --all --ca-dir ca", password: "key-secret"},
 	}
 
 	// Every certificate command has a step.
@@ -271,7 +271,7 @@ func TestLiteParity(t *testing.T) {
 		for i, program := range []string{full, lite} {
 			cmd := exec.Command(program, strings.Fields(step.line)...)
 			cmd.Dir = works[i]
-			cmd.Env = append(slices.Clone(env), "SIMPLE_CA_KEY_PASSWORD="+step.passphrase)
+			cmd.Env = append(slices.Clone(env), "SIMPLE_CA_KEY_PASSWORD="+step.password)
 			if program == full {
 				cmd.Env = append(cmd.Env, "SIMPLE_CA_TEST_MAIN=1")
 			}

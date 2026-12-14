@@ -18,6 +18,8 @@ def _parser():
         return parent
 
     context = options("--context", help="the Docker context of every docker and buildx command")
+    docker_tests = options("--docker", action="store_true",
+                           help="run the tests in the image of src/Dockerfile.test, on Linux, as the user 1000")
     registry = options("--registry", action="append", metavar="REGISTRY",
                        help="a registry of the image names, repeatable (default: the white-space separated SIMPLE_CA_REGISTRY)")
     image = options("--image", default="simple-ca", help="the name of the image (default: %(default)s)")
@@ -45,8 +47,8 @@ def _parser():
     action(actions, "build", "build the programs to bin/", target)
     trust = action(actions, "trust", "build simple-ca-trust", target)
     trust.add_argument("--self-contained", action="store_true", help="the Windows version carries the .NET runtime")
-    action(actions, "test", "run the tests", target)
-    action(actions, "check", "check the formatting, vet and run the tests", target)
+    action(actions, "test", "run the tests", target, docker_tests, context)
+    action(actions, "check", "check the formatting, vet and run the tests", target, docker_tests, context)
     action(actions, "clean", "remove the build files", target)
 
     docker = action(actions, "docker", "build, push or prune the container image")
@@ -88,7 +90,7 @@ def parse_arguments(argv=None):
     # Every attribute an action reads, for the actions that do not take its option.
     for name, default in (("subcommand", ""), ("platform", None), ("self_contained", False), ("push", False),
                           ("image", "simple-ca"), ("dry_run", False), ("dpkg", False), ("all_platforms", False), ("registry", None),
-                          ("context", None), ("key", None), ("passphrase_file", None), ("serve", False), ("binaries", False),
+                          ("context", None), ("docker", False), ("key", None), ("passphrase_file", None), ("serve", False), ("binaries", False),
                           ("download", False), ("source", None), ("dest", None), ("directory", None)):
         if not hasattr(args, name):
             setattr(args, name, default)
@@ -138,6 +140,8 @@ def parse_arguments(argv=None):
     args.platforms = args.platform.split(",") if args.platform else []
     if image_build and any(not re.fullmatch(r"[a-z0-9]+/[a-z0-9]+(/[a-z0-9]+)?", item) for item in args.platforms):
         parser.error("platforms must be given as <os>/<arch>[,<os>/<arch>...], e.g. linux/amd64,linux/arm64")
+    if args.docker and args.platform:
+        parser.error("--docker runs the tests on Linux and takes no platform")
     if args.platform and not image_build:
         parts = args.platform.split("/")
         if len(parts) != 2 or not all(parts):

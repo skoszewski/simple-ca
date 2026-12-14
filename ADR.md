@@ -167,10 +167,10 @@ the libraries run it from any directory.
 ## The session of simple-ca builds on x/term, and its contexts hold option values per CA
 
 `simple-ca console` runs a session, so a sequence of commands shares one process and
-asks for the passphrase of encrypted keys once. Its line editing, history and completion are the
+asks for the password of encrypted keys once. Its line editing, history and completion are the
 `Terminal` of `golang.org/x/term`, a dependency already, instead of a readline library; reverse
 search and multi-line input are left out with it. The terminal is raw only while a line is
-edited, so the commands that read stdin, such as the question of `cert sign` and the passphrase
+edited, so the commands that read stdin, such as the question of `cert sign` and the password
 prompt, work as on the command line.
 
 Each CA of the hierarchy is a context, and the session starts on the CA of the directory it is
@@ -284,20 +284,20 @@ default client gets X25519MLKEM768.
 
 An encrypted key is the `ENCRYPTED PRIVATE KEY` of RFC 5958 with PBES2 (RFC 8018). This is the
 form OpenSSL writes and reads, so `openssl pkey` and the servers a leaf key is
-copied to read it with the passphrase. The legacy `Proc-Type` PEM encryption of
+copied to read it with the password. The legacy `Proc-Type` PEM encryption of
 `x509.EncryptPEMBlock` is deprecated and weak, so it is not used. Go's standard library has
 PBKDF2, AES-CBC and ASN.1, but no encoder of the format, and go-pkcs12 does not export its own,
 so the structures and the padding are own code in `helpers.go` instead of a new dependency.
 
-One passphrase serves every CA, so `serve` and the CRL timer need one secret. It comes from
+One password serves every CA, so `serve` and the CRL timer need one secret. It comes from
 `SIMPLE_CA_KEY_PASSWORD` or a file, which fits systemd credentials and container secrets. The
 terminal prompt needs `golang.org/x/term`, since the standard library cannot turn echo off.
 
-Only the start of a command may ask, through `keyPassphrase(true)`. Every other call passes
-`false` and fails without a passphrase, so `serve` never blocks a request on a prompt, and a
+Only the start of a command may ask, through `KeyPassword(true)`. Every other call passes
+`false` and fails without a password, so `serve` never blocks a request on a prompt, and a
 command without a terminal never waits.
 
-A key is written encrypted whenever the command knows the passphrase. A CA that has one is then
+A key is written encrypted whenever the command knows the password. A CA that has one is then
 encrypted throughout without a flag on each command.
 
 PBKDF2 with 600000 iterations takes a noticeable part of a second, so `loadKey` keeps each key it
@@ -891,7 +891,7 @@ so there are no import cycles:
 
 | Package | Holds |
 |---|---|
-| `pkg/simpleca`, the base | the settings of `simple-ca.json` and their types, keys and the passphrase, the helpers, the audit log and the storage functions over simple-storage |
+| `pkg/simpleca`, the base | the settings of `simple-ca.json` and their types, keys and the password, the helpers, the audit log and the storage functions over simple-storage |
 | `jose`, `cert` | JWS, JWK and the signing of JWTs; the certificate types, CAs, certificates, requests, revocation, CRLs, the certificate and CRL databases and PKCS#12 |
 | `tokens`, `acme` | the token store, setup codes, token types and the JWTs of federation; the ACME server with its handlers |
 | `secrets` | the store of the one-time secrets, encrypted with keys derived from their codes |
@@ -916,9 +916,9 @@ package; those that run commands through the command table are in `cli`, and tho
 `main` keeps stay in `main`. The parser of the lines of the REPL is `pkg/replline`, which imports
 nothing of the module, so it is tested alone.
 
-The tests open no terminal: the line editing of the REPL, the passphrase prompt and the
+The tests open no terminal: the line editing of the REPL, the password prompt and the
 following of the terminal size need one, which the standard library cannot make, and are not
-tested. The `main` functions, and the commands that cache a key passphrase, run in a child
+tested. The `main` functions, and the commands that cache a key password, run in a child
 process of the test binary, so their exit codes are checked and the cache of one test does not
 reach the others.
 
@@ -1069,7 +1069,7 @@ may hand out secrets.
 `/trust.mobileconfig`, a plain XML property list. A signed profile is a CMS SignedData whose
 signer the device shows as verified only when it already trusts its certificate, which is the
 trust the profile is there to add; signing it with a CA key would also need the key and its
-passphrase in the server, and an ML-DSA key cannot sign for Apple devices. Without a signature the
+password in the server, and an ML-DSA key cannot sign for Apple devices. Without a signature the
 profile is written with the standard library alone. The device shows it as unverified, and the
 user confirms the installation, and on an iPhone or iPad turns on full trust of the root CA, as
 for any root CA installed by hand.
