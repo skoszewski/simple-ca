@@ -1,5 +1,5 @@
-"""The web pages of simple-ca, written by tools/site: the guides of docs/, and with --binaries the release
-archives of dist/ with their sum files and the apt repository of apt/, in site/ or another directory."""
+"""The web pages of simple-ca, written by tools/site: the guides of docs/, and with --binaries the files
+of the release in dist/ with their sum files and the apt repository of apt/, in site/ or another directory."""
 
 import os
 import pathlib
@@ -39,7 +39,7 @@ def check_guides():
 
 def site(args):
     """Write the site to DEST, site/ by default, replacing it: the pages of the guides, and with --binaries
-    the release archives of the version in dist/ with their sum files in downloads/ and the repository of
+    every file of the release of the version in dist/ with its sum file in downloads/ and the repository of
     apt/ in apt/ with their pages; with --serve the pages of serve --site, else those of a web server of its
     own, with the scripts they load."""
     dest = pathlib.Path(args.dest or ROOT / "site").resolve()
@@ -48,10 +48,11 @@ def site(args):
     dist_dir, repo_dir = ROOT / "dist", ROOT / "apt"
     archives = []
     if args.binaries:
-        pattern = re.compile(rf"simple-ca(-lite)?-{re.escape(UPSTREAM_VERSION)}-.*\.(tar\.gz|zip)")
-        archives = sorted(name for name in os.listdir(dist_dir) if pattern.fullmatch(name)) if dist_dir.is_dir() else []
+        pattern = re.compile(rf"[^.].*[-_]{re.escape(UPSTREAM_VERSION)}[-~].*(?<!\.sha256)")
+        archives = sorted(name for name in os.listdir(dist_dir)
+                          if pattern.fullmatch(name) and (dist_dir / name).is_file()) if dist_dir.is_dir() else []
         if not archives:
-            fail(f"site: dist/ holds no release archives of {UPSTREAM_VERSION}; see ./build.py dist --all or "
+            fail(f"site: dist/ holds no release files of {UPSTREAM_VERSION}; see ./build.py dist --all or "
                  f"./build.py dist --download")
         missing = [name for name in ("Packages", "Release", "InRelease", "key.asc") if not (repo_dir / name).exists()]
         if missing:

@@ -60,9 +60,10 @@ def _parser():
 
     action(actions, "deb", "build the Debian packages with docker", context)
     dist = action(actions, "dist", "write the release archives to dist/", every, dpkg, context)
-    dist.add_argument("--download", action="store_true",
-                      help="download the archives of every platform and the Debian packages of the release from "
-                           "GitHub instead of building")
+    dist.add_argument("--download", metavar="RELEASE",
+                      help="download every file of a release from GitHub instead of building: latest, the newest "
+                           "release of GitHub, current, the release of the newest tag of the repository, or a "
+                           "version such as 1.41.0")
     msi = action(actions, "msi", "write the Windows installer of the archive of dist/ to dist/, on Windows with WiX")
     msi.add_argument("arch", nargs="?", choices=("amd64", "arm64"), default="amd64", metavar="ARCH",
                      help="amd64 or arm64 (default: amd64)")
@@ -77,9 +78,9 @@ def _parser():
     site.add_argument("dest", nargs="?", metavar="DEST", help="the directory of the site (default: site/)")
     publish = action(actions, "publish", "run site and docker build in turn, with --binaries dist and apt first",
                      key, passphrase, context, registry, serve, binaries, platforms)
-    publish.add_argument("--download", action="store_true",
-                         help="with --binaries, dist downloads the archives and the Debian packages of the release from GitHub "
-                              "instead of building them for every platform")
+    publish.add_argument("--download", metavar="RELEASE",
+                         help="with --binaries, dist downloads every file of the release from GitHub "
+                              "instead of building them for every platform: latest, current or a version")
     publish.add_argument("--push", action="store_true", help="also push the image")
     return parser
 
@@ -94,7 +95,7 @@ def parse_arguments(argv=None):
     for name, default in (("subcommand", ""), ("platform", None), ("self_contained", False), ("push", False),
                           ("image", "simple-ca"), ("dry_run", False), ("dpkg", False), ("all_platforms", False), ("registry", None),
                           ("context", None), ("docker", False), ("key", None), ("passphrase_file", None), ("serve", False), ("binaries", False),
-                          ("download", False), ("source", None), ("dest", None), ("directory", None)):
+                          ("download", None), ("source", None), ("dest", None), ("directory", None)):
         if not hasattr(args, name):
             setattr(args, name, default)
     action = args.action
@@ -104,6 +105,8 @@ def parse_arguments(argv=None):
         args.all_platforms = True
 
     # publish runs site and docker build, with --binaries dist and apt first, and takes their options.
+    if args.download and not re.fullmatch(r"latest|current|v?\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?", args.download):
+        parser.error("--download takes latest, current or a version such as 1.41.0")
     if action == "publish" and args.download and not args.binaries:
         parser.error("--download needs --binaries")
     image_build = action == "publish" or args.subcommand == "build"

@@ -94,7 +94,8 @@ export SIMPLE_CA_GPG_PASSPHRASE_FILE=$HOME/.config/simple-ca/apt-signing-key.pas
 `--binaries` it runs `dist --all --dpkg` and `apt` before them, with `--key` and
 `--passphrase-file` of `apt`, which also come from `SIMPLE_CA_GPG_KEY_FILE` and
 `SIMPLE_CA_GPG_PASSPHRASE_FILE`; without it, it needs no signing key. `--download`, which needs
-`--binaries`, has `dist` download every file of the GitHub release instead of building (see
+`--binaries`, takes `latest`, `current` or a version and has `dist` download every file of that
+GitHub release instead of building (see
 [Public release of the site](#public-release-of-the-site)). With `--push`, `publish` then runs
 `docker push`:
 
@@ -120,8 +121,8 @@ REGISTRY=registry.example.com
 
 ### Public release of the site
 
-The GitHub workflow must have published the release before `dist` runs. `dist --download`
-downloads the archives and the packages of every platform from that release and builds nothing,
+The GitHub workflow must have published the release before `dist` runs. `dist --download current`
+downloads the archives, the Windows installers and the packages of every platform from that release and builds nothing,
 so any host does it.
 
 ```sh
@@ -131,7 +132,7 @@ export SIMPLE_CA_GPG_PASSPHRASE_FILE=$HOME/.config/simple-ca/apt-signing-key.pas
 
 ./release.py --push
 # wait until the release workflow has published the release on GitHub
-./build.py publish --registry "$REGISTRY" --push --binaries --download
+./build.py publish --registry "$REGISTRY" --push --binaries --download current
 ```
 
 ## Programs
@@ -331,7 +332,7 @@ PLATFORMS=linux/amd64,linux/arm64
                                # write the archives of an internal release for the host, or with
                                # --all for every platform, to dist/, and with --dpkg the Debian
                                # packages
-./build.py dist --download    # download the archives and the Debian packages of every platform
+./build.py dist --download current   # download every file of a release: latest, current or 1.41.0
                                # of the GitHub release to dist/
 ```
 
@@ -382,11 +383,12 @@ for an entry `X.Y.Z-N`, whether the entry is tagged or not. How they are built d
   without the .NET SDK; those `simple-ca` archives are packed without it. `--dpkg` builds the
   packages as on macOS.
 
-`--download` builds nothing: it downloads the archives of every platform and the Debian packages
-of both architectures from GitHub,
-`https://github.com/skoszewski/simple-ca/releases/download/vX.Y.Z/`, where the release workflow
-published them, so any host does it; for an entry `X.Y.Z-N` it takes the archives `X.Y.Z` and the
-packages `X.Y.Z-N` of that release. It fails when the release has no such file.
+`--download RELEASE` builds nothing: it downloads every file attached to a GitHub release, listed
+by the GitHub API, where the release workflow published the archives, the Windows installers and
+the Debian packages, so any host does it. `RELEASE` is `latest`, the newest release of GitHub;
+`current`, the release of the newest `v` tag of the repository reachable from `HEAD`, where a tag
+`vX.Y.Z-N` belongs to the release `vX.Y.Z`; or a version such as `1.41.0` or `v1.41.0`. It fails
+when the release does not exist or has no file.
 
 ## Site
 
@@ -398,12 +400,13 @@ packages `X.Y.Z-N` of that release. It fails when the release has no such file.
 
 `./build.py site` writes the [site](serve.md#site) to `DEST`, `site/` by default, replacing it; it
 refuses a `DEST` that holds anything but `index.html`, `assets`, `docs`, `downloads` and `apt`. It
-always writes the guides. With `--binaries` it also needs the release archives of the version of
+always writes the guides. With `--binaries` it also needs the files of the release of the version of
 the newest `CHANGELOG.md` entry in `dist/`, from
 [`./build.py dist --all` or `dist --download`](#internal-releases), and the apt repository in
-`apt/`, from [`./build.py apt`](#apt-repository); it copies the archives to `DEST/downloads/` with
-a sum file for each, `NAME.sha256` holding the line `sha256sum` writes for it, and the repository
-to `DEST/apt/`. Then it writes the pages. Without `--serve`, every link of the pages is relative, the
+`apt/`, from [`./build.py apt`](#apt-repository); it copies every file of
+that version, the archives, the Windows installers and the Debian packages, to `DEST/downloads/`
+with a sum file for each, `NAME.sha256` holding the line `sha256sum` writes for it, and the
+repository to `DEST/apt/`. Then it writes the pages. Without `--serve`, every link of the pages is relative, the
 landing page is `DEST/index.html`, and the scripts the pages load, Tailwind CSS and those of
 `src/assets/webui/`, are copied to `DEST/assets/`; with `--serve`, the links start at `/`, there is
 no landing page, and the pages link to the index page of `serve` as "All CAs".

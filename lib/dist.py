@@ -1,5 +1,6 @@
 """The release archives of dist/."""
 
+import json
 import os
 import posixpath
 import re
@@ -8,15 +9,14 @@ import sys
 import urllib.error
 import urllib.request
 
-from .context import (CHANGELOG_SUMMARY, CHANGELOG_VERSION, DEB_REVISION, ENV, HOST, HOST_ARCH, ROOT, SRC,
+from .context import (CHANGELOG_SUMMARY, CHANGELOG_VERSION, ENV, HOST, HOST_ARCH, ROOT, SRC,
                       UPSTREAM_VERSION, fail, run, scratch_dir, step, works, written)
 from .deb import DEB_PACKAGES, build_deb
 from .go import PROGRAMS
 from .trust import build_trust
 
-#: The platforms of the release workflow, and the architectures of the Debian packages.
+#: The platforms of the release workflow.
 PLATFORMS = (("linux", "amd64"), ("linux", "arm64"), ("darwin", "arm64"), ("windows", "amd64"), ("windows", "arm64"))
-GOARCH = ("amd64", "arm64")
 
 #: The archives and their programs: simple-ca-lite is in an archive of its own.
 ARCHIVES = (("simple-ca", [program for program in PROGRAMS if program[0] != "simple-ca-lite"]),
@@ -28,29 +28,59 @@ def _archive_file(name, goos, goarch):
     return f"{name}-{UPSTREAM_VERSION}-{goos}-{goarch}{'.zip' if goos == 'windows' else '.tar.gz'}"
 
 
-def _download(version, names, dist_dir):
-    """Download the files of the release of version from GitHub to dist_dir."""
+def _download(selector, dist_dir):
+    """Download every file attached to a release from GitHub to dist_dir: the release selector names, latest
+    for the newest release of GitHub, current for the release of the newest tag of the repository reachable
+    from HEAD, else a version."""
     # The repository of the module src/.
     module = re.search(r"^module (\S+)", (SRC / "go.mod").read_text(encoding="utf-8"), re.M)[1]
     repository = posixpath.dirname(module)
-    if names:
-        step(f"Downloading {len(names)} release files of {version} from GitHub...")
-    for name in names:
-        url = f"https://{repository}/releases/download/{version}/{name}"
+    owner_repo = repository.removeprefix("github.com/")
+    if selector == "latest":
+        url = f"https://api.github.com/repos/{owner_repo}/releases/latest"
+    else:
+        if selector == "current":
+            tag = run("git", "describe", "--tags", "--abbrev=0", "--match", "v[0-9]*", capture=True).strip()
+            # A tag vX.Y.Z-N belongs to the release vX.Y.Z.
+            selector = re.sub(r"^(v\d+\.\d+\.\d+)-\d+$", r"\1", tag)
+        version = selector if selector.startswith("v") else f"v{selector}"
+        url = f"https://api.github.com/repos/{owner_repo}/releases/tags/{version}"
+    try:
+        request = urllib.request.Request(url, headers={"Accept": "application/vnd.github+json"})
+        with urllib.request.urlopen(request, timeout=60) as response:
+            release = json.load(response)
+    except urllib.error.HTTPError as error:
+        fail(f"dist: {url}: {error.code} {error.reason}")
+    except OSError as error:
+        fail(f"dist: {url}: {error}")
+    assets = release["assets"]
+    if not assets:
+        fail(f"dist: the release {release['tag_name']} has no files")
+    step(f"Downloading {len(assets)} release files of {release['tag_name']} from GitHub...")
+    for asset in assets:
+        name = asset["name"]
         try:
-            with urllib.request.urlopen(url, timeout=300) as response:
+            with urllib.request.urlopen(asset["browser_download_url"], timeout=300) as response:
                 data = response.read()
         except urllib.error.HTTPError as error:
-            fail(f"dist: {url}: {error.code} {error.reason}")
+            fail(f"dist: {asset['browser_download_url']}: {error.code} {error.reason}")
         except OSError as error:
-            fail(f"dist: {url}: {error}")
+            fail(f"dist: {asset['browser_download_url']}: {error}")
         (dist_dir / name).write_bytes(data)
         written(f"dist/{name}")
 
 
 def dist(args):
     """Write the release archives, and with --dpkg the Debian packages, to dist/: built, or with --download
-    downloaded from the GitHub release."""
+    downloaded from a GitHub release."""
+    dist_dir = ROOT / "dist"
+    dist_dir.mkdir(parents=True, exist_ok=True)
+
+    # With --download, every file attached to the release it names, and nothing is built.
+    if args.download:
+        _download(args.download, dist_dir)
+        return
+
     if not CHANGELOG_VERSION:
         fail('CHANGELOG.md has no "## x.y.z" entry')
     # The newest entry must be committed, with a clean tree.
@@ -59,17 +89,6 @@ def dist(args):
     if not CHANGELOG_SUMMARY or CHANGELOG_SUMMARY not in run("git", "log", "--format=%s", capture=True).split("\n"):
         fail(f"dist: {CHANGELOG_VERSION} is not released; release it first with ./release.py --no-tag")
     version = f"v{UPSTREAM_VERSION}"
-    dist_dir = ROOT / "dist"
-    dist_dir.mkdir(parents=True, exist_ok=True)
-
-    # With --download, every archive and Debian package of the GitHub release of the programs, vX.Y.Z for an
-    # entry X.Y.Z-N, and nothing is built.
-    if args.download:
-        names = [_archive_file(name, goos, goarch) for goos, goarch in PLATFORMS for name, _ in ARCHIVES]
-        names += [f"{source}_{UPSTREAM_VERSION}-{DEB_REVISION}_{arch}.deb" for arch in GOARCH
-                  for _, source in DEB_PACKAGES]
-        _download(version, names, dist_dir)
-        return
 
     # The platform of the host, or with --all every platform of the release workflow.
     targets = list(PLATFORMS) if args.all_platforms else [(HOST, HOST_ARCH)]

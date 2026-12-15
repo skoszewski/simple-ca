@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.41.1
+
+fix: build.py dist --download takes latest, current or a version and downloads every file attached
+to that GitHub release to dist/, the Windows installers included, and site --binaries puts every
+file of the release in dist/ on the downloads page.
+
+- dist --download RELEASE, and publish --binaries --download RELEASE, list the files of the release
+  through the GitHub API and download all of them, so the Windows installers
+  simple-ca-X.Y.Z-windows-amd64.msi and arm64 are in dist/; RELEASE is latest, the newest release of
+  GitHub, current, the release of the newest tag of the repository, or a version.
+- site --binaries, and publish --binaries, copy every file of the release in dist/, the archives,
+  the Windows installers and the Debian packages, to downloads/ with their sum files, so the
+  downloads page lists them.
+
 ## 1.41.0
 
 feature: simple-ca has the command service, which installs serve and the daily CRLs as the launch
