@@ -99,6 +99,7 @@ var commands = func() []cli.Command {
 			{Name: "list", Summary: "Print the records of the audit log, filtered.", Run: runAuditList},
 		}},
 		{Name: "serve", Summary: "Serve the CA certificates, CRLs, ACME, the signing API and the web pages over HTTP.", Run: runServe},
+		serviceGroup,
 	})
 }()
 

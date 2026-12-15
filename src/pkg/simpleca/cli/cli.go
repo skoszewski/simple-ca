@@ -87,8 +87,9 @@ func CertGroups() []Command {
 	}
 }
 
-// Run runs the command of commands that args name, a group and one of its commands or a command
-// of its own, or prints the usage of the program or of a group, or the version.
+// Run runs the command of commands that args name, a group and one of its commands, the groups
+// inside it to any depth, or a command of its own, or prints the usage of the program or of a
+// group, or the version.
 func Run(commands []Command, args []string) error {
 	if len(args) == 0 {
 		PrintUsage(os.Stderr, commands, nil)
@@ -108,26 +109,31 @@ func Run(commands []Command, args []string) error {
 		PrintUsage(os.Stderr, commands, nil)
 		return ErrUsage
 	}
-	g := &commands[i]
-	if g.Run != nil {
-		return g.Run(args[1:])
+	g, args := &commands[i], args[1:]
+	for g.Run == nil {
+		if len(args) == 0 {
+			PrintUsage(os.Stderr, commands, g)
+			return ErrUsage
+		}
+		switch args[0] {
+		case "-h", "-help", "--help", "help":
+			PrintUsage(os.Stdout, commands, g)
+			return nil
+		}
+		j := slices.IndexFunc(g.Sub, func(c Command) bool { return c.Name == args[0] })
+		if j < 0 {
+			fmt.Fprintf(os.Stderr, "%s %s: unknown command %q\n\n", Program, g.Name, args[0])
+			PrintUsage(os.Stderr, commands, g)
+			return ErrUsage
+		}
+		// A group inside a group is named by its whole path in its usage.
+		next := g.Sub[j]
+		if next.Run == nil {
+			next.Name = g.Name + " " + next.Name
+		}
+		g, args = &next, args[1:]
 	}
-	if len(args) == 1 {
-		PrintUsage(os.Stderr, commands, g)
-		return ErrUsage
-	}
-	switch args[1] {
-	case "-h", "-help", "--help", "help":
-		PrintUsage(os.Stdout, commands, g)
-		return nil
-	}
-	j := slices.IndexFunc(g.Sub, func(c Command) bool { return c.Name == args[1] })
-	if j < 0 {
-		fmt.Fprintf(os.Stderr, "%s %s: unknown command %q\n\n", Program, g.Name, args[1])
-		PrintUsage(os.Stderr, commands, g)
-		return ErrUsage
-	}
-	return g.Sub[j].Run(args[2:])
+	return g.Run(args)
 }
 
 // PrintUsage writes the usage of the program, with the groups and the commands of commands, to w,

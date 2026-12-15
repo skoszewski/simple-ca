@@ -229,6 +229,8 @@ func runLine(args []string) error {
 	switch args[0] {
 	case "serve":
 		return errors.New("serve is not run in the REPL; run simple-ca serve")
+	case "service":
+		return errors.New("service is not run in the REPL; run simple-ca service")
 	case "console":
 		return errors.New("console is not run in the REPL; the session runs already")
 	case "context":

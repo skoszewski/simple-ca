@@ -1099,11 +1099,58 @@ the same script. Both use the layout `2006-01-02 15:04:05` followed by the short
 Token attributes carry their time apart from their text, so token describe and the setup code page
 share one list of attributes and still format the time each for its reader.
 
-## The macOS launch agents are programs of the macOS archive, with their plists in the installer
+## The services of macOS and Windows are commands of simple-ca
 
-The user service of macOS is `simple-ca-macos-install` and `simple-ca-macos-service`, Python programs
-of the `simple-ca` archive for darwin, unpacked beside `simple-ca`, so a user of the archive needs no
-checkout of the repository. Each plist is a template string of the installer, filled with the full
-paths of the executable, the CA directory and the logs, and with the environment variables of the
-options naming files. The installer prefers the `simple-ca` beside itself, since the programs of one
-archive are of one version.
+`simple-ca service macos` and `simple-ca service windows` install `serve` and the daily CRLs, so a
+user of an archive needs no other program: no Python next to the executable on macOS, and no
+script or third-party service wrapper on Windows. The command that installs is the program that
+runs, so the executable of the agents and of the service is the one that ran the command, and the
+programs of one archive are of one version. `cli.Run` walks the groups to any depth for this
+(`service macos install` is a group in a group).
+
+The commands of the other system compile everywhere and refuse at run time. The parsing of their
+options is common code, tested everywhere, and what touches the system is behind a build tag on
+Windows (`service_windows.go`, with a stub for the other systems) or a replaceable `launchctl`
+runner on macOS.
+
+macOS: each plist is a template of the program, filled with the full paths of the executable, the
+CA directory and the logs, and with the environment variables of the options naming files. A test
+compares them with golden files, which are the output of the earlier Python installer.
+
+Windows: the service is registered with the command line `simple-ca.exe serve --ca-dir DIR ARGS`,
+the same a console runs, and `svc.IsWindowsService()` decides in `serve` whether the service
+control manager started it. The service control manager has no environment per service that the
+docs describe, so everything the service needs is on its command line: `--ca-dir`, and
+`--key-password-file` and `--log-file`, which `serve` and `crl create` take for it. The account is
+LocalService, since `serve` needs no rights beyond its CA directory; a password-less account of
+the system keeps a secret out of the registration. The service logs to the Event Log, whose
+source is registered with the message file of EventCreate.exe, since a service has no standard
+error, or with `--log file` to a file. The daily CRLs are a scheduled task run as SYSTEM, the one
+account the task scheduler documents for `schtasks /create` without a password, from an XML
+definition, since the documentation does not say how to quote a program with arguments in `/tr`.
+`serve` reports a wait of 70 seconds when it stops, more than the 60 seconds it waits for its
+requests.
+
+## The Windows installer is an MSI of WiX 5, next to the zip
+
+The release has `simple-ca-X.Y.Z-windows-<arch>.msi` beside the zip, since an MSI is the format an
+administrator deploys, upgrades and removes with the tools of Windows, and the zip needs a script
+to do the same. The MSI registers the service itself with `ServiceInstall`, so it needs no
+`simple-ca.exe` run at installation; the Go installer stays for the options the MSI does not have
+(account, log file, password file). WiX 5.0.2 is pinned: the Open Source Maintenance Fee starts
+with WiX 6 and v7 refuses to run until its EULA is accepted. The WiX schema has no attribute for the
+delayed start and no element for a task of the Task Scheduler, so deferred custom actions run
+`sc.exe config` and `schtasks.exe`; the task of the MSI is a plain daily task without the run
+after a missed start, since a `/tr` string is the only way to give `schtasks` a program with
+arguments without an XML file whose paths the installer would have to write. The CA directory
+`C:\ProgramData\simple-ca` is created by the installer and written to the service as
+`[CADIR].`, since a directory property ends with a backslash that would escape the closing quote.
+The installer is built on Windows alone, by `build.py msi` from the zip of `dist/`, so that the
+installer holds the programs of the archive, and Windows Installer validates it.
+
+The dialogs of the installer are those of `WixUI_InstallDir`, copied into `simple-ca.wxs` with the
+dialog of the CA data folder inserted before `VerifyReadyDlg`: the dialogs of the WiX set cannot be
+rerouted from outside, since a row of the set that sends `InstallDirDlg` to `VerifyReadyDlg` stays
+when another is added. The path check of the set is off (`WIXUI_DONTVALIDATEPATH`), as the
+check is keyed to the folder of the programs alone. The license page shows `LICENSE`, converted to
+RTF by `build.py msi`, so the license text exists once in the repository.

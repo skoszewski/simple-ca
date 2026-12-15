@@ -40,6 +40,8 @@ func startSession(t *testing.T) {
 	t.Helper()
 	cli.Session = true
 	t.Cleanup(func() { cli.Session = false })
+	// The temporary directory is made first, so it is removed after the working directory is restored.
+	t.TempDir()
 	t.Chdir(".")
 }
 
@@ -125,8 +127,9 @@ func TestSessionStart(t *testing.T) {
 	if got := cli.ResolveCADir(""); got != filepath.Join(root, "servers") {
 		t.Fatalf("resolveCADir of the session = %s", got)
 	}
-	if got := cli.ResolveCADir("/other"); got != "/other" {
-		t.Fatalf("resolveCADir with --ca-dir = %s", got)
+	other, _ := filepath.Abs(filepath.FromSlash("/other"))
+	if got := cli.ResolveCADir(other); got != other {
+		t.Fatalf("resolveCADir with --ca-dir = %s, want %s", got, other)
 	}
 
 	// A copy of a CA certificate alone is not a CA.
@@ -315,7 +318,10 @@ func TestOptionNames(t *testing.T) {
 	}
 	stdout, stderr := os.Stdout, os.Stderr
 	os.Stdout, os.Stderr = out, out
-	t.Cleanup(func() { os.Stdout, os.Stderr = stdout, stderr })
+	t.Cleanup(func() {
+		os.Stdout, os.Stderr = stdout, stderr
+		out.Close()
+	})
 	all := map[string][]string{}
 	for _, g := range commands {
 		for _, c := range append(slices.Clone(g.Sub), g) {
@@ -411,7 +417,7 @@ func TestFileHistory(t *testing.T) {
 	if h = loadHistory(); h.Len() != historyLimit {
 		t.Fatalf("history of %d lines kept %d", historyLimit+12, h.Len())
 	}
-	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o600 {
+	if info, err := os.Stat(path); err != nil || runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
 		t.Fatalf("history file: %v %v", err, info)
 	}
 }
@@ -502,6 +508,7 @@ func TestComplete(t *testing.T) {
 }
 
 func TestRunConsole(t *testing.T) {
+	t.TempDir()
 	t.Chdir(".")
 	caDir := newHierarchy(t)
 	root := simpleca.RealDir(caDir)

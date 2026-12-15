@@ -65,6 +65,11 @@ func TestConcurrentCRLs(t *testing.T) {
 	// The CA has made CRL 1, so the next number is 2.
 	readCRL := func() int64 {
 		b, err := os.ReadFile(crlPath)
+		// Windows refuses to open a file in the moment another process replaces it.
+		for try := 0; err != nil && runtime.GOOS == "windows" && try < 1000; try++ {
+			time.Sleep(time.Millisecond)
+			b, err = os.ReadFile(crlPath)
+		}
 		if err != nil {
 			t.Error(err)
 			return 0

@@ -2,11 +2,10 @@
 title: launchd
 ---
 
-The macOS archive of the [releases](https://github.com/skoszewski/simple-ca/releases) holds,
-beside `simple-ca`, two programs for macOS 27 or later: `simple-ca-macos-install`, which writes two
-launch agents, and `simple-ca-macos-service`, which loads and unloads them. A launch agent runs as
-the user who loads it, while that user is logged in, with the `simple-ca` found beside the
-installer, else on the `PATH`:
+`simple-ca service macos` manages two launch agents for macOS 27 or later: `install` writes them,
+`load` and `unload` load and unload them with `launchctl`, and `uninstall` removes them. A launch
+agent runs as the user who loads it, while that user is logged in, with the `simple-ca` that ran
+the command, or the one named by `--executable`:
 
 - the CA in `SIMPLE_CA_DIR`, `$HOME/Library/Application Support/simple-ca` when it is not set;
 - the logs in `$HOME/Library/Logs/simple-ca`;
@@ -15,8 +14,8 @@ installer, else on the `PATH`:
 The agent `pl.waw.koszewscy.simple-ca` runs `serve`:
 
 - `serve --address 0.0.0.0 --port 8080 --webui` with the
-  [token, certificate, audit and secret pages](serve.md), or the arguments of `serve` given to the
-  installer after `--`;
+  [token, certificate, audit and secret pages](serve.md), or the arguments of `serve` given to
+  `install` after `--`;
 - started when the agent is loaded and at every login, and started again 5 seconds after it exits
   with an error; an exit with status 0, as after `SIGTERM`, is not restarted;
 - 70 seconds between `SIGTERM` and `SIGKILL` when it is stopped, more than the 60 seconds
@@ -34,8 +33,7 @@ The CRL is renewed daily, well within `days.crl`, 30 days by default.
 
 ## Installation
 
-1. Unpack the macOS archive to a directory on the `PATH`; the agents run the `simple-ca` of that
-   directory.
+1. Unpack the macOS archive to a directory on the `PATH`; the agents run that `simple-ca`.
 2. Create the CA directory and the CA in it with [`simple-ca ca create`](usage.md#ca-create):
 
    ```sh
@@ -47,18 +45,18 @@ The CRL is renewed daily, well within `days.crl`, 30 days by default.
 3. Install the agents:
 
    ```sh
-   simple-ca-macos-install
+   simple-ca service macos install
    ```
 
    The arguments after `--` are those of `simple-ca serve`, and replace its default ones. To serve
    HTTPS, with the certificate and the key, and the file of the password of an encrypted key:
 
    ```sh
-   simple-ca-macos-install -- --address 0.0.0.0 --port 8443 --webui \
+   simple-ca service macos install -- --address 0.0.0.0 --port 8443 --webui \
      --tls-cert CERT_FILE --tls-key KEY_FILE --tls-key-password-file PASSWORD_FILE
    ```
 
-`simple-ca-macos-install`, for each agent:
+`install`, for each agent:
 
 - sets the executable to the full path of `simple-ca`, a link such as
   `/opt/homebrew/bin/simple-ca` kept as it is;
@@ -71,29 +69,31 @@ the password file is missing.
 
 | Option | Default | |
 | --- | --- | --- |
-| `--executable` | the one beside the installer, else on the `PATH` | the `simple-ca` executable the agents run |
+| `--executable` | the running `simple-ca` | the `simple-ca` executable the agents run |
+| `--ca-dir` | `SIMPLE_CA_DIR`, else `$HOME/Library/Application Support/simple-ca` | the CA directory of the agents |
 | `--log-dir` | `$HOME/Library/Logs/simple-ca` | the directory of `serve.log` and `crl.log`, created when missing |
 | `--key-password-file` | | sets `SIMPLE_CA_KEY_PASSWORD_FILE`, see [Encrypted keys](#encrypted-keys) |
 | `--dest` | `$HOME/Library/LaunchAgents` | the directory the agents are written to |
 
 Other settings, such as the time of the CRLs, are changed in the plists written to
-`$HOME/Library/LaunchAgents`, then the agents are loaded again; `simple-ca-macos-install` writes
-them anew.
+`$HOME/Library/LaunchAgents`, then the agents are loaded again; `install` writes them anew.
 
 ## Managing the agents
 
 ```sh
-simple-ca-macos-service load
+simple-ca service macos load
 ```
 
 ```text
-simple-ca-macos-service load|unload [--dest DIR] [serve] [crl]
+simple-ca service macos load|unload [--dest DIR] [serve] [crl]
+simple-ca service macos uninstall [--dest DIR]
 ```
 
 `load` loads the agents of `$HOME/Library/LaunchAgents` with `launchctl bootstrap gui/UID`, unloading
 an agent loaded already first, and `unload` unloads them with `launchctl bootout`; without `serve`
 or `crl`, both. `bootout` sends `SIGTERM`, so `serve` finishes its requests and logs `serve.stop`.
-An agent stays unloaded until the next `load` or login.
+An agent stays unloaded until the next `load` or login. `uninstall` unloads both agents and removes
+their plists; the logs and the CA stay.
 
 ```sh
 LABEL=pl.waw.koszewscy.simple-ca
@@ -117,8 +117,8 @@ export SIMPLE_CA_KEY_PASSWORD_FILE="$HOME/Library/Application Support/simple-ca-
 
 simple-ca password --output "$SIMPLE_CA_KEY_PASSWORD_FILE"
 simple-ca key encrypt --all
-simple-ca-macos-install --key-password-file "$SIMPLE_CA_KEY_PASSWORD_FILE"
-simple-ca-macos-service load
+simple-ca service macos install --key-password-file "$SIMPLE_CA_KEY_PASSWORD_FILE"
+simple-ca service macos load
 ```
 
 A new CA is created encrypted with `simple-ca ca create --encrypt-key`, which writes the password

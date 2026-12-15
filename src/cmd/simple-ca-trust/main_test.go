@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -119,6 +120,9 @@ func TestLoadCAs(t *testing.T) {
 }
 
 func TestAddListRemove(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the Linux store runs the tools in /usr/bin")
+	}
 	dir := t.TempDir()
 	savedLayouts, savedGOOS, savedStdin := layouts, goos, stdin
 	layouts, goos = []layout{{filepath.Join(t.TempDir(), "missing"), []string{"false"}}, {dir, []string{"true"}}}, "linux"

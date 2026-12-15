@@ -46,11 +46,13 @@ func runCRLCreate(args []string) error {
 	return MakeCRLs(*caDir, *days, *all)
 }
 
-// CRLFlags defines the flags --ca-dir, --days and --all of crl create on fs.
+// CRLFlags defines the flags --ca-dir, --days, --all and --key-password-file of crl create on fs.
 func CRLFlags(fs *flag.FlagSet) (caDir *string, days *int, all *bool) {
-	return fs.String("ca-dir", "", "CA `directory`, root or issuing CA"),
+	caDir, days, all = fs.String("ca-dir", "", "CA `directory`, root or issuing CA"),
 		fs.Int("days", 0, "CRL validity in `days` (default: days.crl of simple-ca.json, else 30)"),
 		fs.Bool("all", false, "generate the CRLs of the root CA of --ca-dir and of all its issuing CAs")
+	KeyPasswordFileFlag(fs)
+	return caDir, days, all
 }
 
 // MakeCRLs writes the CRL of the CA in caDir, resolved by ResolveCADir, or with all those of its

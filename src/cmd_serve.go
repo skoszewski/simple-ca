@@ -44,11 +44,19 @@ import (
 
 // ---- serve ------------------------------------------------------------------
 
+// serviceStream is the stream of the records of serve when the Windows service control manager
+// runs it, the Event Log; nil otherwise.
+var serviceStream func(line string, pairs [][2]string, level slog.Level) error
+
 /*
 runServe runs serve until it fails, or until SIGINT (Ctrl-C) or SIGTERM stops it; the first signal
-stops it as runServeContext does, and a second one during that stop ends the process at once.
+stops it as runServeContext does, and a second one during that stop ends the process at once. As
+a Windows service it runs until the service control manager stops it.
 */
 func runServe(args []string) error {
+	if started, err := runAsService(args, runServeContext); started {
+		return err
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	context.AfterFunc(ctx, func() { stop() })
@@ -72,11 +80,14 @@ func runServeContext(ctx context.Context, args []string) error {
 	tlsKey := fs.String("tls-key", "", "private key of --tls-cert, a PEM `file` (default: $SIMPLE_CA_TLS_KEY)")
 	tlsKeyPassFile := fs.String("tls-key-password-file", "", "`file` with the password of an encrypted --tls-key, which is not that of the CA keys\n"+
 		"(default: $SIMPLE_CA_TLS_KEY_PASSWORD_FILE, else $SIMPLE_CA_TLS_KEY_PASSWORD)")
+	cli.KeyPasswordFileFlag(fs)
 	site := fs.String("site", "", "the `site` of the guides, the downloads and the apt repository: the directory ./build.py\n"+
 		"site --serve wrote, served at /docs/, /downloads/ and /apt/, or the http:// or https://\n"+
 		"address of the site on another web server, which the pages link (default: serve.site of\n"+
 		"simple-ca.json)")
 	logRequests := fs.Bool("request-log", false, "log each request (default: serve.request_log of simple-ca.json)")
+	logFile := fs.String("log-file", "", "append the records of serve to this `file` in place of the standard error, the systemd\n"+
+		"journal or the Windows Event Log")
 	webui := fs.Bool("webui", false, "serve the token page at /tokens/, the certificate page at /certificates/, the\n"+
 		"audit page at /audit/ and the secret page at /secrets/")
 	var proxies []string
@@ -175,10 +186,24 @@ func runServeContext(ctx context.Context, args []string) error {
 		requestLog = *logRequests
 	}
 
-	// Every record of serve, of its log and the audit, goes to the systemd journal it runs under,
-	// else to stderr, as the lines of TextHandler; so do the lines of the log package.
+	// Every record of serve, of its log and the audit, goes to --log-file, else to the Windows
+	// Event Log it runs under as a service, else to the systemd journal it runs under, else to
+	// stderr, as the lines of TextHandler; so do the lines of the log package.
 	simpleca.LogStream = streamStderr
-	if journalConnected() {
+	switch {
+	case *logFile != "":
+		f, err := os.OpenFile(*logFile, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o640)
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+		simpleca.LogStream = func(line string, _ [][2]string, _ slog.Level) error {
+			_, err := f.WriteString(line)
+			return err
+		}
+	case serviceStream != nil:
+		simpleca.LogStream = serviceStream
+	case journalConnected():
 		simpleca.LogStream = streamJournal
 	}
 	slog.SetDefault(slog.New(streamHandler{}))

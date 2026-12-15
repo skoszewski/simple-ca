@@ -34,6 +34,7 @@ import (
 	"regexp"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -363,11 +364,11 @@ func TestLoadTokens(t *testing.T) {
 	if err := os.WriteFile(path, []byte(`{"tokens": [`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := LoadTokens(dir); err == nil || !strings.Contains(err.Error(), path) {
+	if _, err := LoadTokens(dir); err == nil || !strings.Contains(err.Error(), strconv.Quote(path)) {
 		t.Fatalf("LoadTokens of bad JSON: %v, want an error naming the file", err)
 	}
 
-	if err := Update(dir, func(*TokensDB) error { return nil }); err == nil || !strings.Contains(err.Error(), path) {
+	if err := Update(dir, func(*TokensDB) error { return nil }); err == nil || !strings.Contains(err.Error(), strconv.Quote(path)) {
 		t.Fatalf("Update of bad JSON: %v, want an error naming the file", err)
 	}
 	if err := os.Remove(path); err != nil {

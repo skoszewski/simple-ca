@@ -29,6 +29,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -229,7 +230,7 @@ func TestEncryptKeyFile(t *testing.T) {
 		if err != nil || len(b) != 32 {
 			t.Fatalf("password file: %q, %v, want 32 characters", b, err)
 		}
-		if fi, err := os.Stat(file); err != nil || fi.Mode().Perm() != 0o600 {
+		if fi, err := os.Stat(file); err != nil || runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600 {
 			t.Errorf("password file mode: %v, want 0600", fi.Mode().Perm())
 		}
 
@@ -287,7 +288,7 @@ func TestPassword(t *testing.T) {
 	if err != nil || len(b) != 32 {
 		t.Errorf("password file: %q, %v, want 32 characters", b, err)
 	}
-	if fi, err := os.Stat(file); err != nil || fi.Mode().Perm() != 0o600 {
+	if fi, err := os.Stat(file); err != nil || runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600 {
 		t.Errorf("password file mode: %v, want 0600", fi.Mode().Perm())
 	}
 	if err := run([]string{"password", "--output", file}); err == nil {

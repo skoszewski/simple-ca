@@ -117,7 +117,6 @@ jobs:
                 > "$GITHUB_WORKSPACE/trust/macos/Sources/simple-ca-trust/Version.swift"
               python3 "$GITHUB_WORKSPACE/build.py" trust "darwin/$GOARCH"
               cp "$GITHUB_WORKSPACE/bin/simple-ca-trust-darwin-$GOARCH" "$RUNNER_TEMP/pack/simple-ca-trust"
-              cp "$GITHUB_WORKSPACE"/macos/simple-ca-macos-* "$RUNNER_TEMP/pack/"
               ;;
             windows)
               python3 "$GITHUB_WORKSPACE/build.py" trust "windows/$GOARCH"
@@ -146,6 +145,44 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           path: dist/${{ steps.build.outputs.lite_archive }}
+          archive: false
+          if-no-files-found: error
+
+  # The Windows installers, built from the Windows archives of the build job on a Windows runner, which
+  # validates them.
+  msi:
+    needs: [check, build]
+    runs-on: windows-latest
+    strategy:
+      matrix:
+        arch: [amd64, arm64]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.x"
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          pattern: simple-ca-[0-9]*-windows-${{ matrix.arch }}.zip
+          merge-multiple: true
+          skip-decompress: true
+      - name: WiX
+        run: dotnet tool install --global wix --version 5.0.2
+      - name: Installer
+        id: msi
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          python build.py msi $env:ARCH
+          $msi = (Get-ChildItem dist/*.msi).Name
+          "msi=$msi" >> $env:GITHUB_OUTPUT
+      - uses: actions/upload-artifact@v7
+        with:
+          path: dist/${{ steps.msi.outputs.msi }}
           archive: false
           if-no-files-found: error
 
@@ -190,7 +227,7 @@ jobs:
           if-no-files-found: error
 
   release:
-    needs: [check, build, deb]
+    needs: [check, build, msi, deb]
     runs-on: ubuntu-latest
     permissions:
       contents: write

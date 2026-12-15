@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  The launch agent of simple-ca serve on macOS, run as the user who loads it while that user is
+  logged in, with the arguments given to simple-ca service macos install after --. It is restarted 5
+  seconds after it fails, and has 70 seconds to finish its requests when it is stopped. Written by
+  simple-ca service macos install, see docs/launchd.md.
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>pl.waw.koszewscy.simple-ca</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/local/bin/simple-ca</string>
+    <string>serve</string>
+    <string>--address</string>
+    <string>127.0.0.1</string>
+    <string>--port</string>
+    <string>8443</string>
+    <string>--webui</string>
+    <string>--request-log</string>
+  </array>
+  <key>KeepAlive</key>
+  <dict>
+    <key>SuccessfulExit</key>
+    <false/>
+  </dict>
+  <key>ThrottleInterval</key>
+  <integer>5</integer>
+  <key>ExitTimeOut</key>
+  <integer>70</integer>
+  <key>StandardOutPath</key>
+  <string>/Users/test/Library/Logs/simple-ca/serve.log</string>
+  <key>StandardErrorPath</key>
+  <string>/Users/test/Library/Logs/simple-ca/serve.log</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>SIMPLE_CA_DIR</key>
+    <string>/Users/test/Library/Application Support/simple-ca</string>
+    <key>SIMPLE_CA_KEY_PASSWORD_FILE</key>
+    <string>/Users/test/simple-ca-key-password</string>
+  </dict>
+</dict>
+</plist>

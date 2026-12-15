@@ -58,6 +58,9 @@ func TestRun(t *testing.T) {
 	commands := []Command{
 		{Name: "grp", Summary: "A group.", Sub: []Command{{Name: "cmd", Summary: "A command.", Run: command("grp cmd")}}},
 		{Name: "solo", Summary: "A command outside a group.", Run: command("solo")},
+		{Name: "outer", Summary: "A group of groups.", Sub: []Command{
+			{Name: "inner", Summary: "A group in a group.", Sub: []Command{{Name: "leaf", Summary: "A command.", Run: command("outer inner leaf")}}},
+		}},
 	}
 	for _, c := range []struct {
 		args []string
@@ -73,6 +76,11 @@ func TestRun(t *testing.T) {
 		{[]string{"grp", "--help"}, nil, "", nil},
 		{[]string{"grp", "cmd", "a", "b"}, nil, "grp cmd", []string{"a", "b"}},
 		{[]string{"solo", "--x"}, nil, "solo", []string{"--x"}},
+		{[]string{"outer"}, ErrUsage, "", nil},
+		{[]string{"outer", "inner"}, ErrUsage, "", nil},
+		{[]string{"outer", "inner", "nosuch"}, ErrUsage, "", nil},
+		{[]string{"outer", "inner", "--help"}, nil, "", nil},
+		{[]string{"outer", "inner", "leaf", "a"}, nil, "outer inner leaf", []string{"a"}},
 	} {
 		ran, got = "", nil
 		if err := Run(commands, c.args); !errors.Is(err, c.want) || ran != c.ran || !slices.Equal(got, c.got) {
@@ -114,6 +122,13 @@ func TestPrintUsage(t *testing.T) {
 	if !strings.HasPrefix(b.String(), "Usage: other-ca GROUP COMMAND [options] [ARGS]\n       other-ca password [options]\n       other-ca --extra\n\n") {
 		t.Errorf("usage with UsageLines:\n%s", b.String())
 	}
+	// A group inside a group is listed under its path.
+	nested := Command{Name: "outer inner", Summary: "A group in a group.", Sub: []Command{{Name: "leaf", Summary: "A command."}}}
+	b.Reset()
+	PrintUsage(&b, nil, &nested)
+	if !strings.HasPrefix(b.String(), "Usage: other-ca outer inner COMMAND [options] [ARGS]\n") || !strings.Contains(b.String(), "  leaf ") {
+		t.Errorf("usage of a group in a group:\n%s", b.String())
+	}
 	groups := CertGroups()
 	b.Reset()
 	PrintUsage(&b, groups, &groups[0])
@@ -139,20 +154,25 @@ func TestResolveCADir(t *testing.T) {
 			t.Errorf("ResolveCADir without a value: %q, want the working directory %q", got, want)
 		}
 	}
-	t.Setenv("SIMPLE_CA_DIR", "/env/ca")
-	if got := ResolveCADir(""); got != "/env/ca" {
-		t.Errorf("ResolveCADir with SIMPLE_CA_DIR: %q, want /env/ca", got)
+	abs := func(p string) string {
+		a, _ := filepath.Abs(filepath.FromSlash(p))
+		return a
 	}
-	session = "/session/ca"
-	if got := ResolveCADir(""); got != "/session/ca" {
-		t.Errorf("ResolveCADir in a session: %q, want /session/ca", got)
+	envDir, sessionDir, flagDir := abs("/env/ca"), abs("/session/ca"), abs("/flag/ca")
+	t.Setenv("SIMPLE_CA_DIR", envDir)
+	if got := ResolveCADir(""); got != envDir {
+		t.Errorf("ResolveCADir with SIMPLE_CA_DIR: %q, want %s", got, envDir)
 	}
-	if got := ResolveCADir("/flag/ca"); got != "/flag/ca" {
-		t.Errorf("ResolveCADir with --ca-dir: %q, want /flag/ca", got)
+	session = sessionDir
+	if got := ResolveCADir(""); got != sessionDir {
+		t.Errorf("ResolveCADir in a session: %q, want %s", got, sessionDir)
+	}
+	if got := ResolveCADir(flagDir); got != flagDir {
+		t.Errorf("ResolveCADir with --ca-dir: %q, want %s", got, flagDir)
 	}
 	SessionCADir = nil
-	if got := ResolveCADir(""); got != "/env/ca" {
-		t.Errorf("ResolveCADir without sessions: %q, want /env/ca", got)
+	if got := ResolveCADir(""); got != envDir {
+		t.Errorf("ResolveCADir without sessions: %q, want %s", got, envDir)
 	}
 
 	// A CA directory that is a symbolic link, or is reached through one, is resolved first.

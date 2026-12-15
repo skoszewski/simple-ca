@@ -92,7 +92,10 @@ command of its own;
 - [Trust stores](docs/trust.md) - `simple-ca-trust`, which adds the CAs to the trust store of
   Windows, macOS or Linux.
 - [systemd](docs/systemd.md) - units for `serve` and the daily CRLs.
-- [launchd](docs/launchd.md) - macOS launch agents for `serve` and the daily CRLs.
+- [launchd](docs/launchd.md) - macOS launch agents for `serve` and the daily CRLs, with `simple-ca
+  service macos`.
+- [Windows service](docs/windows-service.md) - the Windows service of `serve` and the daily CRL
+  task, with `simple-ca service windows`.
 - [Docker](docs/docker.md) - the container image.
 - [Simple CA Lite](docs/simple-ca-lite.md) - `simple-ca-lite`, the `ca`, `cert`, `crl` and
   `key` commands of `simple-ca` alone, in a program and a Debian package of their own.

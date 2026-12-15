@@ -65,6 +65,7 @@ var randomParts = []struct {
 
 // normalize returns text with the random parts, and the directory work of its run, replaced.
 func normalize(text, work string) string {
+	text = strings.ReplaceAll(text, strings.ReplaceAll(work, `\`, `\\`), "WORK")
 	text = strings.ReplaceAll(text, work, "WORK")
 	for _, p := range randomParts {
 		text = p.re.ReplaceAllString(text, p.with)

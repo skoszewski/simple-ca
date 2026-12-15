@@ -1,5 +1,32 @@
 # Changelog
 
+## 1.41.0
+
+feature: simple-ca has the command service, which installs serve and the daily CRLs as the launch
+agents of macOS, replacing the Python programs of the macOS archive, and as a Windows service with a
+scheduled task, and the release has a Windows installer with a license page and the choice of the
+program and CA folders.
+
+- simple-ca service macos install, uninstall, load and unload manage the launch agents of serve and
+  of the daily CRLs; they have the options of the earlier simple-ca-macos-install and
+  simple-ca-macos-service, install has --ca-dir too, and uninstall unloads the agents and removes
+  their files. The programs simple-ca-macos-install and simple-ca-macos-service are no longer in the
+  macOS archive.
+- simple-ca service windows install registers serve as the Windows service simple-ca, started
+  automatically, run as LocalService or --account, restarted 5 seconds after it fails, logging to
+  the Windows Event Log or with --log file to serve.log, and the scheduled task simple-ca-crl of the
+  daily CRLs; uninstall removes them. See docs/windows-service.md.
+- serve runs as a Windows service when the service control manager starts it, and stops when the
+  service stops or the system shuts down.
+- serve takes --log-file, which appends its records to a file, and serve and crl create
+  take --key-password-file, the counterpart of SIMPLE_CA_KEY_PASSWORD_FILE.
+- The groups of the commands of simple-ca may be nested, as in service macos install.
+- The release has the Windows installers simple-ca-X.Y.Z-windows-amd64.msi and arm64, which show the
+  MIT license and let the user choose the folder of the programs and the CA directory, and install
+  the programs, the PATH entry, the service and the CRL task; build.py msi writes them on Windows
+  with WiX 5.0.2, and the release workflow builds them on a Windows runner.
+- token describe takes an argument with a Windows path separator as a file.
+
 ## 1.40.2
 
 fix: the help, messages, prompts and documentation call the password of the private keys a password,

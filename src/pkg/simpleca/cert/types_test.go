@@ -28,6 +28,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -107,7 +108,7 @@ func TestConfigCertTypesRefused(t *testing.T) {
 			t.Fatal(err)
 		}
 		if _, err := Types(cfg); err == nil || !strings.Contains(err.Error(), c.want) ||
-			!strings.Contains(err.Error(), cfg.Path) {
+			!strings.Contains(err.Error(), strconv.Quote(cfg.Path)) {
 			t.Errorf("CertTypes of %s: %v, want an error with %q", c.types, err, c.want)
 		}
 	}

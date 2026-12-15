@@ -6,6 +6,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/pem"
+	"errors"
 	"io"
 	"log"
 	"log/slog"
@@ -168,6 +169,11 @@ func TestRunHTTPServerRefusals(t *testing.T) {
 	}
 	defer busy.Close()
 	busyPort := busy.Addr().(*net.TCPAddr).Port
+	_, busyErr := net.Listen("tcp", busy.Addr().String())
+	var opErr *net.OpError
+	if !errors.As(busyErr, &opErr) {
+		t.Fatalf("a second listener on the busy port: %v, want a net.OpError", busyErr)
+	}
 	never := func(string) { t.Error("the server listens, want a refusal") }
 
 	for _, c := range []struct {
@@ -179,7 +185,7 @@ func TestRunHTTPServerRefusals(t *testing.T) {
 		{"empty address", "", 8080, "", "", "--address must not be empty"},
 		{"port 0", "127.0.0.1", 0, "", "", "--port must be from 1 to 65535, got 0"},
 		{"port 65536", "127.0.0.1", 65536, "", "", "--port must be from 1 to 65535, got 65536"},
-		{"port in use", "127.0.0.1", busyPort, "", "", "address already in use"},
+		{"port in use", "127.0.0.1", busyPort, "", "", opErr.Err.Error()},
 		{"missing certificate", "127.0.0.1", srvFreePort(t), filepath.Join(dir, "missing.pem"), keyFile, "missing.pem"},
 		{"no CERTIFICATE block", "127.0.0.1", srvFreePort(t), noBlock, keyFile, "no CERTIFICATE PEM block in"},
 		{"bad certificate", "127.0.0.1", srvFreePort(t), badCert, keyFile, strconv.Quote(badCert) + ": "},

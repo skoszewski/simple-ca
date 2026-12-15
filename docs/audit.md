@@ -119,9 +119,11 @@ journalctl -u simple-ca SIMPLE_CA_ACTOR=deploy -o verbose
 `$JOURNAL_STREAM` tells, and the standard error otherwise. Without the journal, the record goes
 to the standard error.
 
-The journal exists on Linux alone. On macOS and Windows, and in containers, `serve` writes the
-standard error. The commands write the file alone on every platform, so their records do not
-mix with their output.
+The journal exists on Linux alone. On macOS, and in containers, `serve` writes the standard
+error. As a [Windows service](windows-service.md#log), `serve` writes each record to the Windows
+Event Log, the source `simple-ca`, as Information, Warning or Error, or with `--log file` to
+`serve.log`; `serve --log-file FILE` writes the records to a file on any system. The commands write
+the file alone on every platform, so their records do not mix with their output.
 
 ## audit list
 

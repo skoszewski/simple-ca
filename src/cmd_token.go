@@ -298,7 +298,7 @@ func runTokenList(args []string) error {
 func runTokenDescribe(args []string) error {
 	fs := cli.NewFlagSet("token describe", "[NAME | FILE]",
 		"Prints the attributes of the token NAME of the CA in --ca-dir, or of the JWT in FILE, a name\n"+
-			"with a . or a /, or on the standard input with --stdin, whose signature is checked with the\n"+
+			"with a . or a path separator, or on the standard input with --stdin, whose signature is checked with the\n"+
 			"CA of --ca-dir or with the CAs of --ca-bundle, or which the serve of --ca-url describes, or,\n"+
 			"with --local, whose signature is checked with the JWKS of the CA of --ca-url.")
 	caDir := fs.String("ca-dir", "", "CA `directory`, root or issuing CA")
@@ -311,9 +311,9 @@ func runTokenDescribe(args []string) error {
 	if err != nil {
 		return err
 	}
-	// An argument with a . or a / is the file of a JWT, any other the name of a token.
+	// An argument with a . or a path separator is the file of a JWT, any other the name of a token.
 	var tokenFile string
-	if len(rest) == 1 && strings.ContainsAny(rest[0], "./") {
+	if len(rest) == 1 && strings.ContainsAny(rest[0], "./"+string(filepath.Separator)) {
 		tokenFile, rest = rest[0], nil
 	}
 	switch {

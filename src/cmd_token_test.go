@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -330,7 +331,7 @@ func TestTokenDescribeRenew(t *testing.T) {
 		{[]string{"describe", "--ca-bundle", jwtFile, jwtFile}, "no PEM or DER certificate"},
 		{[]string{"describe", "--ca-dir", servers, "nosuch"}, `token "nosuch" not found in`},
 		{[]string{"describe", "--ca-dir", t.TempDir(), "web-deploy"}, "CA certificate not found in"},
-		{[]string{"describe", filepath.Join(t.TempDir(), "missing")}, "no such file"},
+		{[]string{"describe", filepath.Join(t.TempDir(), "missing")}, syscall.ENOENT.Error()},
 		{[]string{"renew", "--ca-dir", servers, "--otc-valid", "30", "web-deploy"}, "--otc-valid and --otc-network need --otc"},
 		{[]string{"renew", "--ca-dir", servers, "nosuch"}, "nosuch"},
 	} {

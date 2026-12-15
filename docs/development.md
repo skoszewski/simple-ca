@@ -355,6 +355,20 @@ and the newest `simple-ca-lite` one of `dist/` into `bin/`, or into `DIR` when g
 created when missing, overwriting the files there, and fails when `dist/` holds no archive for the
 host.
 
+```sh
+./build.py msi [amd64|arm64]  # write the Windows installer of the archive of dist/, on Windows
+```
+
+`./build.py msi` writes `dist/simple-ca-X.Y.Z-windows-<arch>.msi` from `packaging/windows/simple-ca.wxs`
+and the programs of `simple-ca-X.Y.Z-windows-<arch>.zip` of `dist/`, and removes the older
+installers of the architecture from `dist/`. It runs on Windows alone, since Windows Installer
+validates the installer, and needs the .NET SDK 6 or later and the WiX tool 5.0.2, which has no
+fee, from `dotnet tool install --global wix --version 5.0.2`; it adds the extensions
+`WixToolset.Util.wixext` and `WixToolset.UI.wixext` itself, and writes `LICENSE` as the RTF file of
+the license page. The release workflow builds both installers on a Windows runner
+and adds them to the release. See [Windows service](windows-service.md#installer) for what the
+installer does.
+
 `--all` writes the archives of every platform of the workflow, `linux` and `windows` for `amd64`
 and `arm64`, and `darwin` for `arm64`, and `--dpkg` the Debian packages `X.Y.Z-1`, or `X.Y.Z-N`
 for an entry `X.Y.Z-N`, whether the entry is tagged or not. How they are built depends on the host:

@@ -63,6 +63,9 @@ def _parser():
     dist.add_argument("--download", action="store_true",
                       help="download the archives of every platform and the Debian packages of the release from "
                            "GitHub instead of building")
+    msi = action(actions, "msi", "write the Windows installer of the archive of dist/ to dist/, on Windows with WiX")
+    msi.add_argument("arch", nargs="?", choices=("amd64", "arm64"), default="amd64", metavar="ARCH",
+                     help="amd64 or arm64 (default: amd64)")
     install = action(actions, "install", "unpack the newest archives of dist/ over bin/ or another directory")
     install.add_argument("directory", nargs="?", metavar="DIR", help="the directory of the programs (default: bin/)")
     apt = action(actions, "apt", "build the signed apt repository with docker", context, key, passphrase)

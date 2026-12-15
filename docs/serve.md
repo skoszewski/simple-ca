@@ -11,11 +11,14 @@ certificate chain and its key, it serves HTTPS instead, as [ACME](acme.md) clien
 certificate can be one of the CA itself. Without them, `SIMPLE_CA_TLS_CERT` and
 `SIMPLE_CA_TLS_KEY` name the two files; either way, the two are given together. When the key or
 a CA key is [encrypted](usage.md#encrypted-private-keys), `serve` gets the password at start,
-from `SIMPLE_CA_KEY_PASSWORD` or `SIMPLE_CA_KEY_PASSWORD_FILE`, else at the prompt of its
-terminal, and does not start without it. The TLS key has a password of its own, since its
+from `SIMPLE_CA_KEY_PASSWORD`, else the file of `--key-password-file` or
+`SIMPLE_CA_KEY_PASSWORD_FILE`, else at the prompt of its terminal, and does not start without it
+(`crl create` takes `--key-password-file` too). The TLS key has a password of its own, since its
 certificate may not be one of the CA: `--tls-key-password-file`, else
 `SIMPLE_CA_TLS_KEY_PASSWORD_FILE`, else `SIMPLE_CA_TLS_KEY_PASSWORD`, else the prompt; the
-password of the CA keys is never used for it. With `--site`, it serves the guides of `simple-ca`, the
+password of the CA keys is never used for it. `serve` writes its records to the standard error, or
+to the systemd journal it runs under, or as a [Windows service](windows-service.md) to the Windows
+Event Log; with `--log-file FILE`, it appends them to the file instead. With `--site`, it serves the guides of `simple-ca`, the
 release archives and the apt repository of a [site](#site), or links to them on another web server.
 
 Over HTTPS, the key exchange is the default of Go's `crypto/tls`, which includes the hybrid
@@ -221,7 +224,7 @@ simple-ca serve --ca-dir /tmp/ca --address 0.0.0.0 --port 8080
 ## Stopping serve
 
 Ctrl-C (`SIGINT`) and `SIGTERM`, which `systemctl stop` sends, stop `serve`; on Windows, Ctrl-C and
-Ctrl-Break do. It closes its port at once and waits up to 60 seconds for
+Ctrl-Break do, and so does the stop of its [service](windows-service.md). It closes its port at once and waits up to 60 seconds for
 the requests in progress, then for the ACME challenge validations it started and for a removal of
 expired tokens in progress, logs `serve.stop` and exits with status 0. Requests still running after
 60 seconds are cut off, and `serve` exits with an error. A second Ctrl-C while it waits ends it at

@@ -93,9 +93,6 @@ def dist(args):
                 for name, package in programs:
                     run("go", "build", "-trimpath", "-ldflags", f"-X main.buildVersion={version}", "-o",
                         pack / f"{name}{exe}", package, env={**ENV, "GOOS": goos, "GOARCH": goarch})
-                if archive_name == "simple-ca" and goos == "darwin":
-                    for script in sorted((ROOT / "macos").iterdir()):
-                        shutil.copy(script, pack)
                 if archive_name == "simple-ca":
                     if (goos == "darwin" and HOST != "darwin") or (goos == "windows" and not dotnet):
                         how = "on macOS only" if goos == "darwin" else "with dotnet"

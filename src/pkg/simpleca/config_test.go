@@ -28,6 +28,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -56,7 +57,7 @@ func TestLoadConfigRefusesUnknownSettings(t *testing.T) {
 		"types:\n  device:\n    key_usage: [digitalSignature]\n",
 	} {
 		writeConfig(t, dir, settings)
-		if _, err := LoadConfig(dir); err == nil || !strings.Contains(err.Error(), filepath.Join(dir, ConfigFile)) {
+		if _, err := LoadConfig(dir); err == nil || !strings.Contains(err.Error(), strconv.Quote(filepath.Join(dir, ConfigFile))) {
 			t.Errorf("LoadConfig of %q: %v, want an error naming the file", settings, err)
 		}
 	}
@@ -229,7 +230,7 @@ func TestClaims(t *testing.T) {
 	}
 	for _, settings := range []string{`{"oidc": {"user_claim": "email"}}`, `{"oidc": {"roles_claim": 5}}`} {
 		writeConfig(t, dir, settings)
-		if _, err := LoadConfig(dir); err == nil || !strings.Contains(err.Error(), filepath.Join(dir, ConfigFile)) {
+		if _, err := LoadConfig(dir); err == nil || !strings.Contains(err.Error(), strconv.Quote(filepath.Join(dir, ConfigFile))) {
 			t.Errorf("LoadConfig of %s: %v, want an error naming the file", settings, err)
 		}
 	}

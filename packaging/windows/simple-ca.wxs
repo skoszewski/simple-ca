@@ -1,0 +1,147 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs" xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
+  <Package Name="simple-ca" Manufacturer="Slawomir Koszewski" Version="$(Version)"
+           UpgradeCode="31F6F935-DE19-4AD4-ACDE-9266597B45B7" Scope="perMachine">
+    <MajorUpgrade DowngradeErrorMessage="A newer version of simple-ca is installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <!-- CADIR, SERVEARGS: the CA directory and the arguments of serve of the service and of the CRL task. -->
+    <Property Id="SERVEARGS" Value="--address 0.0.0.0 --port 8080 --webui" Secure="yes" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="simple-ca" />
+    </StandardDirectory>
+    <StandardDirectory Id="CommonAppDataFolder">
+      <Directory Id="CADIR" Name="simple-ca">
+        <Component Id="CADirectory" Guid="69B1E76B-D9A1-4F8B-A476-B5FDAC10079D">
+          <CreateFolder />
+        </Component>
+      </Directory>
+    </StandardDirectory>
+
+    <ComponentGroup Id="Programs" Directory="INSTALLFOLDER">
+      <Component Id="SimpleCa" Guid="*">
+        <File Id="SimpleCaExe" Source="$(Programs)\simple-ca.exe" KeyPath="yes" />
+        <ServiceInstall Id="SimpleCaService" Name="simple-ca" DisplayName="simple-ca"
+                        Description="Serves the certificates and CRLs, the signing API, ACME and the web pages of simple-ca."
+                        Type="ownProcess" Start="auto" ErrorControl="normal" Account="NT AUTHORITY\LocalService"
+                        Arguments="serve --ca-dir &quot;[CADIR].&quot; [SERVEARGS]">
+          <util:ServiceConfig FirstFailureActionType="restart" SecondFailureActionType="restart"
+                              ThirdFailureActionType="restart" RestartServiceDelayInSeconds="5" ResetPeriodInDays="1" />
+        </ServiceInstall>
+        <Environment Id="PathEntry" Name="PATH" Value="[INSTALLFOLDER]" Action="set" Part="last" System="yes" />
+        <ServiceControl Id="SimpleCaServiceControl" Name="simple-ca" Stop="both" Remove="uninstall" Wait="yes" />
+        <util:EventSource Name="simple-ca" Log="Application" EventMessageFile="%SystemRoot%\System32\EventCreate.exe"
+                          SupportsErrors="yes" SupportsWarnings="yes" SupportsInformationals="yes" />
+      </Component>
+      <Component Id="RequestCert" Guid="*">
+        <File Source="$(Programs)\request-cert.exe" KeyPath="yes" />
+      </Component>
+      <Component Id="TokenSetup" Guid="*">
+        <File Source="$(Programs)\token-setup.exe" KeyPath="yes" />
+      </Component>
+      <Component Id="RequestToken" Guid="*">
+        <File Source="$(Programs)\request-token.exe" KeyPath="yes" />
+      </Component>
+      <Component Id="SimpleCaWif" Guid="*">
+        <File Source="$(Programs)\simple-ca-wif.exe" KeyPath="yes" />
+      </Component>
+      <Component Id="SimpleCaConvert" Guid="*">
+        <File Source="$(Programs)\simple-ca-convert.exe" KeyPath="yes" />
+      </Component>
+      <Component Id="SimpleCaTrust" Guid="*">
+        <File Source="$(Programs)\simple-ca-trust.exe" KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+
+    <!-- The service starts after the other services, and the daily CRLs are a task of the Task Scheduler. -->
+    <CustomAction Id="DelayedStart" Directory="SystemFolder" Execute="deferred" Impersonate="no" Return="check"
+                  ExeCommand="&quot;[SystemFolder]sc.exe&quot; config simple-ca start= delayed-auto" />
+    <CustomAction Id="CreateCrlTask" Directory="SystemFolder" Execute="deferred" Impersonate="no" Return="check"
+                  ExeCommand="&quot;[SystemFolder]schtasks.exe&quot; /create /tn simple-ca-crl /sc daily /st 03:15 /ru system /f /tr &quot;\&quot;[INSTALLFOLDER]simple-ca.exe\&quot; crl create --all --ca-dir \&quot;[CADIR].\&quot;&quot;" />
+    <CustomAction Id="DeleteCrlTask" Directory="SystemFolder" Execute="deferred" Impersonate="no" Return="ignore"
+                  ExeCommand="&quot;[SystemFolder]schtasks.exe&quot; /delete /tn simple-ca-crl /f" />
+    <InstallExecuteSequence>
+      <Custom Action="DelayedStart" After="InstallServices" Condition="NOT REMOVE" />
+      <Custom Action="CreateCrlTask" After="DelayedStart" Condition="NOT REMOVE" />
+      <Custom Action="DeleteCrlTask" Before="RemoveFiles" Condition="REMOVE=&quot;ALL&quot;" />
+    </InstallExecuteSequence>
+
+    <!-- The dialogs of WixUI_InstallDir: the license, the folder of the programs, and the folder of the CA. -->
+    <Property Id="WIXUI_INSTALLDIR" Value="INSTALLFOLDER" />
+    <Property Id="WIXUI_CADIR" Value="CADIR" />
+    <Property Id="WIXUI_DONTVALIDATEPATH" Value="1" />
+    <UI Id="SimpleCaUI">
+      <TextStyle Id="WixUI_Font_Normal" FaceName="Tahoma" Size="8" />
+      <TextStyle Id="WixUI_Font_Bigger" FaceName="Tahoma" Size="12" />
+      <TextStyle Id="WixUI_Font_Title" FaceName="Tahoma" Size="9" Bold="yes" />
+      <Property Id="DefaultUIFont" Value="WixUI_Font_Normal" />
+
+      <DialogRef Id="BrowseDlg" />
+      <DialogRef Id="DiskCostDlg" />
+      <DialogRef Id="ErrorDlg" />
+      <DialogRef Id="FatalError" />
+      <DialogRef Id="FilesInUse" />
+      <DialogRef Id="MsiRMFilesInUse" />
+      <DialogRef Id="PrepareDlg" />
+      <DialogRef Id="ProgressDlg" />
+      <DialogRef Id="ResumeDlg" />
+      <DialogRef Id="UserExit" />
+
+      <Dialog Id="CaDirDlg" Width="370" Height="270" Title="!(loc.InstallDirDlg_Title)">
+        <Control Id="Next" Type="PushButton" X="236" Y="243" Width="56" Height="17" Default="yes" Text="!(loc.WixUINext)" />
+        <Control Id="Back" Type="PushButton" X="180" Y="243" Width="56" Height="17" Text="!(loc.WixUIBack)" />
+        <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Cancel="yes" Text="!(loc.WixUICancel)">
+          <Publish Event="SpawnDialog" Value="CancelDlg" />
+        </Control>
+        <Control Id="Description" Type="Text" X="25" Y="23" Width="280" Height="15" Transparent="yes" NoPrefix="yes"
+                 Text="The CA and its logs are kept there; the installer creates the folder and does not remove it." />
+        <Control Id="Title" Type="Text" X="15" Y="6" Width="200" Height="15" Transparent="yes" NoPrefix="yes"
+                 Text="{\WixUI_Font_Title}CA Data Folder" />
+        <Control Id="BannerBitmap" Type="Bitmap" X="0" Y="0" Width="370" Height="44" TabSkip="no" Text="!(loc.InstallDirDlgBannerBitmap)" />
+        <Control Id="BannerLine" Type="Line" X="0" Y="44" Width="370" Height="0" />
+        <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="370" Height="0" />
+        <Control Id="FolderLabel" Type="Text" X="20" Y="60" Width="290" Height="30" NoPrefix="yes"
+                 Text="Store the CA directory of the simple-ca service and of its CRL task in:" />
+        <Control Id="Folder" Type="PathEdit" X="20" Y="100" Width="320" Height="18" Property="WIXUI_CADIR" Indirect="yes" />
+        <Control Id="ChangeFolder" Type="PushButton" X="20" Y="120" Width="56" Height="17" Text="!(loc.InstallDirDlgChange)" />
+      </Dialog>
+
+      <Publish Dialog="ExitDialog" Control="Finish" Event="EndDialog" Value="Return" Order="999" />
+
+      <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="LicenseAgreementDlg" Condition="NOT Installed" />
+      <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="VerifyReadyDlg" Condition="Installed AND PATCH" />
+
+      <Publish Dialog="LicenseAgreementDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg" />
+      <Publish Dialog="LicenseAgreementDlg" Control="Next" Event="NewDialog" Value="InstallDirDlg" Condition="LicenseAccepted = &quot;1&quot;" />
+
+      <Publish Dialog="InstallDirDlg" Control="Back" Event="NewDialog" Value="LicenseAgreementDlg" />
+      <Publish Dialog="InstallDirDlg" Control="Next" Event="SetTargetPath" Value="[WIXUI_INSTALLDIR]" Order="1" />
+      <Publish Dialog="InstallDirDlg" Control="Next" Event="NewDialog" Value="CaDirDlg" Order="2" />
+      <Publish Dialog="InstallDirDlg" Control="ChangeFolder" Property="_BrowseProperty" Value="[WIXUI_INSTALLDIR]" Order="1" />
+      <Publish Dialog="InstallDirDlg" Control="ChangeFolder" Event="SpawnDialog" Value="BrowseDlg" Order="2" />
+
+      <Publish Dialog="CaDirDlg" Control="Back" Event="NewDialog" Value="InstallDirDlg" />
+      <Publish Dialog="CaDirDlg" Control="Next" Event="SetTargetPath" Value="[WIXUI_CADIR]" Order="1" />
+      <Publish Dialog="CaDirDlg" Control="Next" Event="NewDialog" Value="VerifyReadyDlg" Order="2" />
+      <Publish Dialog="CaDirDlg" Control="ChangeFolder" Property="_BrowseProperty" Value="[WIXUI_CADIR]" Order="1" />
+      <Publish Dialog="CaDirDlg" Control="ChangeFolder" Event="SpawnDialog" Value="BrowseDlg" Order="2" />
+
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="CaDirDlg" Order="1" Condition="NOT Installed" />
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="MaintenanceTypeDlg" Order="2" Condition="Installed AND NOT PATCH" />
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg" Order="2" Condition="Installed AND PATCH" />
+
+      <Publish Dialog="MaintenanceWelcomeDlg" Control="Next" Event="NewDialog" Value="MaintenanceTypeDlg" />
+      <Publish Dialog="MaintenanceTypeDlg" Control="RepairButton" Event="NewDialog" Value="VerifyReadyDlg" />
+      <Publish Dialog="MaintenanceTypeDlg" Control="RemoveButton" Event="NewDialog" Value="VerifyReadyDlg" />
+      <Publish Dialog="MaintenanceTypeDlg" Control="Back" Event="NewDialog" Value="MaintenanceWelcomeDlg" />
+
+      <Property Id="ARPNOMODIFY" Value="1" />
+    </UI>
+    <UIRef Id="WixUI_Common" />
+
+    <Feature Id="Main" Title="simple-ca" Level="1">
+      <ComponentGroupRef Id="Programs" />
+      <ComponentRef Id="CADirectory" />
+    </Feature>
+  </Package>
+</Wix>

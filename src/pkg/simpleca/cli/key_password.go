@@ -23,12 +23,23 @@
 package cli
 
 import (
+	"flag"
 	"fmt"
 	"os"
 
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca"
 	"golang.org/x/term"
 )
+
+// KeyPasswordFileFlag defines the flag --key-password-file of fs, which names the file of the
+// password of the CA keys in place of $SIMPLE_CA_KEY_PASSWORD_FILE.
+func KeyPasswordFileFlag(fs *flag.FlagSet) {
+	fs.Func("key-password-file", "`file` with the password of encrypted CA keys\n"+
+		"(default: $SIMPLE_CA_KEY_PASSWORD_FILE, else $SIMPLE_CA_KEY_PASSWORD)", func(s string) error {
+		simpleca.SetKeyPasswordFile(s)
+		return nil
+	})
+}
 
 // init lets simpleca.KeyPassword read the password of the private keys from a terminal.
 func init() {

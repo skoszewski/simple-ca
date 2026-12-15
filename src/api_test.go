@@ -24,6 +24,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -53,7 +54,7 @@ func TestTokens(t *testing.T) {
 		t.Fatalf("token %q is not a JWT", token)
 	}
 	info, err := os.Stat(filepath.Join(caDir, tokens.TokensFile))
-	if err != nil || info.Mode().Perm() != 0o600 {
+	if err != nil || runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
 		t.Fatalf("%s: %v, mode %v, want 0600", tokens.TokensFile, err, info.Mode().Perm())
 	}
 	db, err := tokens.LoadTokens(caDir)

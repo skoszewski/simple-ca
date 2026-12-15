@@ -185,6 +185,21 @@ func TestKeyPassword(t *testing.T) {
 	}
 	t.Setenv("SIMPLE_CA_KEY_PASSWORD_FILE", "")
 
+	// The file of SetKeyPasswordFile is read in place of that of the variable.
+	t.Setenv("SIMPLE_CA_KEY_PASSWORD_FILE", file("variable", "from-variable\n"))
+	SetKeyPasswordFile(file("option", "from-option\n"))
+	t.Cleanup(func() { SetKeyPasswordFile("") })
+	if pass, err := KeyPassword(false); err != nil || pass != "from-option" {
+		t.Errorf("KeyPassword with SetKeyPasswordFile: %q, %v, want from-option", pass, err)
+	}
+	forget()
+	SetKeyPasswordFile("")
+	if pass, err := KeyPassword(false); err != nil || pass != "from-variable" {
+		t.Errorf("KeyPassword without SetKeyPasswordFile: %q, %v, want from-variable", pass, err)
+	}
+	forget()
+	t.Setenv("SIMPLE_CA_KEY_PASSWORD_FILE", "")
+
 	// The prompt is asked with tty alone, and its password is kept.
 	var prompts []string
 	answer, answerErr := []byte("typed"), error(nil)

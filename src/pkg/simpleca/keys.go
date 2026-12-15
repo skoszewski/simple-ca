@@ -60,23 +60,30 @@ var ErrNoPassword = errors.New("no password for private keys; set SIMPLE_CA_KEY_
 // unechoed, failing with ErrNoPassword without one; KeyPassword prompts only when it is set.
 var PromptPassword func(prompt string) ([]byte, error)
 
-// keyPassword is the password of the private keys once KeyPassword has read it.
+// keyPassword is the password of the private keys once KeyPassword has read it, and
+// keyPasswordFile the file SetKeyPasswordFile named.
 var (
-	keyPassword   string
-	keyPasswordMu sync.Mutex
+	keyPassword     string
+	keyPasswordFile string
+	keyPasswordMu   sync.Mutex
 )
 
 // KeyPassword returns the password of the private keys: $SIMPLE_CA_KEY_PASSWORD, else the
-// file named by $SIMPLE_CA_KEY_PASSWORD_FILE without its line end, else, with tty, one that
-// PromptPassword reads; it fails with ErrNoPassword when none gives it.
+// file of SetKeyPasswordFile, else the file named by $SIMPLE_CA_KEY_PASSWORD_FILE, without its
+// line end, else, with tty, one that PromptPassword reads; it fails with ErrNoPassword when none
+// gives it.
 func KeyPassword(tty bool) (string, error) {
 	keyPasswordMu.Lock()
 	defer keyPasswordMu.Unlock()
 	if keyPassword != "" {
 		return keyPassword, nil
 	}
+	file := keyPasswordFile
+	if file == "" {
+		file = os.Getenv("SIMPLE_CA_KEY_PASSWORD_FILE")
+	}
 	pass, err := readPassword("SIMPLE_CA_KEY_PASSWORD", "SIMPLE_CA_KEY_PASSWORD_FILE",
-		os.Getenv("SIMPLE_CA_KEY_PASSWORD_FILE"), "Password for private keys: ", tty, ErrNoPassword)
+		file, "Password for private keys: ", tty, ErrNoPassword)
 	if err != nil {
 		return "", err
 	}
@@ -138,6 +145,14 @@ func readPassword(envName, fileVar, file, prompt string, tty bool, none error) (
 		return string(b), nil
 	}
 	return "", none
+}
+
+// SetKeyPasswordFile makes file, when it is not empty, the file KeyPassword reads the password
+// of the private keys from, in place of $SIMPLE_CA_KEY_PASSWORD_FILE.
+func SetKeyPasswordFile(file string) {
+	keyPasswordMu.Lock()
+	defer keyPasswordMu.Unlock()
+	keyPasswordFile = file
 }
 
 // SetKeyPassword makes pass the password of the private keys that KeyPassword returns.

@@ -29,6 +29,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -130,7 +131,7 @@ func TestReadConfigRefused(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			path := writeFile(t, dir, "app.env", tc.data)
 			_, got, err := ReadConfig(path)
-			if err == nil || !strings.Contains(err.Error(), tc.message) || !strings.Contains(err.Error(), path) {
+			if err == nil || !strings.Contains(err.Error(), tc.message) || !strings.Contains(err.Error(), path) && !strings.Contains(err.Error(), strconv.Quote(path)) {
 				t.Errorf("error %v, want one with %q and the path", err, tc.message)
 			}
 			if got != "" {
