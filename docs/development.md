@@ -122,7 +122,7 @@ REGISTRY=registry.example.com
 ### Public release of the site
 
 The GitHub workflow must have published the release before `dist` runs. `dist --download current`
-downloads the archives, the Windows installers and the packages of every platform from that release and builds nothing,
+downloads the archives, the installers and the packages of every platform from that release and builds nothing,
 so any host does it.
 
 ```sh
@@ -370,6 +370,16 @@ validates the installer, and needs the .NET SDK and the WiX tool 7.0.1, from
 workflow builds both installers on a Windows runner and adds them to the release. See
 [Windows service](windows-service.md#installer) for what the installer does.
 
+```sh
+./build.py pkg                # write the macOS installer of the archive of dist/, on macOS
+```
+
+`./build.py pkg` writes `dist/simple-ca-X.Y.Z-darwin-arm64.pkg` from the programs of
+`simple-ca-X.Y.Z-darwin-arm64.tar.gz` of `dist/` and the files of `packaging/macos/`, with `pkgbuild`
+and `productbuild` of macOS, and removes the older installers from `dist/`. The package is not
+signed and needs no Apple developer account. The release workflow builds it on a macOS runner and
+adds it to the release. See [launchd](launchd.md#installer-package) for what the installer does.
+
 ### WiX and its EULA
 
 **Read this before building the Windows installer.** The official binary releases of WiX 7 are
@@ -403,8 +413,8 @@ for an entry `X.Y.Z-N`, whether the entry is tagged or not. How they are built d
   packages as on macOS.
 
 `--download RELEASE` builds nothing: it downloads every file attached to a GitHub release, listed
-by the GitHub API, where the release workflow published the archives, the Windows installers and
-the Debian packages, so any host does it. `RELEASE` is `latest`, the newest release of GitHub;
+by the GitHub API, where the release workflow published the archives, the installers and the Debian
+packages, so any host does it. `RELEASE` is `latest`, the newest release of GitHub;
 `current`, the release of the newest `v` tag of the repository reachable from `HEAD`, where a tag
 `vX.Y.Z-N` belongs to the release `vX.Y.Z`; or a version such as `1.41.0` or `v1.41.0`. It fails
 when the release does not exist or has no file.
@@ -423,7 +433,7 @@ always writes the guides. With `--binaries` it also needs the files of the relea
 the newest `CHANGELOG.md` entry in `dist/`, from
 [`./build.py dist --all` or `dist --download`](#internal-releases), and the apt repository in
 `apt/`, from [`./build.py apt`](#apt-repository); it copies every file of
-that version, the archives, the Windows installers and the Debian packages, to `DEST/downloads/`
+that version, the archives, the installers and the Debian packages, to `DEST/downloads/`
 with a sum file for each, `NAME.sha256` holding the line `sha256sum` writes for it, and the
 repository to `DEST/apt/`. Then it writes the pages. Without `--serve`, every link of the pages is relative, the
 landing page is `DEST/index.html`, and the scripts the pages load, Tailwind CSS and those of

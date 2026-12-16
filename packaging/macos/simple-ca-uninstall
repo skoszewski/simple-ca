@@ -1,0 +1,23 @@
+#!/bin/sh
+# Removes the programs of the simple-ca installer package and its receipt; the launch agents, their logs
+# and the CA directory stay.
+set -eu
+
+id=pl.waw.koszewscy.simple-ca
+
+if [ "$(id -u)" -ne 0 ]; then
+    echo "run it as root: sudo simple-ca-uninstall" >&2
+    exit 1
+fi
+if ! files="$(pkgutil --only-files --files "$id")"; then
+    echo "the package $id is not installed" >&2
+    exit 1
+fi
+
+# The receipt names the files relative to the install location.
+printf '%s\n' "$files" | while IFS= read -r file; do
+    rm -f "/usr/local/bin/$file"
+done
+pkgutil --forget "$id"
+
+echo "simple-ca is removed. The launch agents and the CA directory are not touched."

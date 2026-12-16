@@ -6,6 +6,7 @@
 #   simple-ca-convert and simple-ca-trust, versioned with the release, in one archive,
 #   simple-ca-X.Y.Z-<goos>-<goarch>.tar.gz, .zip for Windows, and simple-ca-lite in its own,
 #   simple-ca-lite-X.Y.Z-<goos>-<goarch>.tar.gz, .zip for Windows.
+# - pkg: the macOS installer of ./build.py pkg, unsigned, simple-ca-X.Y.Z-darwin-arm64.pkg.
 # - deb: the Debian packages of ./build.py deb for amd64 and arm64, each on a runner of its
 #   architecture, simple-ca_X.Y.Z-N_<arch>.deb and simple-ca-lite_X.Y.Z-N_<arch>.deb, N being 1
 #   for a tag vX.Y.Z.
@@ -189,6 +190,32 @@ jobs:
           archive: false
           if-no-files-found: error
 
+  # The macOS installer, unsigned, built from the macOS archive of the build job.
+  pkg:
+    needs: [check, build]
+    runs-on: xcode-27
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.x"
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          pattern: simple-ca-[0-9]*-darwin-arm64.tar.gz
+          merge-multiple: true
+          skip-decompress: true
+      - name: Installer
+        id: pkg
+        run: |
+          python3 build.py pkg
+          echo "pkg=$(cd dist && ls *.pkg)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7
+        with:
+          path: dist/${{ steps.pkg.outputs.pkg }}
+          archive: false
+          if-no-files-found: error
+
   deb:
     needs: check
     runs-on: ${{ matrix.runner }}
@@ -230,7 +257,7 @@ jobs:
           if-no-files-found: error
 
   release:
-    needs: [check, build, msi, deb]
+    needs: [check, build, msi, pkg, deb]
     runs-on: ubuntu-latest
     permissions:
       contents: write

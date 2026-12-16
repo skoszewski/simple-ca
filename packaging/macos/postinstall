@@ -1,0 +1,14 @@
+#!/bin/sh
+# Restarts the serve launch agent of every logged-in user who has it loaded, on an installation to the
+# running system; kickstart -k stops serve with SIGTERM and starts the installed program.
+
+[ "$3" = / ] || exit 0
+
+dscl . -list /Users UniqueID | while read -r user uid; do
+    [ "$uid" -ge 501 ] || continue
+    target="gui/$uid/pl.waw.koszewscy.simple-ca"
+    launchctl print "$target" > /dev/null 2>&1 || continue
+    launchctl kickstart -k "$target" < /dev/null || echo "simple-ca: serve of $user was not restarted" >&2
+done
+
+exit 0

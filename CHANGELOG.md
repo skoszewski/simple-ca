@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.41.5
+
+fix: the releases have an unsigned macOS installer of the programs.
+
+- The releases have simple-ca-X.Y.Z-darwin-arm64.pkg, an unsigned installer for Apple silicon and
+  macOS 15 or later, which installs the programs to /usr/local/bin and creates no launch agents.
+- An upgrade with the installer replaces the programs and restarts serve where its launch agent is
+  loaded.
+- The installer adds simple-ca-uninstall, which removes the programs and keeps the launch agents and
+  the CA directory.
+- ./build.py pkg writes the installer from the macOS archive of dist/, on macOS.
+
 ## 1.41.4
 
 fix: the documentation, the Claude skill and the help of serve --tls-key-password-file match the

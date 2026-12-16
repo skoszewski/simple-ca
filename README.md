@@ -25,6 +25,9 @@ machine from anywhere, `simple-ca-trust`, which adds
 the CAs to the trust store, and `simple-ca-convert`, which converts a CA directory of
 `openssl ca`. `simple-ca-lite`, with the certificate commands alone, has an
 archive of its own, `simple-ca-lite-X.Y.Z-<goos>-<goarch>.tar.gz`.
+The releases also have installers, for [Windows](docs/windows-service.md#installer) and for
+[macOS](docs/launchd.md#installer-package).
+
 With Go installed:
 
 ```sh

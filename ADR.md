@@ -1164,3 +1164,21 @@ rerouted from outside, since a row of the set that sends `InstallDirDlg` to `Ver
 when another is added. The events of the OK button of `BrowseDlg` belong to the set and are part of
 the copy. The license page shows `LICENSE`, converted to
 RTF by `build.py msi`, so the license text exists once in the repository.
+
+## The macOS installer is an unsigned pkg of pkgbuild and productbuild
+
+The release has `simple-ca-X.Y.Z-darwin-arm64.pkg` beside the archive, built by `build.py pkg` from
+that archive, so that it holds the same programs. It is not signed with a Developer ID, which needs
+a membership of the Apple Developer Program; Gatekeeper asks once, as SmartScreen does for the
+unsigned MSI. The minimum is macOS 15, which `simple-ca-trust` needs.
+
+The launch agents belong to a user and Installer runs as root, so the package installs programs
+alone and `simple-ca service macos install` stays a step of the user. An upgrade restarts `serve`
+with `launchctl kickstart -k`, which stops it with SIGTERM, waits for it and starts it again, also
+though `serve` exits with 0 on SIGTERM and `KeepAlive` would not restart it; `bootout` and
+`bootstrap` would leave the agent unloaded when the second fails. The postinstall script tries
+every local user, since a `gui` domain exists for each logged-in one, also with fast user
+switching and with `installer` run over SSH.
+
+macOS has no uninstaller of packages, so the package installs `simple-ca-uninstall`, which removes
+the files its receipt lists and keeps no list of its own.

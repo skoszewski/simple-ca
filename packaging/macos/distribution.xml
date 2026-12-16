@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<installer-gui-script minSpecVersion="2">
+  <title>simple-ca @VERSION@</title>
+  <license file="LICENSE.txt" mime-type="text/plain"/>
+  <options customize="never" require-scripts="false" hostArchitectures="arm64"/>
+  <domains enable_anywhere="false" enable_currentUserHome="false" enable_localSystem="true"/>
+  <volume-check>
+    <allowed-os-versions>
+      <os-version min="15.0"/>
+    </allowed-os-versions>
+  </volume-check>
+  <choices-outline>
+    <line choice="simple-ca"/>
+  </choices-outline>
+  <choice id="simple-ca" visible="false" title="simple-ca" description="The programs of simple-ca.">
+    <pkg-ref id="pl.waw.koszewscy.simple-ca"/>
+  </choice>
+  <pkg-ref id="pl.waw.koszewscy.simple-ca" version="@VERSION@" onConclusion="none">simple-ca.pkg</pkg-ref>
+</installer-gui-script>

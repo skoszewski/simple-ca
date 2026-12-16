@@ -31,9 +31,37 @@ CAs:
 
 The CRL is renewed daily, well within `days.crl`, 30 days by default.
 
+## Installer package
+
+The releases have the installer `simple-ca-X.Y.Z-darwin-arm64.pkg`, for Macs with Apple silicon and
+macOS 15 or later. It shows the MIT license and installs the programs of the macOS archive, and
+`simple-ca-uninstall`, to `/usr/local/bin`. It creates and loads no launch agents.
+
+The package is not signed, so macOS blocks one downloaded with a browser when it is opened. Allow
+it with Open Anyway in System Settings > Privacy & Security, or install it in a terminal:
+
+```sh
+sudo installer -pkg simple-ca-X.Y.Z-darwin-arm64.pkg -target /
+```
+
+The package of a later release replaces the programs, and restarts `serve` where its launch agent
+is loaded. It changes nothing else: the launch agents, their logs and the CA directory stay as they
+are.
+
+To remove simple-ca, remove the launch agents first, as their user, and then the programs:
+
+```sh
+simple-ca service macos uninstall
+```
+
+```sh
+sudo simple-ca-uninstall
+```
+
 ## Installation
 
-1. Unpack the macOS archive to a directory on the `PATH`; the agents run that `simple-ca`.
+1. Install the package, or unpack the macOS archive to a directory on the `PATH`; the agents run
+   that `simple-ca`.
 2. Create the CA directory and the CA in it with [`simple-ca ca create`](usage.md#ca-create):
 
    ```sh
