@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.41.2
+
+fix: on Windows a command or serve waits for a lock of the CA directory that another writer is
+releasing, instead of failing with "Access is denied".
+
+- simple-ca is built with simple-storage 0.2.1, which has the Windows fix of the lock files.
+
 ## 1.41.1
 
 fix: build.py dist --download takes latest, current or a version and downloads every file attached

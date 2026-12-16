@@ -3,7 +3,7 @@ module github.com/skoszewski/simple-ca/src
 go 1.27.3
 
 require (
-	github.com/skoszewski/simple-storage v0.2.0
+	github.com/skoszewski/simple-storage v0.2.1
 	golang.org/x/sys v0.49.0
 	golang.org/x/term v0.47.0
 	software.sslmate.com/src/go-pkcs12 v0.7.4
