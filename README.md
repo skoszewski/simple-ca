@@ -31,8 +31,6 @@ With Go installed:
 go install github.com/skoszewski/simple-ca/src@latest
 ```
 
-An executable installed with `go install` has no `/help/` page of `serve`; the releases have it.
-
 `./build.py deb` builds a Debian package with the programs and the systemd units, installed with
 `dpkg -i`, and the releases hold it for amd64 and arm64;
 [systemd](docs/systemd.md#debian-package) describes it.
@@ -58,9 +56,8 @@ openssl verify -CAfile /tmp/ca/ca_bundle.pem /tmp/ca/web_cert.pem
 simple-ca serve --ca-dir /tmp/ca
 ```
 
-The commands are in groups, `ca`, `cert`, `crl`, `token`, `key` and `audit`, and `serve` is a
-command of its own;
-`simple-ca -h` lists them.
+The commands are in groups, `ca`, `cert`, `crl`, `token`, `secret`, `key`, `audit` and `service`,
+and `serve`, `password` and `console` are commands of their own; `simple-ca -h` lists them.
 
 ## Documentation
 

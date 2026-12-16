@@ -152,7 +152,7 @@ or `./build.py trust <goos>/<goarch>` for another platform the host's toolchains
 
 ```sh
 # Linux, with Go
-go build -o simple-ca-trust ./cmd/simple-ca-trust
+go -C src build -o ../simple-ca-trust ./cmd/simple-ca-trust
 
 # macOS 15 or later, with Swift 6.4 or later
 swift build -c release --package-path trust/macos

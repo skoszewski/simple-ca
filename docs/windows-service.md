@@ -31,9 +31,17 @@ service and the task as `simple-ca service windows install` does, with the CA da
 creates empty, and the arguments `--address 0.0.0.0 --port 8080 --webui`. A silent installation
 (`/qn`) takes the folders from the properties `INSTALLFOLDER` and `CADIR`, which end with a
 backslash. It does not start the service, since the CA does not
-exist yet: continue with steps 2 to 4 of [Installation](#installation), the `icacls` command
-included, and start the service. The properties of the installer, given to `msiexec` as
-`NAME=value`:
+exist yet. In an elevated PowerShell opened after the installation, create the CA in the CA data
+folder, let the service and the task use the folder, and start the service:
+
+```powershell
+$env:SIMPLE_CA_DIR = "$env:ProgramData\simple-ca"
+simple-ca ca create "My CA"
+icacls $env:SIMPLE_CA_DIR /grant "NT AUTHORITY\LocalService:(OI)(CI)M" "NT AUTHORITY\SYSTEM:(OI)(CI)F"
+Start-Service simple-ca
+```
+
+The properties of the installer, given to `msiexec` as `NAME=value`:
 
 | Property | Default | |
 | --- | --- | --- |
@@ -42,7 +50,7 @@ included, and start the service. The properties of the installer, given to `msie
 | `SERVEARGS` | `--address 0.0.0.0 --port 8080 --webui` | the arguments of `simple-ca serve` of the service |
 
 ```bat
-msiexec /i simple-ca-X.Y.Z-windows-amd64.msi /qn /l*v install.log SERVEARGS="--address 127.0.0.1 --port 8443"
+msiexec /i simple-ca-X.Y.Z-windows-amd64.msi /qn /l*v install.log SERVEARGS="--address 0.0.0.0 --port 8443 --webui --tls-cert C:\path\to\cert.pem --tls-key C:\path\to\key.pem"
 ```
 
 A later installer stops the service, replaces the programs in their folder and starts the service.

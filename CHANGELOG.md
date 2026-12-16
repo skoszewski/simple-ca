@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.41.4
+
+fix: the documentation, the Claude skill and the help of serve --tls-key-password-file match the
+behavior of the programs.
+
+- The msiexec example with SERVEARGS in the Windows service documentation sets the TLS certificate
+  and key of serve, and the steps after the installer create the CA and start the service that the
+  installer registered.
+- The documentation and the help of serve state that SIMPLE_CA_TLS_KEY_PASSWORD comes before a
+  password file of the TLS key and is not given with one.
+- The documentation lists secrets among the reserved issuing CA names, request-cert among the via
+  values of the audit log and every command group of simple-ca, and describes the takeover of a
+  PID-only lock file, the journal PRIORITY values and the /help/ page of a go install build.
+- The examples create the CA directory before ca create, run go in src/, state which token-setup
+  accepts a URL with a path, and use X.Y.Z in the package and archive names.
+- The development guide lists all programs of the builds and of the release archives, and the output
+  of a refused build.py command line.
+- The simple-ca skill names what makes a CA directory, when token-setup stores the token in a file
+  and the --yes option of simple-ca-convert.
+
 ## 1.41.3
 
 fix: an upgrade with the Windows installer replaces only the programs and keeps the configuration of

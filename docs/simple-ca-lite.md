@@ -25,7 +25,7 @@ platform, `simple-ca-lite-X.Y.Z-<goos>-<goarch>.tar.gz`, a `.zip` for Windows, w
 `simple-ca-lite` alone, which goes on the `PATH`:
 
 ```sh
-VERSION=1.18.0
+VERSION=X.Y.Z
 PLATFORM=linux-amd64
 
 tar -xzf "simple-ca-lite-$VERSION-$PLATFORM.tar.gz"
@@ -39,7 +39,7 @@ and this guide, in `/usr/share/doc/simple-ca-lite/`, and has no systemd units an
 user:
 
 ```sh
-DEB=simple-ca-lite_1.18.0-1_amd64.deb
+DEB=simple-ca-lite_X.Y.Z-1_amd64.deb
 
 sudo dpkg -i "$DEB"
 ```

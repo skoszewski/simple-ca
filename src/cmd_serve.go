@@ -79,7 +79,8 @@ func runServeContext(ctx context.Context, args []string) error {
 	tlsCert := fs.String("tls-cert", "", "serve HTTPS with the certificate chain in this PEM `file` (default: $SIMPLE_CA_TLS_CERT)")
 	tlsKey := fs.String("tls-key", "", "private key of --tls-cert, a PEM `file` (default: $SIMPLE_CA_TLS_KEY)")
 	tlsKeyPassFile := fs.String("tls-key-password-file", "", "`file` with the password of an encrypted --tls-key, which is not that of the CA keys\n"+
-		"(default: $SIMPLE_CA_TLS_KEY_PASSWORD_FILE, else $SIMPLE_CA_TLS_KEY_PASSWORD)")
+		"(default: $SIMPLE_CA_TLS_KEY_PASSWORD_FILE; $SIMPLE_CA_TLS_KEY_PASSWORD holds the password itself,\n"+
+		"and is not given with a file)")
 	cli.KeyPasswordFileFlag(fs)
 	site := fs.String("site", "", "the `site` of the guides, the downloads and the apt repository: the directory ./build.py\n"+
 		"site --serve wrote, served at /docs/, /downloads/ and /apt/, or the http:// or https://\n"+

@@ -28,8 +28,9 @@ The records have these keys:
 
 - `ca` - the issuing CA, `/` for the root CA, in every record;
 - `via` - how the change was made: `cli`, `api` (the signing API), `form` (the signing form),
-  `webui` (the token and certificate pages), `acme`, `oidc`, `setup` (a setup code exchanged),
-  or `serve` (its own removal of expired tokens);
+  `webui` (the token and certificate pages, and "Get my certificate"), `request-cert` (a user
+  certificate of `request-cert --oidc` or `--oidc-device`), `acme`, `oidc`, `setup` (a setup code
+  exchanged), or `serve` (its own removal of expired tokens);
 - `actor` - who made it: the user of the operating system for `cli`, the token for `api`,
   `form` and `webui`, the account for `acme`, the user for `oidc`, and the token set up for
   `setup`; `serve` writes none for its own removal of expired tokens;

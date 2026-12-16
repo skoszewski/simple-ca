@@ -184,8 +184,8 @@ the same CA directory while `serve` runs, such as `token create`, `cert revoke` 
 a write waits 10 seconds for a lock that is held, and the error names the process and host that
 hold it. The directory is for the processes of one host, not for a file share.
 A lock file whose process is gone, as one that was killed, is taken over at once: its operating
-system lock was released when the process ended. So is a lock file that holds the PID alone, left
-by an earlier version. The file system needs to support these locks; where it refuses them, a lock
+system lock was released when the process ended. A lock file that holds the PID alone, left by an
+earlier version, is taken over once it is older than 10 seconds. The file system needs to support these locks; where it refuses them, a lock
 file counts as held while its process runs on the same host.
 
 The CA directory may be a symbolic link: `--ca-dir`, `SIMPLE_CA_DIR` or the working directory is

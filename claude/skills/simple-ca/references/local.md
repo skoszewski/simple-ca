@@ -299,10 +299,10 @@ its next certificate starts an empty `certificates-db.json` and its next CRL lis
 earlier revocations. Convert it before any other command:
 
 ```sh
-simple-ca-convert [--ca-dir DIR]
+simple-ca-convert [--ca-dir DIR] [--yes]
 ```
 
-It writes `certificates-db.json` and `crl-db.json` for the CA directory and its issuing CAs,
+It asks before it converts, and without a terminal it stops unless `--yes` is given. It writes `certificates-db.json` and `crl-db.json` for the CA directory and its issuing CAs,
 renames `index.txt`, `index.txt.attr` and `crlnumber` to `NAME.converted`, and removes
 `openssl.cnf`. It comes with the `simple-ca` package and release archive, not with
 `simple-ca-lite`. Stop `serve` and the timer of `crl create` first, so that nothing writes the

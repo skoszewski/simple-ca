@@ -139,12 +139,12 @@ export SIMPLE_CA_GPG_PASSPHRASE_FILE=$HOME/.config/simple-ca/apt-signing-key.pas
 
 ```sh
 ./build.py                    # build simple-ca, request-cert, token-setup, request-token,
-                               # simple-ca-wif and simple-ca-lite for the host, and
-                               # simple-ca-trust on Linux
+                               # simple-ca-wif, simple-ca-lite and simple-ca-convert for
+                               # the host, and simple-ca-trust on Linux
 ./build.py build linux/arm64  # build simple-ca-linux-arm64, request-cert-linux-arm64,
                                # token-setup-linux-arm64, request-token-linux-arm64,
-                               # simple-ca-wif-linux-arm64, simple-ca-lite-linux-arm64 and
-                               # simple-ca-trust-linux-arm64
+                               # simple-ca-wif-linux-arm64, simple-ca-lite-linux-arm64,
+                               # simple-ca-convert-linux-arm64 and simple-ca-trust-linux-arm64
 ./build.py test               # run the tests
 ./build.py test --docker      # run the tests in the image of src/Dockerfile.test
 ./build.py check              # check formatting, vet and run the tests
@@ -164,7 +164,7 @@ still checks the guides, the formatting and `go vet` on the host.
 
 Every action of `./build.py` prints each step it takes on stderr, such as
 `Building dist/simple-ca-1.7.0-linux-amd64.tar.gz...`, and the files it writes on stdout. A
-refused command line prints its reason before the usage and exits with 2, and a failed command
+refused command line prints the usage, then its reason, and exits with 2, and a failed command
 names the command and its exit status.
 
 While the newest `CHANGELOG.md` entry is not tagged, `build`, and `trust` for `linux/*`, build
@@ -332,13 +332,13 @@ PLATFORMS=linux/amd64,linux/arm64
                                # write the archives of an internal release for the host, or with
                                # --all for every platform, to dist/, and with --dpkg the Debian
                                # packages
-./build.py dist --download current   # download every file of a release: latest, current or 1.41.0
-                               # of the GitHub release to dist/
+./build.py dist --download current   # download every file of a GitHub release to dist/:
+                               # latest, current or a version such as 1.41.0
 ```
 
 `./build.py dist` writes the archives the release workflow builds for the platform of the host
 to `dist/`, for an internal release of [release.py --no-tag](#releasing):
-`simple-ca-X.Y.Z-<goos>-<goarch>.tar.gz` with the six programs, and
+`simple-ca-X.Y.Z-<goos>-<goarch>.tar.gz` with the seven programs, `simple-ca-trust` included, and
 `simple-ca-lite-X.Y.Z-<goos>-<goarch>.tar.gz` with `simple-ca-lite`, each a `.zip` on Windows,
 built as the workflow builds them and versioned `vX.Y.Z` of the newest `CHANGELOG.md` entry,
 `X.Y.Z` also for an entry `X.Y.Z-N`. It
@@ -471,8 +471,8 @@ tag. The workflow:
   Windows version for `windows/amd64` and `windows/arm64`, running on the installed .NET
   runtime;
 - packs each into the archive of its platform, `simple-ca-X.Y.Z-<goos>-<goarch>.tar.gz`, a `.zip`
-  for Windows, with `simple-ca`, `request-cert`, `token-setup`, `request-token` and
-  `simple-ca-wif`, and beside it the archive of `simple-ca-lite` alone,
+  for Windows, with `simple-ca`, `request-cert`, `token-setup`, `request-token`, `simple-ca-wif`,
+  `simple-ca-convert` and `simple-ca-trust`, and beside it the archive of `simple-ca-lite` alone,
   `simple-ca-lite-X.Y.Z-<goos>-<goarch>.tar.gz`, a `.zip` for Windows;
 - builds the Debian packages with `./build.py deb` for amd64 and arm64, each on a runner of its
   architecture with a `docker-container` builder of buildx, `simple-ca_X.Y.Z-N_<arch>.deb` and

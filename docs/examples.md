@@ -114,7 +114,7 @@ CA_URL=https://pki.example.com:8443/servers
 examples/request_cert.py "$CA_URL" web.example.com www.example.com
 examples/request-cert.mjs "$CA_URL" api.example.com
 examples/request-cert.sh "$CA_URL" '*.apps.example.com'
-go run ./cmd/request-cert --out-dir /etc/ssl/db "$CA_URL" db.example.com
+go -C src run ./cmd/request-cert --out-dir /etc/ssl/db "$CA_URL" db.example.com
 ```
 
 With a setup code, the administrator hands out the code of `token create --otc`, and the first
@@ -146,7 +146,8 @@ The Go command `token-setup`, in `src/cmd/token-setup/`, and `examples/token_set
 with its standard library, exchange a
 [one-time setup code](signing-api.md#one-time-setup-codes) for its token and print it. `--url`,
 or else `SIMPLE_CA_URL`, is the URL of the server, scheme and host with an optional port only, the
-same for a code of an issuing CA as for one of the root CA; a URL with a path is an error:
+same for a code of an issuing CA as for one of the root CA; a URL with a path is an error of
+`token-setup`:
 
 ```sh
 export SIMPLE_CA_URL=https://pki.example.com:8443
@@ -157,8 +158,8 @@ TOKEN=$(examples/token_setup.py "$CODE")
 
 An error goes to the standard error, and the program exits with status 1.
 
-Both leave out a path of the URL, so the URL of a CA such as
-`https://pki.example.com:8443/servers` works too. `--token-file`, or else
+`token_setup.py` leaves out a path of the URL, so it takes the URL of a CA such as
+`https://pki.example.com:8443/servers` too. `--token-file`, or else
 `SIMPLE_CA_TOKEN_FILE`, makes `token-setup` write the token to that file, mode 0600, in place of
 printing it. It overwrites an existing file only with `--force`, and checks the file before the
 code is used. `--version` prints its version.

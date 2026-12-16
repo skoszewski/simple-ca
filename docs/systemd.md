@@ -52,7 +52,7 @@ The package that `./build.py deb` writes to `dist/`, described in
 The CA is created as above, and then the units are enabled:
 
 ```sh
-DEB=dist/simple-ca_1.15.1-1_amd64.deb
+DEB=dist/simple-ca_X.Y.Z-1_amd64.deb
 CA_URL=http://ca.example.com:8080
 sudo dpkg -i "$DEB"
 sudo -u simple-ca simple-ca ca create --ca-dir /etc/simple-ca --ca-url "$CA_URL" "My Root CA"
@@ -89,7 +89,8 @@ Environment=SIMPLE_CA_KEY_PASSWORD_FILE=%d/key-password
 `serve` sends every record of its [log](serve.md), its start, pages, warnings, errors, requests
 and [audit records](audit.md), to the systemd journal by its native protocol, besides writing
 the audit records to `audit.log`. Each key is a journal field named `SIMPLE_CA_` and the key in
-upper case, with `PRIORITY` `err`, `warning` or `info` and `SYSLOG_IDENTIFIER=simple-ca`, as
+upper case, with `PRIORITY` `3` for an error, `4` for a warning or `6` otherwise and
+`SYSLOG_IDENTIFIER=simple-ca`, as
 described under [the journal and containers](audit.md#the-journal-and-containers):
 
 ```sh

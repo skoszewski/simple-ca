@@ -96,12 +96,14 @@ first, then the certificate:
   itself needs a token that outlives its renewals (for example `2160h`), and someone must renew
   the token before it expires; see [references/renewal.md](references/renewal.md).
 - **Hand-over:** make it with `--otc` and give the machine the one-time setup code, not the JWT.
-  The machine exchanges the code once (default within 15 minutes) and stores the token in a
-  0600 file itself, so the token never passes through chat, tickets or your reply.
+  The machine exchanges the code once (default within 15 minutes). Given `--token-file` or
+  `SIMPLE_CA_TOKEN_FILE`, it stores the token in a 0600 file itself, so the token never passes
+  through chat, tickets or your reply; without either, `token-setup` prints the token.
 
 ## First, find out where you are
 
-A directory is a CA directory when it holds `ca_cert.pem`, `ca_key.pem` and `certificates-db.json`.
+A directory is a CA directory when it holds `ca_cert.pem`; a CA that simple-ca issues from also
+holds `ca_key.pem` and `certificates-db.json`.
 The CA directory of a command is `--ca-dir`, else `SIMPLE_CA_DIR`, else the working directory. A
 tree made before 1.34.0 holds `index.txt` instead, which simple-ca does not read: run
 `simple-ca-convert` on it before any other command (see [references/local.md](references/local.md)).
