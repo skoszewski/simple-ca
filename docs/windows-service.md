@@ -45,10 +45,18 @@ included, and start the service. The properties of the installer, given to `msie
 msiexec /i simple-ca-X.Y.Z-windows-amd64.msi /qn /l*v install.log SERVEARGS="--address 127.0.0.1 --port 8443"
 ```
 
-A later installer upgrades the programs and the registration, stopping the service first and leaving
-it stopped: start it again with `Start-Service simple-ca`. `msiexec /x` removes the programs, the
-`PATH` entry, the service, its event source and the task, and keeps the CA directory with the CA
-and the logs. The installer and `simple-ca service windows install` register an equivalent service and
+A later installer stops the service, replaces the programs in their folder and starts the service.
+It changes nothing else: the service with its arguments, account, start type, recovery actions and
+environment, the task `simple-ca-crl`, the event source and the `PATH` entry stay as they are, and
+`CADIR` and `SERVEARGS` are not used.
+
+A clean install is an upgrade that replaces the settings with the default ones: check Clean install
+on the Upgrade page of the installer, or give `CLEANINSTALL=1` to a silent one. It registers the
+service and the task anew, with `SERVEARGS` and `CADIR` as at a first installation, and leaves the
+service stopped.
+
+`msiexec /x` removes the programs, the `PATH` entry, the service, its event source and the task. No
+installation, upgrade, clean install or uninstallation removes the CA directory or the files in it. The installer and `simple-ca service windows install` register an equivalent service and
 task, the task of the installer without the run at the next start of a computer that was off at
 03:15, so use one of them: `install` refuses when the service exists. The installer has no option
 for the account, the log file or the password file of the keys; a service of those is registered

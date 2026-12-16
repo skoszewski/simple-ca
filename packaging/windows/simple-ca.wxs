@@ -1,18 +1,36 @@
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs" xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
   <Package Name="simple-ca" Manufacturer="Slawomir Koszewski" Version="$(Version)"
            UpgradeCode="31F6F935-DE19-4AD4-ACDE-9266597B45B7" Scope="perMachine">
-    <MajorUpgrade DowngradeErrorMessage="A newer version of simple-ca is installed." />
+    <!-- The previous version is removed after the new one is installed, so the service is a shared component and stays. -->
+    <MajorUpgrade Schedule="afterInstallExecute" DowngradeErrorMessage="A newer version of simple-ca is installed." />
     <MediaTemplate EmbedCab="yes" />
+    <!-- Every program is replaced, also one with the file version of the installed one. -->
+    <Property Id="REINSTALLMODE" Value="amus" />
 
-    <!-- CADIR, SERVEARGS: the CA directory and the arguments of serve of the service and of the CRL task. -->
+    <!-- CADIR, SERVEARGS: the CA directory and the arguments of serve of the service and of the CRL task.
+         CLEANINSTALL: an upgrade replaces the service and the task with the default ones. -->
     <Property Id="SERVEARGS" Value="--address 0.0.0.0 --port 8080 --webui" Secure="yes" />
+    <Property Id="CLEANINSTALL" Secure="yes" />
+    <Property Id="CADIR" Secure="yes" />
+    <Property Id="INSTALLFOLDER" Secure="yes" />
+
+    <!-- The folders of the installed version. -->
+    <Property Id="PREVIOUSINSTALLFOLDER" Secure="yes">
+      <RegistrySearch Root="HKLM" Key="SOFTWARE\simple-ca" Name="InstallFolder" Type="raw" Bitness="always64" />
+    </Property>
+    <Property Id="PREVIOUSCADIR" Secure="yes">
+      <RegistrySearch Root="HKLM" Key="SOFTWARE\simple-ca" Name="CaFolder" Type="raw" Bitness="always64" />
+    </Property>
+    <SetProperty Id="INSTALLFOLDER" Value="[PREVIOUSINSTALLFOLDER]" After="AppSearch"
+                 Condition="PREVIOUSINSTALLFOLDER AND NOT INSTALLFOLDER" />
+    <SetProperty Id="CADIR" Value="[PREVIOUSCADIR]" After="AppSearch" Condition="PREVIOUSCADIR AND NOT CADIR" />
 
     <StandardDirectory Id="ProgramFiles64Folder">
       <Directory Id="INSTALLFOLDER" Name="simple-ca" />
     </StandardDirectory>
     <StandardDirectory Id="CommonAppDataFolder">
       <Directory Id="CADIR" Name="simple-ca">
-        <Component Id="CADirectory" Guid="69B1E76B-D9A1-4F8B-A476-B5FDAC10079D">
+        <Component Id="CADirectory" Guid="69B1E76B-D9A1-4F8B-A476-B5FDAC10079D" Permanent="yes">
           <CreateFolder />
         </Component>
       </Directory>
@@ -24,10 +42,11 @@
         <ServiceInstall Id="SimpleCaService" Name="simple-ca" DisplayName="simple-ca"
                         Description="Serves the certificates and CRLs, the signing API, ACME and the web pages of simple-ca."
                         Type="ownProcess" Start="auto" ErrorControl="normal" Account="NT AUTHORITY\LocalService"
-                        Arguments="serve --ca-dir &quot;[CADIR].&quot; [SERVEARGS]">
-          <util:ServiceConfig FirstFailureActionType="restart" SecondFailureActionType="restart"
-                              ThirdFailureActionType="restart" RestartServiceDelayInSeconds="5" ResetPeriodInDays="1" />
-        </ServiceInstall>
+                        Arguments="serve --ca-dir &quot;[CADIR].&quot; [SERVEARGS]" />
+        <RegistryKey Root="HKLM" Key="SOFTWARE\simple-ca">
+          <RegistryValue Name="InstallFolder" Type="string" Value="[INSTALLFOLDER]" />
+          <RegistryValue Name="CaFolder" Type="string" Value="[CADIR]" />
+        </RegistryKey>
         <Environment Id="PathEntry" Name="PATH" Value="[INSTALLFOLDER]" Action="set" Part="last" System="yes" />
         <ServiceControl Id="SimpleCaServiceControl" Name="simple-ca" Stop="both" Remove="uninstall" Wait="yes" />
         <util:EventSource Name="simple-ca" Log="Application" EventMessageFile="%SystemRoot%\System32\EventCreate.exe"
@@ -53,23 +72,36 @@
       </Component>
     </ComponentGroup>
 
-    <!-- The service starts after the other services, and the daily CRLs are a task of the Task Scheduler. -->
+    <!-- The service, its settings, the task, the PATH entry and the event source are made by a first
+         installation and by a clean one; any other upgrade replaces the programs and starts the service. -->
+    <CustomAction Id="DeleteOldService" Directory="SystemFolder" Execute="deferred" Impersonate="no" Return="ignore"
+                  ExeCommand="&quot;[SystemFolder]sc.exe&quot; delete simple-ca" />
     <CustomAction Id="DelayedStart" Directory="SystemFolder" Execute="deferred" Impersonate="no" Return="check"
                   ExeCommand="&quot;[SystemFolder]sc.exe&quot; config simple-ca start= delayed-auto" />
+    <CustomAction Id="RecoveryActions" Directory="SystemFolder" Execute="deferred" Impersonate="no" Return="check"
+                  ExeCommand="&quot;[SystemFolder]sc.exe&quot; failure simple-ca reset= 86400 actions= restart/5000/restart/5000/restart/5000" />
+    <CustomAction Id="StartUpgradedService" Directory="SystemFolder" Execute="deferred" Impersonate="no" Return="ignore"
+                  ExeCommand="&quot;[SystemFolder]sc.exe&quot; start simple-ca" />
     <CustomAction Id="CreateCrlTask" Directory="SystemFolder" Execute="deferred" Impersonate="no" Return="check"
                   ExeCommand="&quot;[SystemFolder]schtasks.exe&quot; /create /tn simple-ca-crl /sc daily /st 03:15 /ru system /f /tr &quot;\&quot;[INSTALLFOLDER]simple-ca.exe\&quot; crl create --all --ca-dir \&quot;[CADIR].\&quot;&quot;" />
     <CustomAction Id="DeleteCrlTask" Directory="SystemFolder" Execute="deferred" Impersonate="no" Return="ignore"
                   ExeCommand="&quot;[SystemFolder]schtasks.exe&quot; /delete /tn simple-ca-crl /f" />
     <InstallExecuteSequence>
-      <Custom Action="DelayedStart" After="InstallServices" Condition="NOT REMOVE" />
-      <Custom Action="CreateCrlTask" After="DelayedStart" Condition="NOT REMOVE" />
-      <Custom Action="DeleteCrlTask" Before="RemoveFiles" Condition="REMOVE=&quot;ALL&quot;" />
+      <CreateFolders Condition="NOT WIX_UPGRADE_DETECTED OR CLEANINSTALL" />
+      <WriteRegistryValues Condition="NOT WIX_UPGRADE_DETECTED OR CLEANINSTALL" />
+      <WriteEnvironmentStrings Condition="NOT WIX_UPGRADE_DETECTED OR CLEANINSTALL" />
+      <InstallServices Condition="NOT Installed AND (NOT WIX_UPGRADE_DETECTED OR CLEANINSTALL)" />
+      <Custom Action="DeleteOldService" Before="InstallServices" Condition="NOT Installed AND WIX_UPGRADE_DETECTED AND CLEANINSTALL" />
+      <Custom Action="DelayedStart" After="InstallServices" Condition="NOT Installed AND (NOT WIX_UPGRADE_DETECTED OR CLEANINSTALL)" />
+      <Custom Action="RecoveryActions" After="DelayedStart" Condition="NOT Installed AND (NOT WIX_UPGRADE_DETECTED OR CLEANINSTALL)" />
+      <Custom Action="CreateCrlTask" After="RecoveryActions" Condition="NOT Installed AND (NOT WIX_UPGRADE_DETECTED OR CLEANINSTALL)" />
+      <Custom Action="DeleteCrlTask" Before="RemoveFiles" Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+      <Custom Action="StartUpgradedService" After="RemoveExistingProducts" Condition="NOT Installed AND WIX_UPGRADE_DETECTED AND NOT CLEANINSTALL" />
     </InstallExecuteSequence>
 
     <!-- The dialogs of WixUI_InstallDir: the license, the folder of the programs, and the folder of the CA. -->
     <Property Id="WIXUI_INSTALLDIR" Value="INSTALLFOLDER" />
     <Property Id="WIXUI_CADIR" Value="CADIR" />
-    <Property Id="WIXUI_DONTVALIDATEPATH" Value="1" />
     <UI Id="SimpleCaUI">
       <TextStyle Id="WixUI_Font_Normal" FaceName="Tahoma" Size="8" />
       <TextStyle Id="WixUI_Font_Bigger" FaceName="Tahoma" Size="12" />
@@ -106,13 +138,42 @@
         <Control Id="ChangeFolder" Type="PushButton" X="20" Y="120" Width="56" Height="17" Text="!(loc.InstallDirDlgChange)" />
       </Dialog>
 
+      <Dialog Id="UpgradeDlg" Width="370" Height="270" Title="!(loc.InstallDirDlg_Title)">
+        <Control Id="Next" Type="PushButton" X="236" Y="243" Width="56" Height="17" Default="yes" Text="!(loc.WixUINext)" />
+        <Control Id="Back" Type="PushButton" X="180" Y="243" Width="56" Height="17" Text="!(loc.WixUIBack)" />
+        <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Cancel="yes" Text="!(loc.WixUICancel)">
+          <Publish Event="SpawnDialog" Value="CancelDlg" />
+        </Control>
+        <Control Id="Description" Type="Text" X="25" Y="23" Width="280" Height="15" Transparent="yes" NoPrefix="yes"
+                 Text="simple-ca is installed on this computer." />
+        <Control Id="Title" Type="Text" X="15" Y="6" Width="200" Height="15" Transparent="yes" NoPrefix="yes"
+                 Text="{\WixUI_Font_Title}Upgrade" />
+        <Control Id="BannerBitmap" Type="Bitmap" X="0" Y="0" Width="370" Height="44" TabSkip="no" Text="!(loc.InstallDirDlgBannerBitmap)" />
+        <Control Id="BannerLine" Type="Line" X="0" Y="44" Width="370" Height="0" />
+        <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="370" Height="0" />
+        <Control Id="Text" Type="Text" X="20" Y="60" Width="330" Height="40" NoPrefix="yes"
+                 Text="The upgrade replaces the programs and restarts the service. The configuration of the service and of its CRL task is not changed." />
+        <Control Id="CleanInstall" Type="CheckBox" X="20" Y="110" Width="330" Height="17" Property="CLEANINSTALL" CheckBoxValue="1"
+                 Text="Clean install" />
+        <Control Id="CleanText" Type="Text" X="33" Y="128" Width="317" Height="50" NoPrefix="yes"
+                 Text="Replaces the configuration of the service and of its CRL task with the default one. The CA and its files are kept. The service is left stopped." />
+      </Dialog>
+
       <Publish Dialog="ExitDialog" Control="Finish" Event="EndDialog" Value="Return" Order="999" />
+
+      <Publish Dialog="BrowseDlg" Control="OK" Event="SetTargetPath" Value="[_BrowseProperty]" Order="3" />
+      <Publish Dialog="BrowseDlg" Control="OK" Event="EndDialog" Value="Return" Order="4" />
 
       <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="LicenseAgreementDlg" Condition="NOT Installed" />
       <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="VerifyReadyDlg" Condition="Installed AND PATCH" />
 
       <Publish Dialog="LicenseAgreementDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg" />
-      <Publish Dialog="LicenseAgreementDlg" Control="Next" Event="NewDialog" Value="InstallDirDlg" Condition="LicenseAccepted = &quot;1&quot;" />
+      <Publish Dialog="LicenseAgreementDlg" Control="Next" Event="NewDialog" Value="InstallDirDlg" Condition="LicenseAccepted = &quot;1&quot; AND NOT WIX_UPGRADE_DETECTED" />
+      <Publish Dialog="LicenseAgreementDlg" Control="Next" Event="NewDialog" Value="UpgradeDlg" Condition="LicenseAccepted = &quot;1&quot; AND WIX_UPGRADE_DETECTED" />
+
+      <Publish Dialog="UpgradeDlg" Control="Back" Event="NewDialog" Value="LicenseAgreementDlg" />
+      <Publish Dialog="UpgradeDlg" Control="Next" Event="NewDialog" Value="CaDirDlg" Condition="CLEANINSTALL" />
+      <Publish Dialog="UpgradeDlg" Control="Next" Event="NewDialog" Value="VerifyReadyDlg" Condition="NOT CLEANINSTALL" />
 
       <Publish Dialog="InstallDirDlg" Control="Back" Event="NewDialog" Value="LicenseAgreementDlg" />
       <Publish Dialog="InstallDirDlg" Control="Next" Event="SetTargetPath" Value="[WIXUI_INSTALLDIR]" Order="1" />
@@ -120,13 +181,15 @@
       <Publish Dialog="InstallDirDlg" Control="ChangeFolder" Property="_BrowseProperty" Value="[WIXUI_INSTALLDIR]" Order="1" />
       <Publish Dialog="InstallDirDlg" Control="ChangeFolder" Event="SpawnDialog" Value="BrowseDlg" Order="2" />
 
-      <Publish Dialog="CaDirDlg" Control="Back" Event="NewDialog" Value="InstallDirDlg" />
+      <Publish Dialog="CaDirDlg" Control="Back" Event="NewDialog" Value="InstallDirDlg" Condition="NOT WIX_UPGRADE_DETECTED" />
+      <Publish Dialog="CaDirDlg" Control="Back" Event="NewDialog" Value="UpgradeDlg" Condition="WIX_UPGRADE_DETECTED" />
       <Publish Dialog="CaDirDlg" Control="Next" Event="SetTargetPath" Value="[WIXUI_CADIR]" Order="1" />
       <Publish Dialog="CaDirDlg" Control="Next" Event="NewDialog" Value="VerifyReadyDlg" Order="2" />
       <Publish Dialog="CaDirDlg" Control="ChangeFolder" Property="_BrowseProperty" Value="[WIXUI_CADIR]" Order="1" />
       <Publish Dialog="CaDirDlg" Control="ChangeFolder" Event="SpawnDialog" Value="BrowseDlg" Order="2" />
 
-      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="CaDirDlg" Order="1" Condition="NOT Installed" />
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="CaDirDlg" Order="1" Condition="NOT Installed AND (NOT WIX_UPGRADE_DETECTED OR CLEANINSTALL)" />
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="UpgradeDlg" Order="1" Condition="NOT Installed AND WIX_UPGRADE_DETECTED AND NOT CLEANINSTALL" />
       <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="MaintenanceTypeDlg" Order="2" Condition="Installed AND NOT PATCH" />
       <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg" Order="2" Condition="Installed AND PATCH" />
 

@@ -4,18 +4,19 @@ import shutil
 
 from .context import HOST, ROOT, UPSTREAM_VERSION, fail, run, scratch_dir, step, works, written
 
-#: The WiX extensions of the installer, of the version of the WiX tool, which has no fee.
-WIX_EXTENSIONS = ("WixToolset.Util.wixext/5.0.2", "WixToolset.UI.wixext/5.0.2")
+#: The WiX extensions of the installer, of the version of the WiX tool. The builder accepts the EULA of WiX.
+WIX_EXTENSIONS = ("WixToolset.Util.wixext/7.0.1", "WixToolset.UI.wixext/7.0.1")
 WIX_ARCH = {"amd64": "x64", "arm64": "arm64"}
 
 
 def msi(args):
     """Write dist/simple-ca-VERSION-windows-ARCH.msi from the Windows archive of dist/, on a Windows host with
-    the WiX tool 5.0.2 and its util extension; an older installer of the platform is removed."""
+    the WiX tool 7.0.1, whose EULA the user has accepted; an older installer of the platform is removed."""
     if HOST != "windows":
         fail("msi: Windows Installer validates the installer, so it is built on Windows")
     if not works("wix", "--version"):
-        fail("msi: wix is not installed: dotnet tool install --global wix --version 5.0.2")
+        fail("msi: wix is not installed: dotnet tool install --global wix --version 7.0.1; WiX 7 has an EULA with a "
+             "maintenance fee, see docs/development.md before accepting it with: wix eula accept wix7")
     arch = args.arch
     dist_dir = ROOT / "dist"
     archive = dist_dir / f"simple-ca-{UPSTREAM_VERSION}-windows-{arch}.zip"

@@ -110,6 +110,12 @@ for `simple-ca serve --site`; see
 
 MIT, see [LICENSE](LICENSE).
 
+> **Building the Windows installer from these sources uses WiX 7, which has its own EULA and may
+> require you to pay a maintenance fee.** You have to accept that EULA yourself, and a fork that runs
+> the release workflow of this repository accepts it. Read
+> [WiX and its EULA](docs/development.md#wix-and-its-eula) first. Installing a released MSI, and
+> building anything else in this repository, does not use WiX.
+
 `src/assets/tailwindcss-browser-4.3.3.js` is `dist/index.global.js` of the npm package
 `@tailwindcss/browser` 4.3.3, copyright Tailwind Labs, Inc., under the MIT licence of
 [src/assets/tailwindcss-browser-LICENSE](src/assets/tailwindcss-browser-LICENSE).

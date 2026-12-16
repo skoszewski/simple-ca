@@ -170,8 +170,11 @@ jobs:
           pattern: simple-ca-[0-9]*-windows-${{ matrix.arch }}.zip
           merge-multiple: true
           skip-decompress: true
+      # The EULA of WiX 7 is accepted for this project; see "WiX and its EULA" in docs/development.md.
       - name: WiX
-        run: dotnet tool install --global wix --version 5.0.2
+        run: |
+          dotnet tool install --global wix --version 7.0.1
+          wix eula accept wix7
       - name: Installer
         id: msi
         env:

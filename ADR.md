@@ -1131,26 +1131,36 @@ definition, since the documentation does not say how to quote a program with arg
 `serve` reports a wait of 70 seconds when it stops, more than the 60 seconds it waits for its
 requests.
 
-## The Windows installer is an MSI of WiX 5, next to the zip
+## The Windows installer is an MSI of WiX 7, next to the zip
 
 The release has `simple-ca-X.Y.Z-windows-<arch>.msi` beside the zip, since an MSI is the format an
 administrator deploys, upgrades and removes with the tools of Windows, and the zip needs a script
 to do the same. The MSI registers the service itself with `ServiceInstall`, so it needs no
 `simple-ca.exe` run at installation; the Go installer stays for the options the MSI does not have
-(account, log file, password file). WiX 5.0.2 is pinned: the Open Source Maintenance Fee starts
-with WiX 6 and v7 refuses to run until its EULA is accepted. The WiX schema has no attribute for the
+(account, log file, password file). WiX is pinned to 7.0.1. Its EULA is accepted by each builder and
+by the release workflow, and not by `build.py`, so that running the build of a clone does not accept
+a license agreement for the person who runs it. The WiX schema has no attribute for the
 delayed start and no element for a task of the Task Scheduler, so deferred custom actions run
 `sc.exe config` and `schtasks.exe`; the task of the MSI is a plain daily task without the run
 after a missed start, since a `/tr` string is the only way to give `schtasks` a program with
 arguments without an XML file whose paths the installer would have to write. The CA directory
 `C:\ProgramData\simple-ca` is created by the installer and written to the service as
 `[CADIR].`, since a directory property ends with a backslash that would escape the closing quote.
+The service, the task and the other settings belong to the administrator after the first
+installation, so an upgrade replaces the programs alone. The actions that write settings are
+conditioned on a first or a clean installation. The previous version is removed after the new one is
+installed (`Schedule="afterInstallExecute"`), since removed first it would delete the service, while
+removed last it shares the component of the service with the new one. With that order the file
+version rules of Windows Installer apply to the installed programs, and `REINSTALLMODE=amus` turns
+them off: `simple-ca-trust.exe` has the same file version in every release. The CA directory is a
+permanent component, as Windows Installer otherwise removes it when it is empty.
+
 The installer is built on Windows alone, by `build.py msi` from the zip of `dist/`, so that the
 installer holds the programs of the archive, and Windows Installer validates it.
 
 The dialogs of the installer are those of `WixUI_InstallDir`, copied into `simple-ca.wxs` with the
 dialog of the CA data folder inserted before `VerifyReadyDlg`: the dialogs of the WiX set cannot be
 rerouted from outside, since a row of the set that sends `InstallDirDlg` to `VerifyReadyDlg` stays
-when another is added. The path check of the set is off (`WIXUI_DONTVALIDATEPATH`), as the
-check is keyed to the folder of the programs alone. The license page shows `LICENSE`, converted to
+when another is added. The events of the OK button of `BrowseDlg` belong to the set and are part of
+the copy. The license page shows `LICENSE`, converted to
 RTF by `build.py msi`, so the license text exists once in the repository.

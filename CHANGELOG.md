@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.41.3
+
+fix: an upgrade with the Windows installer replaces only the programs and keeps the configuration of
+the service and of its CRL task, and the installer is built with WiX 7.0.1.
+
+- An upgrade with the Windows installer stops the service, replaces the programs and starts the
+  service; the service, the simple-ca-crl task, the event source and the PATH entry are not changed.
+- The installer has an Upgrade page with a Clean install checkbox, CLEANINSTALL=1 in a silent
+  installation, which replaces the service and the task with the default ones.
+- Uninstalling the installer keeps the CA data folder also when it is empty.
+- Versions 1.41.0 to 1.41.2 delete the service and the task when they are removed: uninstall them,
+  install this version and configure the service.
+- The Windows installer is built with WiX 7.0.1, whose EULA each builder has to accept; see "WiX and
+  its EULA" in the development guide.
+
 ## 1.41.2
 
 fix: on Windows a command or serve waits for a lock of the CA directory that another writer is
