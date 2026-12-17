@@ -253,9 +253,10 @@ var ErrCertExists = errors.New("the certificate and its key exist already")
 // certificate and its key exist.
 //
 // The key is of leafKeyType, one of keytype.Types, or of the key type of the CA key when it is empty; its
-// key usages are limited to those of its key type as leafKeyUsage limits them.
+// key usages are limited to those of its key type as leafKeyUsage limits them. The certificate is
+// recorded as issued with the token of the JWT ID token, none when empty.
 func MakeCert(subjectName string, sans []string, caDir, certDir, certType string, days int, ekus, kus []string,
-	leafKeyType string) (*x509.Certificate, error) {
+	leafKeyType, token string) (*x509.Certificate, error) {
 	if days < 1 {
 		return nil, errors.New("the validity in days must be a positive integer")
 	}
@@ -390,7 +391,7 @@ func MakeCert(subjectName string, sans []string, caDir, certDir, certType string
 	if err := commit(keyFile, keyData); err != nil {
 		return nil, err
 	}
-	return cert, recordIssued(caDir, cert)
+	return cert, recordIssued(caDir, cert, token)
 }
 
 // InDomains reports whether name, in lower case, is one of domains or below one.

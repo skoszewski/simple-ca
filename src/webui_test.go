@@ -97,7 +97,7 @@ func TestTokenWebUI(t *testing.T) {
 			t.Errorf("GET /api/cas with the token %q: %d %v, want 401 with an error", key, status, answer)
 		}
 	}
-	signOnly, err := tokens.MakeToken(caDir, "sign-only", time.Hour, nil, []string{"server"}, []string{"example.com"}, nil, nil)
+	signOnly, err := tokens.MakeToken(caDir, "sign-only", time.Hour, []string{"sign"}, []string{"server"}, []string{"example.com"}, nil, nil)
 	if err != nil {
 		t.Fatalf("makeToken: %v", err)
 	}

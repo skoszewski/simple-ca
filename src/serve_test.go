@@ -41,7 +41,7 @@ func TestServe(t *testing.T) {
 	if err := cert.MakeCA(caDir, "Issuing CA", 0, "issuing-ca", "", "rsa"); err != nil {
 		t.Fatalf("makeCA issuing: %v", err)
 	}
-	if _, err := cert.MakeCert("web.example.com", nil, filepath.Join(caDir, "issuing-ca"), "", "server", 365, nil, nil, ""); err != nil {
+	if _, err := cert.MakeCert("web.example.com", nil, filepath.Join(caDir, "issuing-ca"), "", "server", 365, nil, nil, "", ""); err != nil {
 		t.Fatalf("makeCert: %v", err)
 	}
 

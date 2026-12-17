@@ -1,5 +1,38 @@
 # Changelog
 
+## 1.42.0
+
+feature: an ACME account is an internal token of tokens-db.json, a certificate record names the JWT
+ID of the token it was issued with, the tokens lose their lists of serials, tokens-db.json has a
+version, simple-ca-convert is removed, and migrations/1.42.0/apply_migration.py migrates a tree of
+1.41.
+
+- A certificate issued through the signing API, the signing form, the certificate page, the OIDC
+  sign-in or ACME is recorded in certificates-db.json with token, the JWT ID of the token or ACME
+  account it was issued with.
+- The tokens no longer keep the serials of their certificates: token list loses the CERTS column,
+  token describe the Certificates line, and the token page, /tokens/api/tokens and
+  /api/token-describe the certs member.
+- An ACME account is a token of tokens-db.json named acme: and the account ID, with no scopes and no
+  expiry, which holds the account key, its thumbprint, the contacts and the status; acme.json holds
+  the orders and the authorizations alone, and an account revokes the certificates whose record
+  names its token, a deactivated account too.
+- A token named TYPE:ID is internal: token list, describe, renew, revoke and purge, the token page
+  and the signing API neither show nor change it, and no JWT is signed for it.
+- tokens-db.json has version 1; a tokens-db.json without version, and an acme.json with accounts or
+  certs, are refused with a pointer to MIGRATIONS.md.
+- simple-ca-convert is removed from the release archives, the Debian package and the Windows
+  installer; every installation is of 1.34 or later, which it converted to.
+- migrations/1.42.0/apply_migration.py, a Python 3 script of the repository and the source of the
+  release, migrates a CA tree of 1.41 offline: the ACME accounts become tokens of the same account
+  IDs, a pending token gets its JWT ID, and the records of the certificates of a token or account
+  get its JWT ID, also a self-cert certificate stored in another CA of the tree.
+- Every token gets its JWT ID when it is made, a token waiting for its setup code too, and the
+  exchange of the code keeps it; a certificate signed with a setup code names its token.
+- A token has the scopes it was given and no other: an entry of tokens-db.json without scopes no
+  longer has the scope sign; token create keeps sign as its default.
+- A token without expires has expired.
+
 ## 1.41.6
 
 fix: serve checks the credential of a request before it reads the body, does no work for tokens,

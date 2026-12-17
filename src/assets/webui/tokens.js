@@ -46,7 +46,6 @@ async function showCA() {
       cell(!t.federate ? "-" : element("button", { type: "button", textContent: typeLabel(t.federate.type),
         title: "Show the federation", onclick: () => showFederation(t),
         className: "underline decoration-muted decoration-dotted underline-offset-4 hover:text-link" })),
-      cell(allowsScope(t.scopes, "sign") || t.scopes.includes("sign-ca") ? String(t.certs.length) : "-"),
       element("td", { className: "py-1.5 text-right" }, !managed ? null : element("div", { className: "flex justify-end gap-2" },
         t.pending && !t.expired ? null : button("Renew", () => renew(t, ended)),
         ended
@@ -59,9 +58,9 @@ async function showCA() {
     heading(ca),
     tokens.length === 0 ? element("p", { className: "text-sm text-muted", textContent: "No tokens." }) :
       searchable({ items: tokens, row, noun: "tokens",
-        headings: ["Name", "Expires", "Scopes", "Cert types", "Names in certificates", "IP addresses in certificates", "Used from", "Federates", "Certs", ""],
+        headings: ["Name", "Expires", "Scopes", "Cert types", "Names in certificates", "IP addresses in certificates", "Used from", "Federates", ""],
         text: (t) => [t.name, t.oidc ? t.oidc.user : "", tokenStatus(t), ...t.scopes, ...(t.types || []), ...(t.domains || []),
-          ...(t.ips || []).map(address), ...(t.clients || []).map(address), ...t.certs,
+          ...(t.ips || []).map(address), ...(t.clients || []).map(address),
           ...(t.federate ? [t.federate.type, t.federate.audience || audienceOf(t.federate.type)] : [])],
         filters: [
           { name: "status", label: "Status", multiple: true, match: (t, values) => values.includes(tokenStatus(t)),

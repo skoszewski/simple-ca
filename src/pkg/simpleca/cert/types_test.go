@@ -173,7 +173,7 @@ func TestConfigTypes(t *testing.T) {
 		{"server", []string{"web.example.com"}, "web", x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment,
 			[]x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth, x509.ExtKeyUsageClientAuth}, 0},
 	} {
-		if _, err := MakeCert(c.args[0], c.args[1:], caDir, "", c.certType, 365, nil, nil, ""); err != nil {
+		if _, err := MakeCert(c.args[0], c.args[1:], caDir, "", c.certType, 365, nil, nil, "", ""); err != nil {
 			t.Fatalf("makeCert %s: %v", c.certType, err)
 		}
 		crt, err := simpleca.LoadCert(filepath.Join(caDir, c.file+"_cert.pem"))
@@ -184,7 +184,7 @@ func TestConfigTypes(t *testing.T) {
 			t.Fatalf("%s: key usage %b, EKUs %v, other EKUs %v", c.certType, crt.KeyUsage, crt.ExtKeyUsage, crt.UnknownExtKeyUsage)
 		}
 	}
-	if _, err := MakeCert("x.example.com", nil, caDir, "", "printer", 365, nil, nil, ""); err == nil ||
+	if _, err := MakeCert("x.example.com", nil, caDir, "", "printer", 365, nil, nil, "", ""); err == nil ||
 		!strings.Contains(err.Error(), "device, none, person, server, user") {
 		t.Fatalf("expected an unknown type error naming the types, got %v", err)
 	}
@@ -200,7 +200,7 @@ func TestConfigTypes(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(caDir, simpleca.ConfigFile), []byte(types), 0o644); err != nil {
 			t.Fatalf("write %s: %v", simpleca.ConfigFile, err)
 		}
-		if _, err := MakeCert("y.example.com", nil, caDir, "", "server", 365, nil, nil, ""); err == nil {
+		if _, err := MakeCert("y.example.com", nil, caDir, "", "server", 365, nil, nil, "", ""); err == nil {
 			t.Fatalf("expected an error for\n%s", types)
 		}
 	}

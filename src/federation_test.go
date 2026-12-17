@@ -397,7 +397,7 @@ func TestTokenDescribePage(t *testing.T) {
 	if status, body := describe(rootToken); status != http.StatusOK || !strings.Contains(body, `"status":"refused"`) {
 		t.Errorf("POST /token-describe of a revoked token: %d\n%s", status, body)
 	}
-	short, err := tokens.MakeToken(root, "short", time.Second, nil, []string{"server"}, []string{"example.com"}, nil, nil)
+	short, err := tokens.MakeToken(root, "short", time.Second, []string{"sign"}, []string{"server"}, []string{"example.com"}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

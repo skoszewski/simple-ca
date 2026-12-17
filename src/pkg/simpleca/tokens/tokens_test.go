@@ -23,8 +23,11 @@
 package tokens
 
 import (
+	"crypto/ecdsa"
 	"crypto/ed25519"
+	"crypto/elliptic"
 	"crypto/rand"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -59,7 +62,7 @@ func loadToken(t *testing.T, caDir, name string) *APIToken {
 func TestMakeToken(t *testing.T) {
 	for _, keyType := range []string{"rsa", "ec"} {
 		root := newRoot(t, keyType)
-		jwt, err := MakeToken(root.dir, "deploy", time.Hour, nil, []string{"server", "user"}, []string{"Example.COM."}, nil, nil)
+		jwt, err := MakeToken(root.dir, "deploy", time.Hour, []string{"sign"}, []string{"server", "user"}, []string{"Example.COM."}, nil, nil)
 		if err != nil {
 			t.Fatalf("MakeToken: %v", err)
 		}
@@ -93,7 +96,7 @@ func TestMakeToken(t *testing.T) {
 
 func TestMakeTokenRefused(t *testing.T) {
 	root := newRoot(t, "ec")
-	if _, err := MakeToken(root.dir, "deploy", time.Hour, nil, []string{"server"}, []string{"example.com"}, nil, nil); err != nil {
+	if _, err := MakeToken(root.dir, "deploy", time.Hour, []string{"sign"}, []string{"server"}, []string{"example.com"}, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	type tokenArgs struct {
@@ -133,7 +136,12 @@ func TestMakeTokenRefused(t *testing.T) {
 		if valid == 0 {
 			valid = time.Hour
 		}
-		_, err := MakeToken(root.dir, c.args.name, valid, c.args.scopes, c.args.types, c.args.domains, c.args.ips, c.args.clients)
+		// A case without scopes is a token of the scope sign, the default of token create.
+		scopes := c.args.scopes
+		if scopes == nil {
+			scopes = []string{"sign"}
+		}
+		_, err := MakeToken(root.dir, c.args.name, valid, scopes, c.args.types, c.args.domains, c.args.ips, c.args.clients)
 		if err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("MakeToken %+v: %v, want an error with %q", c.args, err, c.want)
 		}
@@ -152,7 +160,7 @@ func TestMakeTokenScopesAndAddresses(t *testing.T) {
 		!slices.Equal(all.Scopes, []string{"*"}) {
 		t.Errorf("the token all: %+v, want every scope and every type", all)
 	}
-	if _, err := MakeToken(root.dir, "ips", time.Hour, nil, []string{"server"}, []string{"*"},
+	if _, err := MakeToken(root.dir, "ips", time.Hour, []string{"sign"}, []string{"server"}, []string{"*"},
 		[]string{"192.0.2.10", "10.1.2.3/8", "2001:db8::/32", "*"}, []string{"192.168.1.4", "172.16.1.0/12"}); err != nil {
 		t.Fatalf("MakeToken with * and IP addresses: %v", err)
 	}
@@ -175,7 +183,7 @@ func TestMakeTokenOfIssuingCA(t *testing.T) {
 	root := newRoot(t, "rsa")
 	issuing := newIssuing(t, root, "lab-servers2", "ec")
 	writeConfig(t, root.dir, `{"types": {"web-server": {"key_usage": ["digitalSignature"], "ext_key_usage": ["serverAuth"]}}}`)
-	jwt, err := MakeToken(issuing.dir, "web", time.Hour, nil, []string{"web-server"}, []string{"example.com"}, nil, nil)
+	jwt, err := MakeToken(issuing.dir, "web", time.Hour, []string{"sign"}, []string{"web-server"}, []string{"example.com"}, nil, nil)
 	if err != nil {
 		t.Fatalf("MakeToken of a type of the root simple-ca.json in an issuing CA: %v", err)
 	}
@@ -193,7 +201,7 @@ func TestMakeTokenOfIssuingCA(t *testing.T) {
 }
 
 func TestMakeTokenOutsideCA(t *testing.T) {
-	if _, err := MakeToken(t.TempDir(), "deploy", time.Hour, nil, nil, []string{"example.com"}, nil, nil); err == nil {
+	if _, err := MakeToken(t.TempDir(), "deploy", time.Hour, []string{"sign"}, nil, []string{"example.com"}, nil, nil); err == nil {
 		t.Error("MakeToken outside a CA succeeded, want an error")
 	}
 	root := newRoot(t, "ec")
@@ -205,7 +213,7 @@ func TestMakeTokenOutsideCA(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(copied, "ca_cert.pem"), b, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := MakeToken(copied, "deploy", time.Hour, nil, nil, []string{"example.com"}, nil, nil); err == nil ||
+	if _, err := MakeToken(copied, "deploy", time.Hour, []string{"sign"}, nil, []string{"example.com"}, nil, nil); err == nil ||
 		!strings.Contains(err.Error(), "not a CA directory") {
 		t.Errorf("MakeToken with a CA certificate alone: %v, want an error", err)
 	}
@@ -224,14 +232,14 @@ func TestAddTokenSetupCode(t *testing.T) {
 		{500 * time.Millisecond, nil, "at least 1s"},
 		{time.Hour, []string{"10.0.0.0/33"}, "setup code network"},
 	} {
-		if _, err := AddToken(issuing.dir, "bad", nil, time.Hour, nil, nil, []string{"example.com"}, nil, nil,
+		if _, err := AddToken(issuing.dir, "bad", nil, time.Hour, []string{"sign"}, nil, []string{"example.com"}, nil, nil,
 			c.setupValid, c.setupClients); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("AddToken with a setup code of %v %v: %v, want an error with %q", c.setupValid, c.setupClients, err, c.want)
 		}
 	}
 
-	// A token with a setup code is pending: it has no JWT ID and expires with the code.
-	code, err := AddToken(issuing.dir, "remote", nil, 8*time.Hour, nil, nil, []string{"example.com"}, nil, nil, time.Hour, nil)
+	// A token with a setup code is pending: it has its JWT ID but no JWT, and expires with the code.
+	code, err := AddToken(issuing.dir, "remote", nil, 8*time.Hour, []string{"sign"}, nil, []string{"example.com"}, nil, nil, time.Hour, nil)
 	if err != nil {
 		t.Fatalf("AddToken with a setup code: %v", err)
 	}
@@ -239,14 +247,14 @@ func TestAddTokenSetupCode(t *testing.T) {
 		t.Fatalf("setup code %q, want four groups of four base32 characters", code)
 	}
 	tok := loadToken(t, issuing.dir, "remote")
-	if !tok.Pending() || tok.Revoked() || tok.ID != "" || tok.Setup.Code != SetupCodeHash(code) || tok.Setup.Clients != nil ||
+	if !tok.Pending() || tok.Revoked() || tok.ID == "" || tok.Setup.Code != SetupCodeHash(code) || tok.Setup.Clients != nil ||
 		tok.Setup.Valid != "8h" || tok.Expires.Sub(tok.Issued) != time.Hour || tok.Active(time.Now()) {
-		t.Fatalf("the pending token: %+v %+v, want a setup code valid for 1h and no JWT ID", tok, tok.Setup)
+		t.Fatalf("the pending token: %+v %+v, want a setup code valid for 1h and a JWT ID", tok, tok.Setup)
 	}
 	if valid, err := tok.Setup.Validity(); err != nil || valid != 8*time.Hour {
 		t.Errorf("the validity after the exchange: %v, %v, want 8h", valid, err)
 	}
-	if _, err := AddToken(issuing.dir, "far", nil, time.Hour, nil, nil, []string{"example.com"}, nil, nil, time.Hour,
+	if _, err := AddToken(issuing.dir, "far", nil, time.Hour, []string{"sign"}, nil, []string{"example.com"}, nil, nil, time.Hour,
 		[]string{"10.1.2.3/8", "192.0.2.7"}); err != nil {
 		t.Fatal(err)
 	}
@@ -308,8 +316,8 @@ func TestTokenStates(t *testing.T) {
 		}
 	}
 
-	if !slices.Equal(active.EffectiveScopes(), []string{"sign"}) || !active.HasScope("sign") || active.HasScope("tokens") {
-		t.Error("a token without scopes, want the scope sign alone")
+	if slices.ContainsFunc(ScopeNames(nil), active.HasScope) {
+		t.Error("a token without scopes, want no scope")
 	}
 	if all := (&APIToken{Scopes: []string{"*"}}); !all.HasScope("audit") || !all.HasScope("federate") {
 		t.Error("a token of the scope *, want every scope")
@@ -355,7 +363,7 @@ func TestLoadTokens(t *testing.T) {
 		t.Fatalf("LoadTokens without %s: %+v, %v, want an empty database", TokensFile, db, err)
 	}
 	path := filepath.Join(dir, TokensFile)
-	if err := os.WriteFile(path, []byte(`{"tokens": null}`), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte(`{"version": 1, "tokens": null}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if db, err := LoadTokens(dir); err != nil || db.Tokens == nil {
@@ -454,7 +462,7 @@ func TestUpdateKeepsFile(t *testing.T) {
 // not an empty database.
 func TestUnreadableCA(t *testing.T) {
 	root := newRoot(t, "ec")
-	if err := os.WriteFile(filepath.Join(root.dir, TokensFile), []byte(`{"tokens": {}}`), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(root.dir, TokensFile), []byte(`{"version": 1, "tokens": {}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := LoadTokens(root.dir); err != nil {
@@ -491,7 +499,7 @@ func TestUpdateLock(t *testing.T) {
 		!strings.Contains(err.Error(), path) {
 		t.Fatalf("Update while locked: %v, want a lock error naming this process and the file", err)
 	}
-	if _, err := MakeToken(root.dir, "deploy", time.Hour, nil, nil, []string{"example.com"}, nil, nil); err == nil ||
+	if _, err := MakeToken(root.dir, "deploy", time.Hour, []string{"sign"}, nil, []string{"example.com"}, nil, nil); err == nil ||
 		!strings.Contains(err.Error(), locked) {
 		t.Fatalf("MakeToken while locked: %v, want a lock error", err)
 	}
@@ -501,7 +509,7 @@ func TestUpdateLock(t *testing.T) {
 	if simpleca.FileExists(lockPath) {
 		t.Fatalf("%s left after unlocking", lockPath)
 	}
-	if _, err := MakeToken(root.dir, "deploy", time.Hour, nil, nil, []string{"example.com"}, nil, nil); err != nil {
+	if _, err := MakeToken(root.dir, "deploy", time.Hour, []string{"sign"}, nil, []string{"example.com"}, nil, nil); err != nil {
 		t.Fatalf("MakeToken after unlocking: %v", err)
 	}
 
@@ -653,5 +661,127 @@ func TestSignCAScope(t *testing.T) {
 	}
 	if tok := loadToken(t, subDir, "sub-ca-otc"); !tok.Pending() || !tok.HasScope(SignCA) {
 		t.Errorf("the token of the setup code: %+v, want pending with the scope sign-ca", tok)
+	}
+}
+
+// TestScopeTable pins the scopes, their order, which a token holds them in, and their attributes,
+// and how HasScope reads them from a token that names a scope, holds *, or holds none.
+func TestScopeTable(t *testing.T) {
+	want := []Scope{
+		{"sign", true, true}, {SignCA, false, true}, {"tokens", true, true}, {"certs", true, true},
+		{"crl", true, true}, {"audit", true, true}, {"secrets", true, true}, {"federate", true, true},
+		{SelfCert, false, false},
+	}
+	if !slices.Equal(TokenScopes, want) {
+		t.Fatalf("TokenScopes = %v, want %v", TokenScopes, want)
+	}
+	for _, s := range TokenScopes {
+		if !(&APIToken{Scopes: []string{s.Name}}).HasScope(s.Name) {
+			t.Errorf("a token of the scope %s does not have it", s.Name)
+		}
+		if got := (&APIToken{Scopes: []string{"*"}}).HasScope(s.Name); got != s.Wildcard {
+			t.Errorf("a token of the scope * has the scope %s: %v, want %v", s.Name, got, s.Wildcard)
+		}
+		if (&APIToken{}).HasScope(s.Name) {
+			t.Errorf("a token without scopes has the scope %s", s.Name)
+		}
+	}
+	if (&APIToken{Scopes: []string{"*"}}).HasScope("unknown") {
+		t.Error("the scope * stands for an unknown scope")
+	}
+	if _, err := AddToken(t.TempDir(), "x", nil, time.Hour, []string{SelfCert}, nil, nil, nil, nil, 0, nil); err == nil ||
+		!strings.Contains(err.Error(), "self-cert is given by the OIDC sign-in alone") {
+		t.Errorf("AddToken of the scope self-cert: %v, want a refusal", err)
+	}
+}
+
+// TestSignTokenRefusesInternal checks that a token of an internal name gets no JWT.
+func TestSignTokenRefusesInternal(t *testing.T) {
+	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if !Hidden("acme:abc") || Hidden("web-deploy") {
+		t.Fatal("Hidden reads the internal names wrong")
+	}
+	if _, err := SignToken(key, "acme:abc", &APIToken{ID: "x"}); err == nil {
+		t.Error("SignToken signed an internal token")
+	}
+	if _, err := SignToken(key, "web-deploy", &APIToken{ID: "x", Scopes: []string{"sign"}}); err != nil {
+		t.Errorf("SignToken of a token: %v", err)
+	}
+}
+
+// TestInternalTokens checks that LoadTokens and Update do not show the internal tokens, Update
+// keeps them, and LoadAll and UpdateAll see them.
+func TestInternalTokens(t *testing.T) {
+	root := newRoot(t, "ec")
+	account := ACMEName("Xk3nA9vQ2bR7cT1mL8pW4z")
+	err := UpdateAll(root.dir, func(db *TokensDB) error {
+		db.Tokens[account] = &APIToken{ID: "acme-id", Issued: time.Now().UTC().Truncate(time.Second),
+			ACME: &TokenACME{Key: json.RawMessage(`{"kty":"EC"}`), Thumbprint: "tp", Status: "valid"}}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := MakeToken(root.dir, "deploy", time.Hour, []string{"sign"}, []string{"server"}, []string{"example.com"}, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	err = Update(root.dir, func(db *TokensDB) error {
+		if _, ok := db.Tokens[account]; ok {
+			t.Error("Update shows the internal token")
+		}
+		delete(db.Tokens, "deploy")
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if db, err := LoadTokens(root.dir); err != nil || len(db.Tokens) != 0 {
+		t.Errorf("LoadTokens: %v, %v, want no token", db, err)
+	}
+	all, err := LoadAll(root.dir)
+	if err != nil || len(all.Tokens) != 1 || all.Tokens[account].ACME.Thumbprint != "tp" || all.Version != TokensVersion {
+		t.Fatalf("LoadAll: %+v, %v, want the account token alone", all, err)
+	}
+	b, err := os.ReadFile(filepath.Join(root.dir, TokensFile))
+	if err != nil || strings.Contains(string(b), `"expires"`) || !strings.Contains(string(b), `"version": 1`) {
+		t.Errorf("%s:\n%s\n%v, want the version and no expiry of the account token", TokensFile, b, err)
+	}
+	if (&APIToken{ID: "x"}).Active(time.Now()) {
+		t.Error("a token without an expiry time is active")
+	}
+}
+
+// TestTokensVersion checks that a tokens-db.json without the version TokensVersion is refused.
+func TestTokensVersion(t *testing.T) {
+	root := newRoot(t, "ec")
+	for content, want := range map[string]string{`{"tokens": {}}`: "has no version", `{"version": 2, "tokens": {}}`: "is of the version 2"} {
+		if err := os.WriteFile(filepath.Join(root.dir, TokensFile), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := LoadTokens(root.dir); err == nil || !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), "MIGRATIONS.md") {
+			t.Errorf("LoadTokens of %s: %v, want a refusal that %s, naming MIGRATIONS.md", content, err, want)
+		}
+		if err := Update(root.dir, func(*TokensDB) error { return nil }); err == nil {
+			t.Errorf("Update of %s succeeded, want a refusal", content)
+		}
+	}
+}
+
+// TestPendingTokenID checks that a pending token has its JWT ID from its creation and is not
+// revoked.
+func TestPendingTokenID(t *testing.T) {
+	root := newRoot(t, "ec")
+	if _, err := AddToken(root.dir, "remote", nil, time.Hour, []string{"sign"}, []string{"server"}, []string{"example.com"},
+		nil, nil, time.Hour, nil); err != nil {
+		t.Fatal(err)
+	}
+	if tok := loadToken(t, root.dir, "remote"); tok.ID == "" || !tok.Pending() || tok.Revoked() {
+		t.Errorf("the pending token: %+v, want a JWT ID, pending and not revoked", tok)
+	}
+	if _, err := AddToken(root.dir, "bare", nil, time.Hour, nil, nil, nil, nil, nil, 0, nil); err != nil {
+		t.Fatalf("AddToken without scopes: %v", err)
+	}
+	if tok := loadToken(t, root.dir, "bare"); len(tok.Scopes) != 0 {
+		t.Errorf("a token made without scopes has the scopes %v", tok.Scopes)
 	}
 }

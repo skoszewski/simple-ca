@@ -172,7 +172,7 @@ func reissueToken(caDir, name string, valid, setupValid time.Duration, setupClie
 		}
 		result = code
 		if setup != nil {
-			tok.ID, tok.Expires, tok.Setup = "", now.Add(setupValid), setup
+			tok.Expires, tok.Setup = now.Add(setupValid), setup
 		} else if result, err = tokens.SignToken(caKey, name, tok); err != nil {
 			return err
 		}
@@ -196,7 +196,7 @@ func listTokens(w io.Writer, caDir string) error {
 	}
 	now := time.Now()
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(tw, "NAME\tEXPIRES\tSCOPES\tCERT TYPES\tDOMAINS\tIPS\tCLIENTS\tFEDERATES\tCERTS\tOIDC USER")
+	fmt.Fprintln(tw, "NAME\tEXPIRES\tSCOPES\tCERT TYPES\tDOMAINS\tIPS\tCLIENTS\tFEDERATES\tOIDC USER")
 	for _, name := range slices.Sorted(maps.Keys(db.Tokens)) {
 		t := db.Tokens[name]
 		expires := t.Expires.Local().Format(cert.DisplayTimeFormat)
@@ -214,18 +214,15 @@ func listTokens(w io.Writer, caDir string) error {
 		if t.OIDC != nil {
 			user = t.OIDC.User
 		}
-		federates, certs := "-", "-"
+		federates := "-"
 		if t.Federate != nil {
 			federates = t.Federate.Type
 		}
-		if t.HasScope("sign") || t.HasScope(tokens.SignCA) {
-			certs = fmt.Sprint(len(t.Certs))
-		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", simpleca.Printable(name), expires,
-			simpleca.Printable(strings.Join(t.EffectiveScopes(), ",")),
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", simpleca.Printable(name), expires,
+			simpleca.Printable(cmp.Or(strings.Join(t.Scopes, ","), "-")),
 			simpleca.Printable(cmp.Or(strings.Join(t.Types, ","), "-")), simpleca.Printable(cmp.Or(strings.Join(t.Domains, ","), "-")),
 			cmp.Or(strings.Join(showPrefixes(t.IPs), ","), "-"), cmp.Or(strings.Join(showPrefixes(t.Clients), ","), "any"),
-			simpleca.Printable(federates), certs, simpleca.Printable(user))
+			simpleca.Printable(federates), simpleca.Printable(user))
 	}
 	return tw.Flush()
 }
@@ -329,14 +326,6 @@ func describeToken(t webuiToken, limits bool) []tokenAttribute {
 			tokenAttribute{Label: "Code usable from", Value: list(showPrefixes(t.SetupClients), "any client")},
 			tokenAttribute{Label: "Valid after the exchange", Value: t.Valid})
 	}
-	// Only a token with the scope sign or sign-ca issues certificates.
-	if signs || slices.Contains(t.Scopes, tokens.SignCA) {
-		certs := fmt.Sprint(len(t.Certs))
-		if len(t.Certs) > 0 {
-			certs += ": " + strings.Join(t.Certs, ", ")
-		}
-		attributes = append(attributes, tokenAttribute{Label: "Certificates", Value: certs})
-	}
 	return attributes
 }
 
@@ -399,7 +388,7 @@ func exchangeSetupCode(rootDir, code string, client netip.Addr) (caID, name, jwt
 				if err != nil {
 					return fmt.Errorf("token %q: %w", n, err)
 				}
-				t.ID, t.Setup, t.Issued, t.Expires = simpleca.RandomID(), nil, now, now.Add(valid)
+				t.Setup, t.Issued, t.Expires = nil, now, now.Add(valid)
 				if jwt, err = tokens.SignToken(caKey, n, t); err != nil {
 					return err
 				}
@@ -466,7 +455,7 @@ func apiTokenSetup(w http.ResponseWriter, r *http.Request, rootDir string) {
 	simpleca.Audit(filepath.Join(rootDir, id), "token.setup", "name", name, "via", "setup", "actor", name, "client", client.String())
 	scopes := []string{}
 	if db, err := tokens.LoadTokens(filepath.Join(rootDir, id)); err == nil && db.Tokens[name] != nil {
-		scopes = db.Tokens[name].EffectiveScopes()
+		scopes = db.Tokens[name].Scopes
 	}
 	webuiReply(w, http.StatusOK, map[string]any{"ca": id, "name": name, "token": jwt, "scopes": scopes})
 }
@@ -918,24 +907,24 @@ func checkSigningToken(caDir, token string, client netip.Addr, scope string) err
 	return err
 }
 
-// markSigned records crt in the certificates of the token tok and ends the token of a setup code,
-// which signs this certificate alone; it reports whether tok was the token of a setup code.
-func markSigned(tok *tokens.APIToken, crt *x509.Certificate) bool {
-	tok.Certs = append(tok.Certs, cert.SerialHex(crt.SerialNumber))
-	byCode := tok.Pending()
+// markSigned revokes the token tok of a setup code, which signs one certificate alone; it returns
+// the JWT ID tok signed with and whether tok was the token of a setup code.
+func markSigned(tok *tokens.APIToken) (string, bool) {
+	id, byCode := tok.ID, tok.Pending()
 	if byCode {
-		tok.Setup, tok.Expires = nil, time.Now().UTC().Truncate(time.Second)
+		tok.ID, tok.Setup, tok.Expires = "", nil, time.Now().UTC().Truncate(time.Second)
 	}
-	return byCode
+	return id, byCode
 }
 
-// storeSigned writes crt, which the CA in caDir signed of the type certType for the token name,
-// marked by markSigned, to fileName in caDir, SERIAL_cert.pem without it, records it in
-// certificates-db.json and audits it for client; it returns the file name.
-func storeSigned(caDir, name string, tok *tokens.APIToken, crt *x509.Certificate, certType, fileName string,
+// storeSigned writes crt, which the CA in caDir signed of the type certType for the token name of
+// the JWT ID id, marked by markSigned, to fileName in caDir, SERIAL_cert.pem without it, records it
+// in certificates-db.json as issued with that token and audits it for client; it returns the file
+// name.
+func storeSigned(caDir, name, id string, tok *tokens.APIToken, crt *x509.Certificate, certType, fileName string,
 	setupCodes, byCode bool, client netip.Addr) (string, error) {
 	fileName = cmp.Or(fileName, cert.SerialHex(crt.SerialNumber)+"_cert.pem")
-	if err := cert.StoreCert(caDir, filepath.Join(caDir, fileName), crt); err != nil {
+	if err := cert.StoreCert(caDir, filepath.Join(caDir, fileName), crt, id); err != nil {
 		return "", err
 	}
 	via := "api"
@@ -1073,10 +1062,10 @@ func signWithToken(caDir, token string, client netip.Addr, csrData []byte, certT
 		if crt, err = cert.IssueLeaf(caDir, certType, days, ekus, kus, tmpl, csr.PublicKey); err != nil {
 			return nil, err
 		}
-		byCode := markSigned(tok, crt)
+		id, byCode := markSigned(tok)
 		return func() error {
 			var err error
-			fileName, err = storeSigned(caDir, name, tok, crt, certType, fileName, setupCodes, byCode, client)
+			fileName, err = storeSigned(caDir, name, id, tok, crt, certType, fileName, setupCodes, byCode, client)
 			return err
 		}, nil
 	})
@@ -1127,9 +1116,9 @@ func signCAWithToken(caDir, token string, client netip.Addr, csrData []byte, bas
 		if crt, err = cert.IssueCA(caDir, cn, days, 0, csr.PublicKey); err != nil {
 			return nil, err
 		}
-		byCode := markSigned(tok, crt)
+		id, byCode := markSigned(tok)
 		return func() error {
-			_, err := storeSigned(caDir, name, tok, crt, "ca", fileName, false, byCode, client)
+			_, err := storeSigned(caDir, name, id, tok, crt, "ca", fileName, false, byCode, client)
 			return err
 		}, nil
 	})

@@ -2,8 +2,8 @@
 # a tag vX.Y.Z-N, whose programs are those of vX.Y.Z, else the release of the tag.
 #
 # - check: gofmt and go vet, and the release of the tag.
-# - build: for each platform, simple-ca, request-cert, token-setup, request-token, simple-ca-wif,
-#   simple-ca-convert and simple-ca-trust, versioned with the release, in one archive,
+# - build: for each platform, simple-ca, request-cert, token-setup, request-token, simple-ca-wif
+#   and simple-ca-trust, versioned with the release, in one archive,
 #   simple-ca-X.Y.Z-<goos>-<goarch>.tar.gz, .zip for Windows, and simple-ca-lite in its own,
 #   simple-ca-lite-X.Y.Z-<goos>-<goarch>.tar.gz, .zip for Windows.
 # - pkg: the macOS installer of ./build.py pkg, unsigned, simple-ca-X.Y.Z-darwin-arm64.pkg.
@@ -84,7 +84,7 @@ jobs:
         uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 10.0.x
-      # Builds the seven programs for the platform and packs them into its archive, and simple-ca-lite
+      # Builds the six programs for the platform and packs them into its archive, and simple-ca-lite
       # into its own, from directories in the temporary directory of the runner.
       - name: Build
         id: build
@@ -107,7 +107,6 @@ jobs:
           go build -trimpath -ldflags "-X main.buildVersion=$TAG" -o "$RUNNER_TEMP/pack/token-setup$exe" ./cmd/token-setup
           go build -trimpath -ldflags "-X main.buildVersion=$TAG" -o "$RUNNER_TEMP/pack/request-token$exe" ./cmd/request-token
           go build -trimpath -ldflags "-X main.buildVersion=$TAG" -o "$RUNNER_TEMP/pack/simple-ca-wif$exe" ./cmd/simple-ca-wif
-          go build -trimpath -ldflags "-X main.buildVersion=$TAG" -o "$RUNNER_TEMP/pack/simple-ca-convert$exe" ./cmd/simple-ca-convert
           # simple-ca-trust is the Go program on Linux, the Swift one on macOS, the .NET one on Windows.
           case "$GOOS" in
             linux)

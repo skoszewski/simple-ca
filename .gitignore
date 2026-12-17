@@ -31,7 +31,6 @@ go.work.sum
 /request-cert-*
 /token-setup
 /token-setup-*
-/src/src
 /trust/macos/.build/
 /trust/windows/bin/
 /trust/windows/obj/

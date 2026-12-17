@@ -139,12 +139,12 @@ export SIMPLE_CA_GPG_PASSPHRASE_FILE=$HOME/.config/simple-ca/apt-signing-key.pas
 
 ```sh
 ./build.py                    # build simple-ca, request-cert, token-setup, request-token,
-                               # simple-ca-wif, simple-ca-lite and simple-ca-convert for
-                               # the host, and simple-ca-trust on Linux
+                               # simple-ca-wif and simple-ca-lite for the host, and
+                               # simple-ca-trust on Linux
 ./build.py build linux/arm64  # build simple-ca-linux-arm64, request-cert-linux-arm64,
                                # token-setup-linux-arm64, request-token-linux-arm64,
-                               # simple-ca-wif-linux-arm64, simple-ca-lite-linux-arm64,
-                               # simple-ca-convert-linux-arm64 and simple-ca-trust-linux-arm64
+                               # simple-ca-wif-linux-arm64, simple-ca-lite-linux-arm64
+                               # and simple-ca-trust-linux-arm64
 ./build.py test               # run the tests
 ./build.py test --docker      # run the tests in the image of src/Dockerfile.test
 ./build.py check              # check formatting, vet and run the tests
@@ -206,8 +206,8 @@ commands for building it by hand.
 engine, which may be a remote host of the docker context:
 
 - `simple-ca`, of `src/debian-package/`: the image of `src/debian-package/Dockerfile` compiles
-  `simple-ca`, `request-cert`, `token-setup`, `request-token`, `simple-ca-wif`,
-  `simple-ca-trust` and `simple-ca-convert` and runs `dpkg-buildpackage`, and buildx writes
+  `simple-ca`, `request-cert`, `token-setup`, `request-token`, `simple-ca-wif` and
+  `simple-ca-trust` and runs `dpkg-buildpackage`, and buildx writes
   `simple-ca_<version>_<arch>.deb` to `dist/`; its units are those of `src/systemd/` with
   `/usr/bin` paths;
 - `simple-ca-lite`, of `src/debian-package-lite/`: the image of
@@ -481,8 +481,8 @@ tag. The workflow:
   Windows version for `windows/amd64` and `windows/arm64`, running on the installed .NET
   runtime;
 - packs each into the archive of its platform, `simple-ca-X.Y.Z-<goos>-<goarch>.tar.gz`, a `.zip`
-  for Windows, with `simple-ca`, `request-cert`, `token-setup`, `request-token`, `simple-ca-wif`,
-  `simple-ca-convert` and `simple-ca-trust`, and beside it the archive of `simple-ca-lite` alone,
+  for Windows, with `simple-ca`, `request-cert`, `token-setup`, `request-token`, `simple-ca-wif`
+  and `simple-ca-trust`, and beside it the archive of `simple-ca-lite` alone,
   `simple-ca-lite-X.Y.Z-<goos>-<goarch>.tar.gz`, a `.zip` for Windows;
 - builds the Debian packages with `./build.py deb` for amd64 and arm64, each on a runner of its
   architecture with a `docker-container` builder of buildx, `simple-ca_X.Y.Z-N_<arch>.deb` and

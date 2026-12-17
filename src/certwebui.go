@@ -152,7 +152,8 @@ func (s *webuiServer) certAPI(w http.ResponseWriter, r *http.Request) {
 			webuiFail(w, http.StatusBadRequest, keytype.Error("key_type", req.KeyType).Error())
 			return
 		}
-		crt, err := cert.MakeCert(strings.TrimSpace(req.Subject), req.SANs, dir, "", req.Type, req.Days, req.EKU, req.KU, req.KeyType)
+		crt, err := cert.MakeCert(strings.TrimSpace(req.Subject), req.SANs, dir, "", req.Type, req.Days, req.EKU, req.KU, req.KeyType,
+			s.userToken.ID)
 		switch {
 		case errors.Is(err, cert.ErrCertExists):
 			webuiFail(w, http.StatusConflict, err.Error())
@@ -180,7 +181,7 @@ func (s *webuiServer) certAPI(w http.ResponseWriter, r *http.Request) {
 			webuiFail(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		if err := cert.StoreCert(dir, filepath.Join(dir, file), crt); err != nil {
+		if err := cert.StoreCert(dir, filepath.Join(dir, file), crt, s.userToken.ID); err != nil {
 			slog.Error("serve.error", "error", err.Error())
 			webuiFail(w, http.StatusInternalServerError, "could not store the certificate")
 			return
@@ -218,7 +219,7 @@ func (s *webuiServer) certAPI(w http.ResponseWriter, r *http.Request) {
 			}
 			reason = cert.CRLReasons[i].Name
 		}
-		revoked, err := cert.MarkRevoked(dir, req.Serial, reason)
+		revoked, err := cert.MarkRevoked(dir, req.Serial, reason, nil)
 		switch {
 		case err != nil:
 			webuiFail(w, http.StatusBadRequest, err.Error())

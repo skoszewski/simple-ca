@@ -21,9 +21,8 @@ the archive also holds `request-cert`, the Go client of the signing API, `token-
 exchanges a setup code for its token, `request-token`, which gets the JWTs of workload identity
 federation and the access tokens of Google Cloud and Microsoft Entra ID, `simple-ca-wif`, which
 sets up the Google workload identity provider of a CA from the CA host and the access of a
-machine from anywhere, `simple-ca-trust`, which adds
-the CAs to the trust store, and `simple-ca-convert`, which converts a CA directory of
-`openssl ca`. `simple-ca-lite`, with the certificate commands alone, has an
+machine from anywhere, and `simple-ca-trust`, which adds
+the CAs to the trust store. `simple-ca-lite`, with the certificate commands alone, has an
 archive of its own, `simple-ca-lite-X.Y.Z-<goos>-<goarch>.tar.gz`.
 The releases also have installers, for [Windows](docs/windows-service.md#installer) and for
 [macOS](docs/launchd.md#installer-package).
@@ -69,8 +68,8 @@ and `serve`, `password` and `console` are commands of their own; `simple-ca -h` 
 - [Directory layout](docs/directory-layout.md) - the files of a CA, their names, and the
   certificate and CRL databases.
 - [Migrations](MIGRATIONS.md) - the steps from an earlier version: the federation settings and
-  `request-token.env` of 1.36, and `simple-ca-convert`, which converts the `index.txt` and
-  `crlnumber` of a CA of a version before 1.34 to the JSON databases.
+  `request-token.env` of 1.36, and the scripts of `migrations/`, which migrate the files of a CA
+  tree to the version that changed them.
 - [Configuration](docs/configuration.md) - `simple-ca.json`: publish URL, default validity
   periods, certificate types and ACME.
 - [serve](docs/serve.md) - the HTTP server of the CA certificates, CRLs and the index page.

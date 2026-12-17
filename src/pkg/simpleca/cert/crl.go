@@ -281,10 +281,15 @@ func ReadCRL(caDir string) (*x509.RevocationList, error) {
 	return x509.ParseRevocationList(block.Bytes)
 }
 
+// ErrNotOwner is the error of MarkRevoked for a certificate that was not issued with the token
+// given as its owner.
+var ErrNotOwner = errors.New("the certificate was not issued with this token")
+
 // MarkRevoked marks the certificate with the serial number serial, in hex of any letter case, as
 // revoked in DatabaseFile of the CA in caDir, for reason, a name of CRLReasons, or for no reason
-// when empty; it returns false when the certificate was revoked already.
-func MarkRevoked(caDir, serial, reason string) (bool, error) {
+// when empty; it returns false when the certificate was revoked already. With an owner, the JWT ID
+// of a token, it returns ErrNotOwner and changes nothing unless the record names that token.
+func MarkRevoked(caDir, serial, reason string, owner *string) (bool, error) {
 	if err := simpleca.CheckOperable(caDir); err != nil {
 		return false, err
 	}
@@ -306,6 +311,9 @@ func MarkRevoked(caDir, serial, reason string) (bool, error) {
 		rec := db.Find(serial)
 		if rec == nil {
 			return nil, fmt.Errorf("certificate with serial %q not found in %q", serial, path)
+		}
+		if owner != nil && rec.Token != *owner {
+			return nil, ErrNotOwner
 		}
 		if rec.Status == "revoked" {
 			return nil, records.SkipUpdate
@@ -347,7 +355,7 @@ func RevokeCert(certPath, caDir, reason string) error {
 		return err
 	}
 	serial := SerialHex(cert.SerialNumber)
-	revoked, err := MarkRevoked(signingDir, serial, reason)
+	revoked, err := MarkRevoked(signingDir, serial, reason, nil)
 	if err != nil {
 		return err
 	}

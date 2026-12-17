@@ -309,7 +309,7 @@ func InstallCACert(caDir, signerDir string, crt *x509.Certificate) error {
 		return err
 	}
 	if target != signer {
-		if err := recordIssued(signer, crt); err != nil {
+		if err := recordIssued(signer, crt, ""); err != nil {
 			return errors.Join(err, certFile.Discard())
 		}
 	}

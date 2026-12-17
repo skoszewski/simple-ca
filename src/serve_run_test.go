@@ -123,7 +123,7 @@ func srvTLSFiles(t *testing.T) (string, string) {
 	if err := cert.MakeCA(caDir, "TLS CA", 3650, "", "", "ec"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := cert.MakeCert("localhost", nil, caDir, tlsDir, "server", 30, nil, nil, ""); err != nil {
+	if _, err := cert.MakeCert("localhost", nil, caDir, tlsDir, "server", 30, nil, nil, "", ""); err != nil {
 		t.Fatal(err)
 	}
 	return caDir, tlsDir
@@ -297,7 +297,7 @@ func TestRunHTTPServerMLDSA(t *testing.T) {
 	if err := cert.MakeCA(caDir, "PQ TLS CA", 3650, "", "", "mldsa65"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := cert.MakeCert("localhost", nil, caDir, tlsDir, "server", 30, nil, nil, ""); err != nil {
+	if _, err := cert.MakeCert("localhost", nil, caDir, tlsDir, "server", 30, nil, nil, "", ""); err != nil {
 		t.Fatal(err)
 	}
 	pool := x509.NewCertPool()
@@ -559,7 +559,7 @@ func TestRunServe(t *testing.T) {
 	if err := cert.MakeCA(caDir, "Servers CA", 0, "servers", "", "ec"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := tokens.MakeToken(caDir, "old", time.Hour, nil, []string{"server"}, []string{"example.com"}, nil, nil); err != nil {
+	if _, err := tokens.MakeToken(caDir, "old", time.Hour, []string{"sign"}, []string{"server"}, []string{"example.com"}, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	err := tokens.Update(caDir, func(db *tokens.TokensDB) error {

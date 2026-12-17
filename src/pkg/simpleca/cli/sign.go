@@ -67,7 +67,7 @@ func signCSR(csrPath, caDir, certDir, certType string, days int, ekus, kus []str
 	if err := confirmCert(fmt.Sprintf("The %s certificate for %q:", certType, csrPath), crt, force, confirm); err != nil {
 		return nil, err
 	}
-	if err := cert.StoreCert(caDir, certOut, crt); err != nil {
+	if err := cert.StoreCert(caDir, certOut, crt, ""); err != nil {
 		return nil, err
 	}
 	fmt.Printf("Certificate written to %q\n", certOut)

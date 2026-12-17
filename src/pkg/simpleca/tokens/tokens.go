@@ -34,6 +34,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -50,12 +51,59 @@ import (
 // TokensFile is the file of a CA directory holding the tokens of its signing API.
 const TokensFile = "tokens-db.json"
 
-// TokenScopes are the scopes a token may have: sign for the signing API and the signing form,
-// SignCA, tokens for the token page of serve --webui, certs for its certificate page, crl for the
-// CRLs made at /api/crl, audit for its audit page, secrets for its secret page, federate for the
-// JWTs of a token type at /api/federation-token, and SelfCert; the scope * is all of them but
-// SignCA and SelfCert.
-var TokenScopes = []string{"sign", SignCA, "tokens", "certs", "crl", "audit", "secrets", "federate", SelfCert}
+// TokensVersion is the version of the format of TokensFile the programs read and write.
+const TokensVersion = 1
+
+// Scope is a scope a token may have: its name, whether the scope * stands for it, and whether
+// token create, the token page and the token of an OIDC profile may give it.
+type Scope struct {
+	Name      string
+	Wildcard  bool
+	Grantable bool
+}
+
+// TokenScopes are the scopes a token may have, in the order a token holds them: sign for the
+// signing API and the signing form, SignCA, tokens for the token page of serve --webui, certs for
+// its certificate page, crl for the CRLs made at /api/crl, audit for its audit page, secrets for
+// its secret page, federate for the JWTs of a token type at /api/federation-token, and SelfCert.
+var TokenScopes = []Scope{
+	{Name: "sign", Wildcard: true, Grantable: true},
+	{Name: SignCA, Grantable: true},
+	{Name: "tokens", Wildcard: true, Grantable: true},
+	{Name: "certs", Wildcard: true, Grantable: true},
+	{Name: "crl", Wildcard: true, Grantable: true},
+	{Name: "audit", Wildcard: true, Grantable: true},
+	{Name: "secrets", Wildcard: true, Grantable: true},
+	{Name: "federate", Wildcard: true, Grantable: true},
+	{Name: SelfCert},
+}
+
+// LookupScope returns the scope of TokenScopes named name.
+func LookupScope(name string) (Scope, bool) {
+	i := slices.IndexFunc(TokenScopes, func(s Scope) bool { return s.Name == name })
+	if i < 0 {
+		return Scope{}, false
+	}
+	return TokenScopes[i], true
+}
+
+// ScopeNames returns the names of the scopes of TokenScopes keep reports, in their order; a nil
+// keep reports all.
+func ScopeNames(keep func(Scope) bool) []string {
+	var names []string
+	for _, s := range TokenScopes {
+		if keep == nil || keep(s) {
+			names = append(names, s.Name)
+		}
+	}
+	return names
+}
+
+// Hidden reports whether the token name is the name of an internal token, of the form
+// {type}:{identifier}: it is never listed, found by its name, purged or signed into a JWT.
+func Hidden(name string) bool {
+	return strings.Contains(name, ":")
+}
 
 // SignCA is the scope of the CA certificates of path length 0 an issuing CA of path length 1
 // signs at /CA/api/sign-ca. Only a token of such a CA has it, and the scope * does not stand for it.
@@ -81,12 +129,12 @@ func checkAll(what string, values []string) error {
 
 // APIToken is a token of a CA: its JWT ID, its scopes, the certificate types, the domains and the
 // IP address prefixes it allows with the scope sign, each "*" for any, the prefixes of the client
-// addresses it is used from, any without them, its validity, the serial numbers of the
-// certificates issued with it, the setup code it waits for, the OIDC user it was made for, and the
-// JWT of a token type it gets with the scope federate. A token without a JWT ID and a setup code
-// is revoked: it expired when it was revoked, and is kept to be renewed until it is purged. A token
-// with a setup code is pending: it has no JWT until the code is exchanged, and expires with the
-// code.
+// addresses it is used from, any without them, its validity, the setup code it waits for, the
+// OIDC user it was made for, the JWT of a token type it gets with the scope federate, and the
+// ACME account an internal token of the name ACMEName gives is. A token without a JWT ID and a
+// setup code is revoked: it expired when it was revoked, and is kept to be renewed until it is
+// purged. A token with a setup code is pending: it has no JWT until the code is exchanged, and
+// expires with the code. A token without an expiry time has expired.
 type APIToken struct {
 	ID       string         `json:"id,omitempty"`
 	Scopes   []string       `json:"scopes,omitempty"`
@@ -95,11 +143,26 @@ type APIToken struct {
 	IPs      []string       `json:"ips,omitempty"`
 	Clients  []string       `json:"clients,omitempty"`
 	Issued   time.Time      `json:"issued"`
-	Expires  time.Time      `json:"expires"`
-	Certs    []string       `json:"certs,omitempty"`
+	Expires  time.Time      `json:"expires,omitzero"`
 	Setup    *TokenSetup    `json:"setup,omitempty"`
 	OIDC     *TokenOIDC     `json:"oidc,omitempty"`
 	Federate *TokenFederate `json:"federate,omitempty"`
+	ACME     *TokenACME     `json:"acme,omitempty"`
+}
+
+// TokenACME is the ACME account of an internal token: the account public key as a JWK of its
+// public members, the thumbprint of that key, the contact URIs, and the status, valid or
+// deactivated.
+type TokenACME struct {
+	Key        json.RawMessage `json:"key"`
+	Thumbprint string          `json:"thumbprint"`
+	Contact    []string        `json:"contact,omitempty"`
+	Status     string          `json:"status"`
+}
+
+// ACMEName returns the name of the internal token of the ACME account of the ID account.
+func ACMEName(account string) string {
+	return "acme:" + account
 }
 
 // TokenOIDC is the OIDC user a token was made for: the id of the SSO provider, issuer, subject and
@@ -193,21 +256,18 @@ func ToPrefixes(what string, values []string, any bool) ([]string, error) {
 	return prefixes, nil
 }
 
-// EffectiveScopes returns the scopes of the token; an entry without them has the scope sign.
-func (t *APIToken) EffectiveScopes() []string {
-	if len(t.Scopes) == 0 {
-		return []string{"sign"}
-	}
-	return t.Scopes
+// HasScope reports whether the token has the scope, named, or by the scope * when * stands for it.
+func (t *APIToken) HasScope(scope string) bool {
+	return CoversScope(t.Scopes, scope)
 }
 
-// HasScope reports whether the token has the scope, named or by the scope *; SignCA and SelfCert
-// only named.
-func (t *APIToken) HasScope(scope string) bool {
-	if scope == SelfCert || scope == SignCA {
-		return slices.Contains(t.Scopes, scope)
+// CoversScope reports whether scopes hold the scope, named, or by the scope * when * stands for it.
+func CoversScope(scopes []string, scope string) bool {
+	if slices.Contains(scopes, scope) {
+		return true
 	}
-	return Allows(t.EffectiveScopes(), scope)
+	s, ok := LookupScope(scope)
+	return ok && s.Wildcard && slices.Contains(scopes, "*")
 }
 
 // ClientAllowed reports whether the token is used from the address client: one in its client
@@ -219,9 +279,11 @@ func (t *APIToken) ClientAllowed(client netip.Addr) bool {
 	})
 }
 
-// TokensDB is tokens-db.json of a CA directory, the tokens of its signing API by name.
+// TokensDB is tokens-db.json of a CA directory: the version of its format, TokensVersion, and the
+// tokens of its signing API by name.
 type TokensDB struct {
-	Tokens map[string]*APIToken `json:"tokens"`
+	Version int                  `json:"version"`
+	Tokens  map[string]*APIToken `json:"tokens"`
 }
 
 // JWTClaims are the claims of a token: its ID, its name, its scopes, separated by spaces, and when
@@ -265,15 +327,27 @@ func Exists(caDir string) bool {
 	return simpleca.FileExists(filepath.Join(caDir, TokensFile))
 }
 
-// LoadTokens reads tokens-db.json of caDir, an empty database when it does not exist.
+// LoadTokens reads tokens-db.json of caDir, an empty database when it does not exist, without its
+// internal tokens.
 func LoadTokens(caDir string) (*TokensDB, error) {
+	db, err := LoadAll(caDir)
+	if err != nil {
+		return nil, err
+	}
+	maps.DeleteFunc(db.Tokens, func(name string, _ *APIToken) bool { return Hidden(name) })
+	return db, nil
+}
+
+// LoadAll reads tokens-db.json of caDir, an empty database when it does not exist, with its
+// internal tokens.
+func LoadAll(caDir string) (*TokensDB, error) {
 	if err := checkTokensCA(caDir); err != nil {
 		return nil, err
 	}
 	path := filepath.Join(caDir, TokensFile)
 	b, err := simpleca.FS.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
-		return &TokensDB{Tokens: map[string]*APIToken{}}, nil
+		return &TokensDB{Version: TokensVersion, Tokens: map[string]*APIToken{}}, nil
 	}
 	if err != nil {
 		return nil, err
@@ -281,15 +355,24 @@ func LoadTokens(caDir string) (*TokensDB, error) {
 	return parseTokens(path, b)
 }
 
-// parseTokens reads the content b of the tokens-db.json at path; empty content is an empty
-// database.
+// parseTokens reads the content b of the tokens-db.json at path, of the version TokensVersion;
+// empty content is an empty database.
 func parseTokens(path string, b []byte) (*TokensDB, error) {
-	db := &TokensDB{Tokens: map[string]*APIToken{}}
+	db := &TokensDB{Version: TokensVersion, Tokens: map[string]*APIToken{}}
 	if len(bytes.TrimSpace(b)) == 0 {
 		return db, nil
 	}
+	db.Version = 0
 	if err := json.Unmarshal(b, db); err != nil {
 		return nil, fmt.Errorf("could not read %q: %w", path, err)
+	}
+	switch db.Version {
+	case TokensVersion:
+	case 0:
+		return nil, fmt.Errorf("%q has no version of %s: migrate the CA tree as MIGRATIONS.md describes", path, TokensFile)
+	default:
+		return nil, fmt.Errorf("%q is of the version %d of %s, not %d: migrate the CA tree as MIGRATIONS.md describes",
+			path, db.Version, TokensFile, TokensVersion)
 	}
 	if db.Tokens == nil {
 		db.Tokens = map[string]*APIToken{}
@@ -299,10 +382,37 @@ func parseTokens(path string, b []byte) (*TokensDB, error) {
 
 /*
 Update reads tokens-db.json of caDir under its lock, an empty database when it does not exist,
-lets fn change the tokens, and writes them, indented by two spaces, a new file of the private
-mode. An error of fn writes nothing and is returned, except files.SkipWrite, which writes nothing.
+lets fn change the tokens but the internal ones, which fn does not see and which are kept, and
+writes them as UpdateAll does. An error of fn writes nothing and is returned, except
+files.SkipWrite, which writes nothing.
 */
 func Update(caDir string, fn func(db *TokensDB) error) error {
+	return UpdateAll(caDir, func(db *TokensDB) error {
+		hidden := map[string]*APIToken{}
+		for name, t := range db.Tokens {
+			if Hidden(name) {
+				hidden[name] = t
+				delete(db.Tokens, name)
+			}
+		}
+		if err := fn(db); err != nil {
+			return err
+		}
+		if db.Tokens == nil {
+			db.Tokens = map[string]*APIToken{}
+		}
+		maps.Copy(db.Tokens, hidden)
+		return nil
+	})
+}
+
+/*
+UpdateAll reads tokens-db.json of caDir under its lock, an empty database when it does not exist,
+lets fn change the tokens, the internal ones too, and writes them, of the version TokensVersion,
+indented by two spaces, a new file of the private mode. An error of fn writes nothing and is
+returned, except files.SkipWrite, which writes nothing.
+*/
+func UpdateAll(caDir string, fn func(db *TokensDB) error) error {
 	if err := checkTokensCA(caDir); err != nil {
 		return err
 	}
@@ -318,7 +428,7 @@ func MakeToken(caDir, name string, valid time.Duration, scopes, certTypes, domai
 	return AddToken(caDir, name, nil, valid, scopes, certTypes, domains, ips, clients, 0, nil)
 }
 
-// AddToken adds the token name, valid for valid, with the scopes, sign without them, used from
+// AddToken adds the token name, valid for valid, with the scopes, none without them, used from
 // the client addresses clients, to tokens-db.json of the CA in caDir, and returns its JWT, signed
 // with the CA key. With the scope sign, it allows the certificate types certTypes, the domains and
 // the IP addresses ips, which belong to that scope alone. A scope, a type, a domain or an IP
@@ -329,8 +439,10 @@ func MakeToken(caDir, name string, valid time.Duration, scopes, certTypes, domai
 // the JWT of a token type the token gets, which belongs to that scope alone.
 func AddToken(caDir, name string, fed *TokenFederate, valid time.Duration, scopes, certTypes, domains, ips, clients []string,
 	setupValid time.Duration, setupClients []string) (string, error) {
-	if slices.Contains(scopes, SelfCert) {
-		return "", errors.New("the scope self-cert is given by the OIDC sign-in alone")
+	for _, name := range scopes {
+		if s, ok := LookupScope(name); ok && !s.Grantable {
+			return "", fmt.Errorf("the scope %s is given by the OIDC sign-in alone", name)
+		}
 	}
 	setup, code, err := NewTokenSetup(valid, setupValid, setupClients)
 	if err != nil {
@@ -346,7 +458,7 @@ func AddToken(caDir, name string, fed *TokenFederate, valid time.Duration, scope
 			return fmt.Errorf("token %q exists", name)
 		}
 		if setup != nil {
-			tok.ID, tok.Expires, tok.Setup = "", tok.Issued.Add(setupValid), setup
+			tok.Expires, tok.Setup = tok.Issued.Add(setupValid), setup
 		} else {
 			var err error
 			if result, err = SignToken(caKey, name, tok); err != nil {
@@ -372,19 +484,16 @@ func PrepareToken(caDir, name string, fed *TokenFederate, valid time.Duration, s
 	if !simpleca.KebabCaseRE.MatchString(name) {
 		return nil, nil, fmt.Errorf("token name %q is not a kebab-case name, such as web-deploy", name)
 	}
-	if len(scopes) == 0 {
-		scopes = []string{"sign"}
-	}
 	for _, s := range scopes {
-		if s != "*" && !slices.Contains(TokenScopes, s) {
-			return nil, nil, fmt.Errorf("unknown scope %q: must be one of %s or *", s, strings.Join(TokenScopes, ", "))
+		if _, ok := LookupScope(s); !ok && s != "*" {
+			return nil, nil, fmt.Errorf("unknown scope %q: must be one of %s or *", s, strings.Join(ScopeNames(nil), ", "))
 		}
 	}
 	if err := cmp.Or(checkAll("scope", scopes), checkAll("type", certTypes)); err != nil {
 		return nil, nil, err
 	}
 	if !slices.Contains(scopes, "*") {
-		scopes = slices.DeleteFunc(slices.Clone(TokenScopes), func(s string) bool { return !slices.Contains(scopes, s) })
+		scopes = ScopeNames(func(s Scope) bool { return slices.Contains(scopes, s.Name) })
 	}
 	switch {
 	case !Allows(scopes, "sign") && len(certTypes)+len(domains)+len(ips) > 0:
@@ -492,8 +601,12 @@ func (t *APIToken) OwnedBy(owner *TokenOIDC) bool {
 	return t.OIDC != nil && t.OIDC.Issuer == owner.Issuer && t.OIDC.Subject == owner.Subject
 }
 
-// SignToken returns the JWT of the token name, its claims signed with caKey.
+// SignToken returns the JWT of the token name, its claims signed with caKey; an internal token has
+// none.
 func SignToken(caKey crypto.Signer, name string, tok *APIToken) (string, error) {
+	if Hidden(name) {
+		return "", fmt.Errorf("the token %q is internal and has no JWT", name)
+	}
 	claims, err := json.Marshal(JWTClaims{ID: tok.ID, Subject: name, Scope: strings.Join(tok.Scopes, " "),
 		IssuedAt: tok.Issued.Unix(), ExpiresAt: tok.Expires.Unix()})
 	if err != nil {

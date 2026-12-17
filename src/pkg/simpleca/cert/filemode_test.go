@@ -50,7 +50,7 @@ func TestPrivateFileModes(t *testing.T) {
 			t.Fatal(err)
 		}
 		issuingDir := filepath.Join(caDir, "servers")
-		if _, err := MakeCert("web.example.com", nil, issuingDir, certDir, "server", 30, nil, nil, ""); err != nil {
+		if _, err := MakeCert("web.example.com", nil, issuingDir, certDir, "server", 30, nil, nil, "", ""); err != nil {
 			t.Fatal(err)
 		}
 		if err := MakePFX(filepath.Join(certDir, "web_cert.pem"), issuingDir, "", false); err != nil {

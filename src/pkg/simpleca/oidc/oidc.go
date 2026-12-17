@@ -444,9 +444,11 @@ func (p *oidcProfile) prepare(rootDir string, cfg *simpleca.Config, name string,
 	}
 	if cli || !p.givesToken() {
 		scopes = nil
+	} else if len(scopes) == 0 {
+		scopes = []string{"sign"}
 	}
 	var types, domains, ips []string
-	if !cli && p.givesToken() && (len(scopes) == 0 || tokens.Allows(scopes, "sign")) {
+	if !cli && p.givesToken() && tokens.Allows(scopes, "sign") {
 		types, domains, ips = slices.Clone(t.Types), slices.Clone(t.Domains), slices.Clone(t.IPs)
 		if len(types) == 0 {
 			types = slices.Clone(defaults.Types)
@@ -466,13 +468,8 @@ func (p *oidcProfile) prepare(rootDir string, cfg *simpleca.Config, name string,
 	}
 	// The scope * stands for every scope but sign-ca and self-cert, which is added beside them.
 	if p.givesCertificate() {
-		switch {
-		case slices.Contains(scopes, "*"):
-			scopes = slices.DeleteFunc(slices.Clone(tokens.TokenScopes), func(s string) bool {
-				return s == tokens.SelfCert || s == tokens.SignCA
-			})
-		case len(scopes) == 0 && p.givesToken() && !cli:
-			scopes = []string{"sign"}
+		if slices.Contains(scopes, "*") {
+			scopes = tokens.ScopeNames(func(s tokens.Scope) bool { return s.Wildcard })
 		}
 		scopes = append(scopes, tokens.SelfCert)
 	}
@@ -834,7 +831,7 @@ func (c *Client) APIToken(w http.ResponseWriter, r *http.Request) {
 	}
 	simpleca.Audit(dir, "token.oidc", "name", name, "user", user, "provider", oc.ID, "issuer", oc.Issuer, "client_id", s.token.clientID,
 		"profile", profile.Name, "action", action, "via", "oidc", "actor", user, "client", client.String())
-	answer := map[string]any{"ca": profile.CA, "name": name, "token": jwt, "scopes": given.EffectiveScopes(), "user": user}
+	answer := map[string]any{"ca": profile.CA, "name": name, "token": jwt, "scopes": given.Scopes, "user": user}
 	if profile.givesCertificate() {
 		answer["certificate_ca"] = *profile.Certificate.CA
 	}
@@ -865,7 +862,7 @@ func (c *Client) APISelfCert(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	tokName, tokCA, tok, ok := Bearer(w, r, c.rootDir, tokens.SelfCert)
+	tokName, _, tok, ok := Bearer(w, r, c.rootDir, tokens.SelfCert)
 	if !ok {
 		return
 	}
@@ -1000,24 +997,11 @@ func (c *Client) APISelfCert(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return nil, "", err
 		}
-		return crt, fileName, cert.StoreCert(set.caDir, filepath.Join(set.caDir, fileName), crt)
+		return crt, fileName, cert.StoreCert(set.caDir, filepath.Join(set.caDir, fileName), crt, tok.ID)
 	}()
 	if err != nil {
 		fail(err)
 		return
-	}
-	// The token keeps the serial of the certificate, as a token of the signing API does.
-	tokDir := filepath.Join(c.rootDir, tokCA)
-	err = tokens.Update(tokDir, func(db *tokens.TokensDB) error {
-		t, ok := db.Tokens[tokName]
-		if !ok {
-			return files.SkipWrite
-		}
-		t.Certs = append(t.Certs, cert.SerialHex(crt.SerialNumber))
-		return nil
-	})
-	if err != nil {
-		slog.Error("serve.error", "error", err.Error(), "token", tokName, "serial", cert.SerialHex(crt.SerialNumber))
 	}
 	via := "webui"
 	if strings.HasSuffix(tokName, "-cli") {

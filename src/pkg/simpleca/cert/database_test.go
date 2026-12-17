@@ -46,7 +46,7 @@ func TestDatabase(t *testing.T) {
 	if err := MakeCA(caDir, "Issuing CA", 0, "issuing-ca", "", "rsa"); err != nil {
 		t.Fatalf("makeCA issuing: %v", err)
 	}
-	if _, err := MakeCert("test", nil, filepath.Join(caDir, "issuing-ca"), "", "server", 365, nil, nil, ""); err != nil {
+	if _, err := MakeCert("test", nil, filepath.Join(caDir, "issuing-ca"), "", "server", 365, nil, nil, "", ""); err != nil {
 		t.Fatalf("makeCert: %v", err)
 	}
 	if simpleca.FileExists(filepath.Join(caDir, simpleca.ConfigFile)) {

@@ -195,9 +195,6 @@ function tokenAttributes(u, limits) {
     attributes.push(["Code usable from", joined((u.setup_clients || []).map(address), "any client")],
       ["Valid after the exchange", u.valid]);
   }
-  if (signs || u.scopes.includes("sign-ca")) {
-    attributes.push(["Certificates", u.certs.length + (u.certs.length ? ": " + u.certs.join(", ") : "")]);
-  }
   return attributes;
 }
 

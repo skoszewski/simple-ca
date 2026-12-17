@@ -25,6 +25,7 @@ package cert
 import (
 	"crypto/x509"
 	"encoding/pem"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -66,7 +67,7 @@ func TestRevokeAndCRL(t *testing.T) {
 		t.Fatalf("makeCA issuing: %v", err)
 	}
 	for _, name := range []string{"alice", "bob"} {
-		if _, err := MakeCert(name, nil, filepath.Join(caDir, "issuing-ca"), "", "server", 365, nil, nil, ""); err != nil {
+		if _, err := MakeCert(name, nil, filepath.Join(caDir, "issuing-ca"), "", "server", 365, nil, nil, "", name+"-token"); err != nil {
 			t.Fatalf("makeCert %s: %v", name, err)
 		}
 	}
@@ -97,8 +98,15 @@ func TestRevokeAndCRL(t *testing.T) {
 	if err := RevokeCert(alicePath, filepath.Join(caDir, "issuing-ca"), ""); err == nil || !strings.Contains(err.Error(), "revoked already") {
 		t.Fatalf("revokeCert second run: %v, want an error for the revoked certificate", err)
 	}
-	if changed, err := MarkRevoked(filepath.Join(caDir, "issuing-ca"), SerialHex(alice.SerialNumber), "keyCompromise"); err != nil || changed {
+	if changed, err := MarkRevoked(filepath.Join(caDir, "issuing-ca"), SerialHex(alice.SerialNumber), "keyCompromise", nil); err != nil || changed {
 		t.Fatalf("MarkRevoked of a revoked certificate: %v, %v, want it skipped", changed, err)
+	}
+	owner := "alice-token"
+	if changed, err := MarkRevoked(filepath.Join(caDir, "issuing-ca"), SerialHex(alice.SerialNumber), "", &owner); err != nil || changed {
+		t.Fatalf("MarkRevoked of a revoked certificate by its token: %v, %v, want it skipped", changed, err)
+	}
+	if changed, err := MarkRevoked(filepath.Join(caDir, "issuing-ca"), SerialHex(bob.SerialNumber), "", &owner); !errors.Is(err, ErrNotOwner) || changed {
+		t.Fatalf("MarkRevoked of bob by the token of alice: %v, %v, want ErrNotOwner", changed, err)
 	}
 	if after, err := os.Stat(dbPath); err != nil || !os.SameFile(before, after) {
 		t.Errorf("%s was replaced by a skipped revocation: %v", DatabaseFile, err)

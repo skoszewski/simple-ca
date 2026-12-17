@@ -258,7 +258,7 @@ func TestNewCerts(t *testing.T) {
 	// The same name is issued again after the first, with its key, is moved away.
 	var issued []*x509.Certificate
 	for _, dir := range []string{certDir, issuingDir} {
-		crt, err := MakeCert("web.example.com", nil, issuingDir, dir, "server", 30, nil, nil, "")
+		crt, err := MakeCert("web.example.com", nil, issuingDir, dir, "server", 30, nil, nil, "", "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -273,10 +273,14 @@ func TestNewCerts(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := StoreCert(issuingDir, filepath.Join(issuingDir, "api_cert.pem"), crt); err != nil {
+		if err := StoreCert(issuingDir, filepath.Join(issuingDir, "api_cert.pem"), crt, "api-token"); err != nil {
 			t.Fatal(err)
 		}
 		issued = append(issued, crt)
+	}
+	if db, err := LoadDatabase(issuingDir); err != nil || db.Find(SerialHex(issued[0].SerialNumber)).Token != "" ||
+		db.Find(SerialHex(issued[2].SerialNumber)).Token != "api-token" {
+		t.Errorf("the tokens of the records: %v, want none for MakeCert and api-token for StoreCert", err)
 	}
 	servers, err := simpleca.LoadCert(filepath.Join(issuingDir, "ca_cert.pem"))
 	if err != nil {

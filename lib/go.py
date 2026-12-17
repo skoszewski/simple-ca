@@ -8,7 +8,7 @@ from .site import check_guides
 #: The programs of build and their packages in src/.
 PROGRAMS = (("simple-ca", "."), ("request-cert", "./cmd/request-cert"), ("token-setup", "./cmd/token-setup"),
             ("request-token", "./cmd/request-token"), ("simple-ca-wif", "./cmd/simple-ca-wif"),
-            ("simple-ca-lite", "./cmd/simple-ca-lite"), ("simple-ca-convert", "./cmd/simple-ca-convert"))
+            ("simple-ca-lite", "./cmd/simple-ca-lite"))
 
 
 def _go_build(output, package):

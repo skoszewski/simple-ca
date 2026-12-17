@@ -64,9 +64,6 @@
       <Component Id="SimpleCaWif" Guid="*">
         <File Source="$(Programs)\simple-ca-wif.exe" KeyPath="yes" />
       </Component>
-      <Component Id="SimpleCaConvert" Guid="*">
-        <File Source="$(Programs)\simple-ca-convert.exe" KeyPath="yes" />
-      </Component>
       <Component Id="SimpleCaTrust" Guid="*">
         <File Source="$(Programs)\simple-ca-trust.exe" KeyPath="yes" />
       </Component>

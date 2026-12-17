@@ -69,6 +69,35 @@ The token page grants `sign` and the scopes of its own token, and manages only t
 scopes it grants, so a user of the page cannot widen their own access, as a token with `tokens`
 alone could otherwise make itself one with `certs`.
 
+## The scopes are a table, a certificate record names its token, and an ACME account is an internal token
+
+The scopes are one table of `tokens`, each a name with two attributes: `Wildcard`, whether `*`
+stands for it, and `Grantable`, whether `token create`, the token page and a profile of the OIDC
+sign-in may give it. The checks read the attributes instead of lists of names spread over the
+code, and the order of the table is the order the scopes of a token are stored in. A token has
+the scopes it was given and no other: the default `sign` is a default of `token create`, not of
+the store, so a token made by the code without scopes has none.
+
+The record of a certificate in `certificates-db.json` holds `token`, the JWT ID of the token it
+was issued with. The name of a token is not unique over time, as a purged name is given again,
+and a renewal gives a token a new JWT ID, so the ID names the one JWT that signed. The link is
+kept with the certificate rather than as a list of serials in the token, which no decision read
+and which grew with every certificate. Every
+token gets its JWT ID when it is made, a pending one too, so a certificate signed with a setup
+code names its token; revocation clears the ID, so a revoked token matches no record and no JWT.
+
+An ACME account is a token named `acme:` and the account ID, with no scopes, no expiry and the
+member `acme`, which holds the account key, its thumbprint, the contacts and the status. It is a
+credential of the CA like a token, so it lives in the same store, under the same lock, and the
+certificates of an account name its token as any other. A name with `:`, of the form
+`TYPE:ID`, is internal: a name of a user never has one, the store leaves internal tokens out of
+what it gives the commands, the pages and the signing API, so no path shows, renews, revokes or
+purges them, and no JWT is signed for one. A token without `expires` has expired, so a missing
+member never means a token that does not end; an internal token is never checked for its expiry,
+as it has no JWT. The revocation of a certificate by its account compares the token of its record
+with the token of the account under the lock of `certificates-db.json`, in the write that revokes
+it, so the check and the change are one step.
+
 ## JWTs of token types are issued to api tokens with the scope federate, never stored
 
 `tokens-db.json` holds the tokens of simple-ca alone, the api tokens. A JWT for Google or
@@ -358,11 +387,14 @@ groups of base32. The code works once and expires, by default after 15 minutes, 
 `--otc-network` keeps it to the network of its user. `/api/token-setup` needs no token, as its
 caller has none yet, and looks through every CA for the code, as its user may not know its CA.
 
+The token of a code has its JWT ID from its creation, which the exchange keeps, so a certificate
+signed with the code names its token in its record like any other.
+
 A code that signs a certificate is used up before the certificate is stored: the tokens are saved
 first, as a secret is removed before its value is shown. A failed save stores nothing and leaves
-the code. A certificate that cannot be stored afterwards leaves the code used and a serial in the
-token that `certificates-db.json` lacks, which costs a new code, where the other order lets one code sign
-again while the first certificate stays recorded.
+the code. A certificate that cannot be stored afterwards leaves the code used and no record of
+the certificate, which costs a new code, where the other order lets one code sign again while the
+first certificate stays recorded.
 
 ## The APIs answer with data, not text
 
@@ -409,7 +441,7 @@ checked again under them, since it may have changed meanwhile.
 
 A request that cannot succeed should cost the least. `serve` therefore asks first whether the
 file that could make the request succeed exists: a CA without `tokens-db.json` holds no token and
-no setup code, so the routes of tokens, setup codes and token describe skip it, and a CA without
+no setup code, and a CA with ACME accounts has the file, as its accounts are tokens, so the routes of tokens, setup codes and token describe skip it, and a CA without
 `secrets-db.json` holds no secret, so `secrets.Take` does not take its lock, which would create
 a lock file for it. The scripts of the pages of `--webui` and of the guides of `--site DIR` are
 `404 Not Found` while those pages are not served; a test lists the embedded scripts and fails for
@@ -476,13 +508,31 @@ earlier version is accepted beside the current one, and a setting that moved is 
 unknown setting is. The steps that bring a CA tree, a client machine or a script to the current
 version are in `MIGRATIONS.md`, by the version before which they apply, so the code carries no
 branch for a state it no longer makes, and the documents of the current version describe it
-alone. The one change too large to make by hand, the database of `openssl ca`, has a program of its
-own, `simple-ca-convert`, whose guide is in the same file.
+alone. A change of the files too large to make by hand has a script of the release,
+`migrations/VERSION/apply_migration.py`, whose guide is in the same file. A file whose format
+changes without a member that tells it apart, such as `tokens-db.json`, gets a `version` member,
+so an earlier file is refused with the pointer to `MIGRATIONS.md`.
 
-## The certificate and CRL databases are JSON, and openssl ca directories are converted by a program of their own
+## A migration is an offline script of its release, not a program
 
-A CA keeps its certificates in `certificates-db.json` and its CRLs in `crl-db.json`, in the shape
-of `tokens-db.json`: one object with one array of records. The times are RFC 3339 in UTC, in one
+A migration is written once, for the files of one release, and run once on each tree, so it is a
+script in `migrations/VERSION/`, `apply_migration.py` on the Python standard library, or
+`apply_migration.go` run with `go run` when the standard library of Python cannot do the work.
+A program shipped with simple-ca would carry each earlier format, and the code that reads it, for
+good, and grow with every migration. Python's standard library reads and writes JSON and makes
+random IDs, which the file changes so far need, and runs on a CA host without a Go toolchain.
+
+A migration is offline maintenance, run with `serve` and the CRL timer stopped, by an
+administrator who backs up the tree first and restores it if the migration fails, so it uses
+plain writes in place, which keep the mode and owner of a file, with no lock, no temporary file
+and no recovery of an interrupted run. It reads and checks every CA of the tree before it writes
+anything, since a file of one CA may name the certificates of another, and it refuses a member it
+does not know rather than drop it. A tree already migrated is left as it is.
+
+## The certificate and CRL databases are JSON
+
+A CA keeps its certificates in `certificates-db.json` and its CRLs in `crl-db.json`, each one
+object with one array of records. The times are RFC 3339 in UTC, in one
 form for every year. The arrays keep the order of issue, which a map keyed by serial would lose;
 the serial is a field of its record and is checked to be unique when the file is read.
 
@@ -496,16 +546,7 @@ number, since RFC 5280 allows up to 20 octets.
 
 simple-ca and simple-ca-lite do not look for the `index.txt` of `openssl ca`: a CA directory
 without `certificates-db.json` is a CA without certificates, as the programs read the current
-files alone, and `MIGRATIONS.md` has the conversion run before the first command of 1.34 or later.
-A silent conversion on first use would change the files of a running `serve` from a command, and
-keep the parser of `index.txt` in simple-ca for good. `simple-ca-convert` is a program of its own, installed with simple-ca so that a
-tree is converted where it is served, without a Go toolchain; it uses the `cert` package, so its
-records are those simple-ca writes, and it needs no OpenSSL. It is offline maintenance, run once
-with `serve` and the CRL timer stopped, by an administrator who backs up the tree first and
-restores it if the conversion fails, so it uses plain writes and renames, with no lock, no
-temporary file and no recovery of an interrupted run. It reads and checks every CA before it
-writes anything, then asks for a confirmation on a terminal, and without one needs `--yes`, so that
-it is not run by accident.
+files alone.
 
 ## simple-ca keeps its files through simple-storage
 
@@ -557,8 +598,9 @@ locks, a lock counts as held while its process runs on the same host.
 
 The locks are nested in
 one order only: `acme.json`, `crl.pem`, `ca_cert.pem` or `NAME_key.pem` and then `NAME_cert.pem`
-first, `certificates-db.json` and `crl-db.json` last, and `tokens-db.json` is released before the
-certificate signed is stored. A key password and the key of a CA are read before any lock is taken,
+first, `certificates-db.json` and `crl-db.json` last, and `tokens-db.json` is held with no other
+lock: it is released before the certificate signed is stored, and an ACME request that changes an
+account takes it alone. A key password and the key of a CA are read before any lock is taken,
 so no lock waits on a person.
 
 ## The files that change are replaced, synced and keep their mode and owner
@@ -650,18 +692,19 @@ last 7 days and the contacts of an account, the names of an order and the unused
 check follows a redirect only to the same name on the ports of HTTP and HTTPS, and tells the
 client that a fetch failed, not why, so it cannot be used to probe the network of the server.
 
-`acme.json` is not cached: each request locks it, reads it and writes it back, so that two `serve`
+`acme.json` and the account tokens of `tokens-db.json` are not cached: each request locks the file
+it changes, reads it and writes it back, so that two `serve`
 on one CA directory do not overwrite each other. A lock held for the life of the process would
-refuse the second one, and the file is small, as the limits bound it: `max_orders` counts every
+refuse the second one, and the files are small, as the limits bound them: `max_orders` counts every
 order of an account that has not expired, whatever its status, since an order that is valid, or
 invalid by a deactivated authorization, would otherwise free its slot and let the file grow with
 the request rate for 7 days. The status of an order follows its authorizations when it is read,
 so it is not kept in memory between requests.
 
-A request is verified before anything is locked. The account of a `kid` is read from `acme.json`
-as it was last committed, without its lock and without `cert.IssueMu`, which is safe because a
+A request is verified before anything is locked. The account of a `kid` is read from
+`tokens-db.json` as it was last committed, without its lock and without `cert.IssueMu`, which is safe because a
 writer replaces the file whole, and the signature is checked before the handler locks and reads
-the file again for its own work. Each of finalize and revoke-cert also decides what it can before
+its files again for its own work. Each of finalize and revoke-cert also decides what it can before
 the lock: finalize looks at the order, and parses the CSR for an order of the account that is
 ready, and revoke-cert compares the key of a request signed with a bare key with the key of the
 certificate. The outcome of a validation is written only to a challenge that is still being
@@ -937,7 +980,8 @@ so there are no import cycles:
 |---|---|
 | `pkg/simpleca`, the base | the settings of `simple-ca.json` and their types, keys and the password, the helpers, the audit log and the storage functions over simple-storage |
 | `jose`, `cert` | JWS, JWK and the signing of JWTs; the certificate types, CAs, certificates, requests, revocation, CRLs, the certificate and CRL databases and PKCS#12 |
-| `tokens`, `acme` | the token store, setup codes, token types and the JWTs of federation; the ACME server with its handlers |
+| `tokens` | the token store, the table of the scopes, setup codes, token types and the JWTs of federation |
+| `acme` | the ACME server with its handlers, whose accounts are tokens of the token store |
 | `secrets` | the store of the one-time secrets, encrypted with keys derived from their codes |
 | `oidc` | the OIDC client, the profiles of `oidc-users.json` and the sign-in handlers |
 | `cli` | the commands of the groups `ca`, `cert`, `crl` and `key` |

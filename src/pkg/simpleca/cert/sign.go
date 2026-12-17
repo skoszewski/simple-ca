@@ -74,13 +74,13 @@ func RequestCert(caDir string, csrData []byte, certType string, days int, ekus, 
 	return IssueLeaf(caDir, certType, days, ekus, kus, tmpl, csr.PublicKey)
 }
 
-// StoreCert writes cert, issued by the CA in caDir, to the file certOut and records it in
-// DatabaseFile and NewCertsDir of that CA.
-func StoreCert(caDir, certOut string, cert *x509.Certificate) error {
+// StoreCert writes cert, issued by the CA in caDir with the token of the JWT ID token, none when
+// empty, to the file certOut and records it in DatabaseFile and NewCertsDir of that CA.
+func StoreCert(caDir, certOut string, cert *x509.Certificate, token string) error {
 	if err := writeCert(cert.Raw, certOut); err != nil {
 		return err
 	}
-	return recordIssued(caDir, cert)
+	return recordIssued(caDir, cert, token)
 }
 
 // ParseCSR parses a certificate signing request, PEM or DER, and checks its signature.

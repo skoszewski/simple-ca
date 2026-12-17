@@ -76,7 +76,7 @@ func TestMLDSAHierarchies(t *testing.T) {
 		if leafType == "" {
 			leafType = c.issuing
 		}
-		leaf, err := MakeCert("web.example.com", nil, issuingDir, "", "server", 365, nil, nil, c.leaf)
+		leaf, err := MakeCert("web.example.com", nil, issuingDir, "", "server", 365, nil, nil, c.leaf, "")
 		if err != nil {
 			t.Fatalf("%s: leaf: %v", name, err)
 		}

@@ -50,7 +50,8 @@ const (
 )
 
 // Record is a certificate of DatabaseFile. Times are UTC in whole seconds; Revoked and Reason are
-// set only for a revoked certificate.
+// set only for a revoked certificate, Token only for a certificate issued with a token, as the JWT
+// ID of that token.
 type Record struct {
 	Serial    string    `json:"serial"`
 	Status    string    `json:"status"` // valid or revoked
@@ -60,6 +61,7 @@ type Record struct {
 	Subject   string    `json:"subject"`          // one-line form, /CN=...
 	KeyID     string    `json:"keyid,omitempty"`  // subject key identifier, upper-case hex
 	KeySHA256 string    `json:"key_sha256,omitempty"`
+	Token     string    `json:"token,omitempty"`
 }
 
 // Database is the content of DatabaseFile: the certificates of a CA in the order of issue.
@@ -68,8 +70,9 @@ type Database struct {
 }
 
 // NewRecord returns the valid record of cert, with the SHA-256 of its public key, in lower-case
-// hex, and its subject key identifier when it has one.
-func NewRecord(cert *x509.Certificate) *Record {
+// hex, its subject key identifier when it has one, and the JWT ID token of the token it was issued
+// with, none when empty.
+func NewRecord(cert *x509.Certificate, token string) *Record {
 	sum := sha256.Sum256(cert.RawSubjectPublicKeyInfo)
 	return &Record{
 		Serial:    SerialHex(cert.SerialNumber),
@@ -78,6 +81,7 @@ func NewRecord(cert *x509.Certificate) *Record {
 		Subject:   NameString(cert.Subject),
 		KeyID:     strings.ToUpper(hex.EncodeToString(cert.SubjectKeyId)),
 		KeySHA256: hex.EncodeToString(sum[:]),
+		Token:     token,
 	}
 }
 
@@ -248,8 +252,9 @@ func WriteDatabase(dir string, db *Database) error {
 }
 
 // recordIssued writes cert to SERIAL.pem of NewCertsDir of the CA directory dir and adds it as a
-// valid certificate to DatabaseFile, which is read and written under its lock.
-func recordIssued(dir string, cert *x509.Certificate) error {
+// valid certificate, issued with the token of the JWT ID token or none when empty, to
+// DatabaseFile, which is read and written under its lock.
+func recordIssued(dir string, cert *x509.Certificate, token string) error {
 	newCerts, err := makeNewCertsDir(dir)
 	if err != nil {
 		return err
@@ -263,7 +268,7 @@ func recordIssued(dir string, cert *x509.Certificate) error {
 	}
 	defer r.Close()
 	path := filepath.Join(dir, DatabaseFile)
-	rec := NewRecord(cert)
+	rec := NewRecord(cert, token)
 	return r.certs.Update(func(list []*Record) ([]*Record, error) {
 		db := &Database{Certificates: list}
 		if err := db.check(); err != nil {

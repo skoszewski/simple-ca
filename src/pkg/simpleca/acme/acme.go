@@ -53,6 +53,7 @@ import (
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca"
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca/cert"
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca/jose"
+	"github.com/skoszewski/simple-ca/src/pkg/simpleca/tokens"
 	"github.com/skoszewski/simple-storage/files"
 )
 
@@ -89,14 +90,6 @@ func problem(status int, typ, format string, args ...any) *acmeProblem {
 	return &acmeProblem{Type: "urn:ietf:params:acme:error:" + typ, Detail: fmt.Sprintf(format, args...), Status: status}
 }
 
-// acmeAccount is an ACME account, identified by its key.
-type acmeAccount struct {
-	Key        json.RawMessage `json:"key"`
-	Thumbprint string          `json:"thumbprint"`
-	Contact    []string        `json:"contact,omitempty"`
-	Status     string          `json:"status"`
-}
-
 // acmeChallenge is a challenge of an authorization.
 type acmeChallenge struct {
 	Type      string       `json:"type"`
@@ -128,15 +121,13 @@ type acmeOrder struct {
 	Error   *acmeProblem `json:"error,omitempty"`
 }
 
-// acmeState is the ACME state of a CA, kept in acme.json of its directory: the accounts, orders
-// and authorizations by ID, and the account each certificate was issued to by serial number; f is
-// acme.json open for writing while the state holds its lock.
+// acmeState is the ACME state of a CA, kept in acme.json of its directory: the orders and
+// authorizations by ID; f is acme.json open for writing while the state holds its lock. The
+// accounts are the internal tokens of the CA that tokens.ACMEName names.
 type acmeState struct {
-	Accounts map[string]*acmeAccount `json:"accounts"`
-	Orders   map[string]*acmeOrder   `json:"orders"`
-	Authzs   map[string]*acmeAuthz   `json:"authzs"`
-	Certs    map[string]string       `json:"certs"`
-	f        files.File
+	Orders map[string]*acmeOrder `json:"orders"`
+	Authzs map[string]*acmeAuthz `json:"authzs"`
+	f      files.File
 }
 
 // Server is the ACME server of the CAs of serve, for the CAs whose root CA's simple-ca.json
@@ -189,25 +180,23 @@ func (s *Server) state(caDir string) (*acmeState, func(), error) {
 }
 
 // parseState returns the state that b, the content of the acme.json at path, holds, an empty one
-// for no content, without the orders and authorizations that expired.
+// for no content, without the orders and authorizations that expired; a member it does not know
+// is an error.
 func parseState(b []byte, path string) (*acmeState, error) {
 	st := &acmeState{}
 	if len(bytes.TrimSpace(b)) > 0 {
-		if err := json.Unmarshal(b, st); err != nil {
-			return nil, fmt.Errorf("could not read %q: %w", path, err)
+		dec := json.NewDecoder(bytes.NewReader(b))
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(st); err != nil {
+			return nil, fmt.Errorf("could not read %q: %w; an acme.json of 1.41 is migrated with migrations/1.42.0/apply_migration.py as MIGRATIONS.md describes",
+				path, err)
 		}
-	}
-	if st.Accounts == nil {
-		st.Accounts = map[string]*acmeAccount{}
 	}
 	if st.Orders == nil {
 		st.Orders = map[string]*acmeOrder{}
 	}
 	if st.Authzs == nil {
 		st.Authzs = map[string]*acmeAuthz{}
-	}
-	if st.Certs == nil {
-		st.Certs = map[string]string{}
 	}
 	now := time.Now()
 	for id, o := range st.Orders {
@@ -287,10 +276,12 @@ func (s *Server) useNonce(nonce string) bool {
 }
 
 // acmeRequest is a verified ACME request: its payload, empty for a POST-as-GET, and its account
-// ID, or its JSON Web Key for a request signed with one.
+// ID with the JWT ID of the token of the account, or its JSON Web Key for a request signed with
+// one.
 type acmeRequest struct {
 	payload    []byte
 	account    string
+	token      string
 	jwk        json.RawMessage
 	key        crypto.PublicKey
 	thumbprint string
@@ -416,22 +407,19 @@ func (ca *acmeCA) verify(r *http.Request, jwkAllowed bool) (*acmeRequest, error)
 	switch {
 	case header.Kid != "" && header.JWK == nil:
 		id, ok := strings.CutPrefix(header.Kid, ca.base+"/acct/")
-		st, err := ca.snapshot(ca.dir)
+		db, err := tokens.LoadAll(ca.dir)
 		if err != nil {
 			return nil, err
 		}
-		var acct acmeAccount
-		if st.Accounts[id] != nil {
-			acct = *st.Accounts[id]
-		}
-		if !ok || acct.Status == "" {
+		t := db.Tokens[tokens.ACMEName(id)]
+		if !ok || t == nil || t.ACME == nil {
 			return nil, problem(http.StatusBadRequest, "accountDoesNotExist", "no account %q", header.Kid)
 		}
-		if acct.Status != "valid" {
-			return nil, problem(http.StatusUnauthorized, "unauthorized", "the account is %q", acct.Status)
+		if t.ACME.Status != "valid" {
+			return nil, problem(http.StatusUnauthorized, "unauthorized", "the account is %q", t.ACME.Status)
 		}
-		req.account = id
-		req.key, req.thumbprint, err = jose.ParseJWK(acct.Key)
+		req.account, req.token = id, t.ID
+		req.key, req.thumbprint, err = jose.ParseJWK(t.ACME.Key)
 		if err != nil {
 			return nil, err
 		}
@@ -485,7 +473,7 @@ func (ca *acmeCA) route(w http.ResponseWriter, req *acmeRequest, path string) er
 }
 
 // accountObject returns the account object of the account id.
-func (ca *acmeCA) accountObject(id string, a *acmeAccount) map[string]any {
+func (ca *acmeCA) accountObject(id string, a *tokens.TokenACME) map[string]any {
 	return map[string]any{"status": a.Status, "contact": a.Contact, "orders": ca.base + "/acct/" + id + "/orders"}
 }
 
@@ -527,35 +515,38 @@ func (ca *acmeCA) newAccount(w http.ResponseWriter, req *acmeRequest) error {
 	if err != nil {
 		return err
 	}
-	cert.IssueMu.Lock()
-	defer cert.IssueMu.Unlock()
-	st, unlock, err := ca.state(ca.dir)
+	// The account of the key is found, or made, in one update of the tokens of the CA.
+	status, id, a := http.StatusOK, "", (*tokens.TokenACME)(nil)
+	err = tokens.UpdateAll(ca.dir, func(db *tokens.TokensDB) error {
+		accounts := 0
+		for name, t := range db.Tokens {
+			acct, ok := strings.CutPrefix(name, tokens.ACMEName(""))
+			if !ok || t.ACME == nil {
+				continue
+			}
+			if t.ACME.Thumbprint == req.thumbprint {
+				id, a = acct, t.ACME
+				return files.SkipWrite
+			}
+			accounts++
+		}
+		if p.OnlyReturnExisting {
+			return problem(http.StatusBadRequest, "accountDoesNotExist", "no account of this key")
+		}
+		if accounts >= ca.limits.MaxAccounts {
+			return problem(http.StatusServiceUnavailable, "rateLimited", "this CA has its %d accounts, acme.max_accounts",
+				ca.limits.MaxAccounts)
+		}
+		status, id = http.StatusCreated, simpleca.RandomID()
+		a = &tokens.TokenACME{Key: key, Thumbprint: req.thumbprint, Contact: p.Contact, Status: "valid"}
+		db.Tokens[tokens.ACMEName(id)] = &tokens.APIToken{ID: simpleca.RandomID(), Issued: time.Now().UTC().Truncate(time.Second), ACME: a}
+		return nil
+	})
 	if err != nil {
 		return err
 	}
-	defer unlock()
-	for id, a := range st.Accounts {
-		if a.Thumbprint == req.thumbprint {
-			w.Header().Set("Location", ca.base+"/acct/"+id)
-			ca.json(w, http.StatusOK, ca.accountObject(id, a))
-			return nil
-		}
-	}
-	if p.OnlyReturnExisting {
-		return problem(http.StatusBadRequest, "accountDoesNotExist", "no account of this key")
-	}
-	if len(st.Accounts) >= ca.limits.MaxAccounts {
-		return problem(http.StatusServiceUnavailable, "rateLimited", "this CA has its %d accounts, acme.max_accounts",
-			ca.limits.MaxAccounts)
-	}
-	id := simpleca.RandomID()
-	a := &acmeAccount{Key: key, Thumbprint: req.thumbprint, Contact: p.Contact, Status: "valid"}
-	st.Accounts[id] = a
-	if err := ca.save(st); err != nil {
-		return err
-	}
 	w.Header().Set("Location", ca.base+"/acct/"+id)
-	ca.json(w, http.StatusCreated, ca.accountObject(id, a))
+	ca.json(w, status, ca.accountObject(id, a))
 	return nil
 }
 
@@ -578,27 +569,29 @@ func (ca *acmeCA) account(w http.ResponseWriter, req *acmeRequest, id string) er
 			return err
 		}
 	}
-	cert.IssueMu.Lock()
-	defer cert.IssueMu.Unlock()
-	st, unlock, err := ca.state(ca.dir)
-	if err != nil {
-		return err
-	}
-	defer unlock()
-	a := st.Accounts[id]
 	if p.Status != "" && p.Status != "deactivated" {
 		return problem(http.StatusBadRequest, "malformed", "an account can only be deactivated")
 	}
-	if p.Contact != nil || p.Status != "" {
+	var a *tokens.TokenACME
+	err := tokens.UpdateAll(ca.dir, func(db *tokens.TokensDB) error {
+		t := db.Tokens[tokens.ACMEName(id)]
+		if t == nil || t.ACME == nil {
+			return problem(http.StatusBadRequest, "accountDoesNotExist", "no account %q", id)
+		}
+		a = t.ACME
+		if p.Contact == nil && p.Status == "" {
+			return files.SkipWrite
+		}
 		if p.Contact != nil {
 			a.Contact = *p.Contact
 		}
 		if p.Status != "" {
 			a.Status = p.Status
 		}
-		if err := ca.save(st); err != nil {
-			return err
-		}
+		return nil
+	})
+	if err != nil {
+		return err
 	}
 	ca.json(w, http.StatusOK, ca.accountObject(id, a))
 	return nil
@@ -981,7 +974,8 @@ func (ca *acmeCA) record(aid, typ, name string, failure *acmeProblem) error {
 
 // finalize issues the certificate of the ready order oid for its CSR, a server certificate whose
 // CN is the first name of the order and whose DNS names are all of them, valid for acme.days,
-// 90 days without it, and records it in certificates-db.json.
+// 90 days without it, and records it in certificates-db.json as issued with the token of the
+// account.
 func (ca *acmeCA) finalize(w http.ResponseWriter, req *acmeRequest, oid string) error {
 	// The CSR is parsed for an order of the account that is ready alone; the order is read again below, under the lock.
 	snap, err := ca.snapshot(ca.dir)
@@ -1071,7 +1065,7 @@ func (ca *acmeCA) finalize(w http.ResponseWriter, req *acmeRequest, oid string) 
 	if err != nil {
 		return err
 	}
-	if err := cert.StoreCert(ca.dir, filepath.Join(ca.dir, file), crt); err != nil {
+	if err := cert.StoreCert(ca.dir, filepath.Join(ca.dir, file), crt, req.token); err != nil {
 		return err
 	}
 	chain := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: crt.Raw})
@@ -1079,7 +1073,6 @@ func (ca *acmeCA) finalize(w http.ResponseWriter, req *acmeRequest, oid string) 
 		chain = append(chain, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: caCert.Raw})...)
 	}
 	o.Status, o.Chain = "valid", string(chain)
-	st.Certs[cert.SerialHex(crt.SerialNumber)] = req.account
 	if err := ca.save(st); err != nil {
 		return err
 	}
@@ -1154,20 +1147,20 @@ func (ca *acmeCA) revoke(w http.ResponseWriter, req *acmeRequest) error {
 			return refused
 		}
 	}
-	cert.IssueMu.Lock()
-	defer cert.IssueMu.Unlock()
+	// A request signed by an account revokes a certificate its token was recorded with alone.
+	var owner *string
 	if req.jwk == nil {
-		st, unlock, err := ca.state(ca.dir)
-		if err != nil {
-			return err
-		}
-		authorized := req.account != "" && st.Certs[serial] == req.account
-		unlock()
-		if !authorized {
+		if req.token == "" {
 			return refused
 		}
+		owner = &req.token
 	}
-	revoked, err := cert.MarkRevoked(ca.dir, serial, reason)
+	cert.IssueMu.Lock()
+	defer cert.IssueMu.Unlock()
+	revoked, err := cert.MarkRevoked(ca.dir, serial, reason, owner)
+	if errors.Is(err, cert.ErrNotOwner) {
+		return refused
+	}
 	if err != nil {
 		return problem(http.StatusNotFound, "malformed", "%v", err)
 	}

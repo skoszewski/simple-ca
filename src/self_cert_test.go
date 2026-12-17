@@ -227,8 +227,8 @@ func TestSelfCert(t *testing.T) {
 	if !simpleca.FileExists(filepath.Join(rootDir, "clients", "bob-"+serial+"_cert.pem")) {
 		t.Errorf("the certificate of bob is not stored as bob-%s_cert.pem", serial)
 	}
-	if db, _ := tokens.LoadTokens(rootDir); !slices.Contains(db.Tokens["bob"].Certs, serial) {
-		t.Errorf("the token bob does not keep the certificate %s", serial)
+	if db, _ := tokens.LoadTokens(rootDir); certRecord(t, filepath.Join(rootDir, "clients"), serial).Token != db.Tokens["bob"].ID {
+		t.Errorf("the record of the certificate %s does not name the token bob", serial)
 	}
 
 	// A generated key comes in the PKCS#12 bundle alone, and the same token issues again.

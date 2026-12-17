@@ -46,7 +46,7 @@ func TestTokens(t *testing.T) {
 	if err := cert.MakeCA(caDir, "Test CA", 3650, "", "", "rsa"); err != nil {
 		t.Fatalf("makeCA: %v", err)
 	}
-	token, err := tokens.MakeToken(caDir, "deploy", time.Hour, nil, []string{"server", "user"}, []string{"Example.COM."}, nil, nil)
+	token, err := tokens.MakeToken(caDir, "deploy", time.Hour, []string{"sign"}, []string{"server", "user"}, []string{"Example.COM."}, nil, nil)
 	if err != nil {
 		t.Fatalf("makeToken: %v", err)
 	}
@@ -73,7 +73,7 @@ func TestTokens(t *testing.T) {
 	if db, err := tokens.LoadTokens(caDir); err != nil || !db.Tokens["all"].HasScope("certs") || !tokens.Allows(db.Tokens["all"].Types, "user") {
 		t.Fatalf("the token all: %+v, %v, want every scope and every type", db.Tokens["all"], err)
 	}
-	if _, err := tokens.MakeToken(caDir, "ips", time.Hour, nil, []string{"server"}, []string{"*"},
+	if _, err := tokens.MakeToken(caDir, "ips", time.Hour, []string{"sign"}, []string{"server"}, []string{"*"},
 		[]string{"192.0.2.10", "10.1.2.3/8", "2001:db8::/32", "*"}, nil); err != nil {
 		t.Fatalf("makeToken with * and IP addresses: %v", err)
 	}
@@ -120,13 +120,13 @@ func TestTokens(t *testing.T) {
 		time.Now().Before(db.Tokens["deploy"].Expires) || time.Since(db.Tokens["deploy"].Expires) > time.Minute {
 		t.Fatalf("tokens after revoking: %v, want deploy kept without its JWT ID, expired when revoked", err)
 	}
-	if _, err := tokens.MakeToken(caDir, "deploy", time.Hour, nil, []string{"server"}, []string{"example.com"}, nil, nil); err == nil {
+	if _, err := tokens.MakeToken(caDir, "deploy", time.Hour, []string{"sign"}, []string{"server"}, []string{"example.com"}, nil, nil); err == nil {
 		t.Fatal("makeToken with the name of a revoked token succeeded, want an error")
 	}
 	if err := purgeToken(caDir, "deploy"); err != nil {
 		t.Fatalf("purgeToken of the revoked token: %v", err)
 	}
-	if _, err := tokens.MakeToken(caDir, "deploy", time.Hour, nil, []string{"server"}, []string{"example.com"}, nil, nil); err != nil {
+	if _, err := tokens.MakeToken(caDir, "deploy", time.Hour, []string{"sign"}, []string{"server"}, []string{"example.com"}, nil, nil); err != nil {
 		t.Fatalf("makeToken with the name of a purged token: %v", err)
 	}
 	if err := purgeToken(caDir, "deploy"); err == nil || !strings.Contains(err.Error(), "revoke it first") {
@@ -146,7 +146,7 @@ func TestTokens(t *testing.T) {
 	}
 
 	// purgeTokens removes the expired and revoked tokens alone.
-	oldJWT, err := tokens.MakeToken(caDir, "old", time.Hour, nil, []string{"server"}, []string{"example.com"}, nil, nil)
+	oldJWT, err := tokens.MakeToken(caDir, "old", time.Hour, []string{"sign"}, []string{"server"}, []string{"example.com"}, nil, nil)
 	if err != nil {
 		t.Fatalf("makeToken old: %v", err)
 	}
@@ -225,6 +225,20 @@ func TestTokens(t *testing.T) {
 	}
 }
 
+// certRecord returns the record of the certificate serial in the database of the CA in caDir.
+func certRecord(t *testing.T, caDir, serial string) *cert.Record {
+	t.Helper()
+	db, err := cert.LoadDatabase(caDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := db.Find(serial)
+	if rec == nil {
+		t.Fatalf("%s of %s does not list the serial %s", cert.DatabaseFile, caDir, serial)
+	}
+	return rec
+}
+
 func TestAPISign(t *testing.T) {
 	caDir := t.TempDir()
 	csrDir := t.TempDir()
@@ -240,23 +254,23 @@ func TestAPISign(t *testing.T) {
 		t.Fatalf("makeCA plain: %v", err)
 	}
 	issuingDir := filepath.Join(caDir, "issuing-ca")
-	token, err := tokens.MakeToken(issuingDir, "deploy", time.Hour, nil, []string{"server", "user"}, []string{"example.com"}, nil, nil)
+	token, err := tokens.MakeToken(issuingDir, "deploy", time.Hour, []string{"sign"}, []string{"server", "user"}, []string{"example.com"}, nil, nil)
 	if err != nil {
 		t.Fatalf("makeToken: %v", err)
 	}
-	rootToken, err := tokens.MakeToken(caDir, "root", time.Hour, nil, []string{"server"}, []string{"example.com"}, nil, nil)
+	rootToken, err := tokens.MakeToken(caDir, "root", time.Hour, []string{"sign"}, []string{"server"}, []string{"example.com"}, nil, nil)
 	if err != nil {
 		t.Fatalf("makeToken root: %v", err)
 	}
-	serverOnly, err := tokens.MakeToken(issuingDir, "server-only", time.Hour, nil, []string{"server"}, []string{"example.com"}, nil, nil)
+	serverOnly, err := tokens.MakeToken(issuingDir, "server-only", time.Hour, []string{"sign"}, []string{"server"}, []string{"example.com"}, nil, nil)
 	if err != nil {
 		t.Fatalf("makeToken server-only: %v", err)
 	}
-	expired, err := tokens.MakeToken(issuingDir, "expired", time.Hour, nil, []string{"server"}, []string{"example.com"}, nil, nil)
+	expired, err := tokens.MakeToken(issuingDir, "expired", time.Hour, []string{"sign"}, []string{"server"}, []string{"example.com"}, nil, nil)
 	if err != nil {
 		t.Fatalf("makeToken expired: %v", err)
 	}
-	revoked, err := tokens.MakeToken(issuingDir, "revoked", time.Hour, nil, []string{"server"}, []string{"example.com"}, nil, nil)
+	revoked, err := tokens.MakeToken(issuingDir, "revoked", time.Hour, []string{"sign"}, []string{"server"}, []string{"example.com"}, nil, nil)
 	if err != nil {
 		t.Fatalf("makeToken revoked: %v", err)
 	}
@@ -267,7 +281,7 @@ func TestAPISign(t *testing.T) {
 	if err != nil {
 		t.Fatalf("makeToken webui-only: %v", err)
 	}
-	anyType, err := tokens.MakeToken(issuingDir, "any-type", time.Hour, nil, []string{"*"}, []string{"example.com"}, nil, nil)
+	anyType, err := tokens.MakeToken(issuingDir, "any-type", time.Hour, []string{"sign"}, []string{"*"}, []string{"example.com"}, nil, nil)
 	if err != nil {
 		t.Fatalf("makeToken any-type: %v", err)
 	}
@@ -355,8 +369,8 @@ func TestAPISign(t *testing.T) {
 	if db, err := cert.LoadDatabase(issuingDir); err != nil || len(db.Certificates) != 1 || db.Certificates[0].Serial != resp["serial"] {
 		t.Fatalf("certificates %+v, %v, want the issued certificate", db, err)
 	}
-	if db, err := tokens.LoadTokens(issuingDir); err != nil || !slices.Equal(db.Tokens["deploy"].Certs, []string{resp["serial"]}) {
-		t.Fatalf("certs of the token: %v, want the issued certificate", err)
+	if db, err := tokens.LoadTokens(issuingDir); err != nil || certRecord(t, issuingDir, resp["serial"]).Token != db.Tokens["deploy"].ID {
+		t.Fatalf("the token of the record: %v, want the token deploy", err)
 	}
 
 	status, resp = post("/issuing-ca/api/sign", token, "application/json", request(alice, "user"))
@@ -508,15 +522,15 @@ func TestAPISign(t *testing.T) {
 	}
 
 	// A domain * allows any name, and --ip prefixes or * allow IP addresses, of the SANs and the CN.
-	anyName, err := tokens.MakeToken(issuingDir, "any-name", time.Hour, nil, []string{"server"}, []string{"*"}, nil, nil)
+	anyName, err := tokens.MakeToken(issuingDir, "any-name", time.Hour, []string{"sign"}, []string{"server"}, []string{"*"}, nil, nil)
 	if err != nil {
 		t.Fatalf("makeToken any-name: %v", err)
 	}
-	ipRange, err := tokens.MakeToken(issuingDir, "ip-range", time.Hour, nil, []string{"server"}, nil, []string{"10.0.0.0/8", "2001:db8::/32"}, nil)
+	ipRange, err := tokens.MakeToken(issuingDir, "ip-range", time.Hour, []string{"sign"}, []string{"server"}, nil, []string{"10.0.0.0/8", "2001:db8::/32"}, nil)
 	if err != nil {
 		t.Fatalf("makeToken ip-range: %v", err)
 	}
-	lab, err := tokens.MakeToken(issuingDir, "lab", time.Hour, nil, []string{"server"}, []string{"*"}, []string{"*"}, nil)
+	lab, err := tokens.MakeToken(issuingDir, "lab", time.Hour, []string{"sign"}, []string{"server"}, []string{"*"}, []string{"*"}, nil)
 	if err != nil {
 		t.Fatalf("makeToken lab: %v", err)
 	}
@@ -575,7 +589,7 @@ func TestAPISign(t *testing.T) {
 		{"here", []string{"127.0.0.1"}, http.StatusOK},
 		{"elsewhere", []string{"192.0.2.0/24"}, http.StatusForbidden},
 	} {
-		token, err := tokens.MakeToken(issuingDir, c.name, time.Hour, nil, []string{"server"}, []string{"localhost"},
+		token, err := tokens.MakeToken(issuingDir, c.name, time.Hour, []string{"sign"}, []string{"server"}, []string{"localhost"},
 			[]string{"127.0.0.1"}, c.clients)
 		if err != nil {
 			t.Fatalf("makeToken %s: %v", c.name, err)
@@ -588,7 +602,7 @@ func TestAPISign(t *testing.T) {
 
 	// Behind a trusted proxy, the client is the one its X-Forwarded-For names; the header of a
 	// peer that is not trusted is not read.
-	proxied, err := tokens.MakeToken(issuingDir, "proxied", time.Hour, nil, []string{"server"}, []string{"localhost"},
+	proxied, err := tokens.MakeToken(issuingDir, "proxied", time.Hour, []string{"sign"}, []string{"server"}, []string{"localhost"},
 		[]string{"127.0.0.1"}, []string{"192.0.2.50"})
 	if err != nil {
 		t.Fatalf("makeToken proxied: %v", err)
@@ -693,7 +707,7 @@ func TestSetupCodeRequests(t *testing.T) {
 	if err := cert.MakeCA(caDir, "Test CA", 3650, "", "", "ec"); err != nil {
 		t.Fatal(err)
 	}
-	code, err := tokens.AddToken(caDir, "remote", nil, time.Hour, nil, nil, []string{"example.com"}, nil, nil, time.Hour, nil)
+	code, err := tokens.AddToken(caDir, "remote", nil, time.Hour, []string{"sign"}, nil, []string{"example.com"}, nil, nil, time.Hour, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -753,7 +767,7 @@ func TestSetupCode(t *testing.T) {
 	issuingDir := filepath.Join(caDir, "issuing-ca")
 
 	// A token with a setup code is pending: it has no JWT, refuses renewal, and lists its code.
-	code, err := tokens.AddToken(issuingDir, "remote", nil, 8*time.Hour, nil, nil, []string{"example.com"}, nil, nil, time.Hour, nil)
+	code, err := tokens.AddToken(issuingDir, "remote", nil, 8*time.Hour, []string{"sign"}, nil, []string{"example.com"}, nil, nil, time.Hour, nil)
 	if err != nil {
 		t.Fatalf("addToken --otc: %v", err)
 	}
@@ -761,10 +775,11 @@ func TestSetupCode(t *testing.T) {
 		t.Fatalf("setup code %q, want four groups of four base32 characters", code)
 	}
 	db, err := tokens.LoadTokens(issuingDir)
-	if err != nil || !db.Tokens["remote"].Pending() || db.Tokens["remote"].Revoked() || db.Tokens["remote"].ID != "" ||
+	if err != nil || !db.Tokens["remote"].Pending() || db.Tokens["remote"].Revoked() || db.Tokens["remote"].ID == "" ||
 		db.Tokens["remote"].Setup.Code != tokens.SetupCodeHash(code) {
-		t.Fatalf("the pending token: %+v, %v, want a setup code and no JWT ID", db.Tokens["remote"], err)
+		t.Fatalf("the pending token: %+v, %v, want a setup code and a JWT ID", db.Tokens["remote"], err)
 	}
+	remoteID := db.Tokens["remote"].ID
 	if _, err := renewToken(issuingDir, "remote", 0); err == nil {
 		t.Fatal("renewToken of a pending token succeeded, want an error")
 	}
@@ -798,8 +813,8 @@ func TestSetupCode(t *testing.T) {
 	}
 	db, _ = tokens.LoadTokens(issuingDir)
 	if name, tok, err := checkToken(db, caCert, fmt.Sprint(answer["token"])); err != nil || name != "remote" || tok.Pending() ||
-		tok.Expires.Sub(tok.Issued) != 8*time.Hour {
-		t.Fatalf("the exchanged token: %s %+v %v, want remote, valid for 8h from the exchange", name, tok, err)
+		tok.Expires.Sub(tok.Issued) != 8*time.Hour || tok.ID != remoteID {
+		t.Fatalf("the exchanged token: %s %+v %v, want remote of the JWT ID %s, valid for 8h from the exchange", name, tok, err, remoteID)
 	}
 	if status, _ := exchange(code); status != http.StatusUnauthorized {
 		t.Errorf("exchanging a used code: %d, want 401", status)
@@ -810,14 +825,14 @@ func TestSetupCode(t *testing.T) {
 
 	// A code is refused from a client outside its networks and once it has expired, and a pending
 	// token is no JWT of the signing API.
-	far, err := tokens.AddToken(caDir, "far", nil, time.Hour, nil, nil, []string{"example.com"}, nil, nil, time.Hour, []string{"10.0.0.0/8"})
+	far, err := tokens.AddToken(caDir, "far", nil, time.Hour, []string{"sign"}, nil, []string{"example.com"}, nil, nil, time.Hour, []string{"10.0.0.0/8"})
 	if err != nil {
 		t.Fatalf("addToken --otc-network: %v", err)
 	}
 	if status, _ := exchange(far); status != http.StatusForbidden {
 		t.Errorf("exchanging from outside --otc-network: %d, want 403", status)
 	}
-	late, err := tokens.AddToken(caDir, "late", nil, time.Hour, nil, nil, []string{"example.com"}, nil, nil, time.Second, nil)
+	late, err := tokens.AddToken(caDir, "late", nil, time.Hour, []string{"sign"}, nil, []string{"example.com"}, nil, nil, time.Second, nil)
 	if err != nil {
 		t.Fatalf("addToken --otc-valid 1s: %v", err)
 	}
@@ -834,7 +849,7 @@ func TestSetupCode(t *testing.T) {
 	}
 
 	// A token whose code has expired is renewed with a new code, keeping its own validity.
-	if _, err := tokens.AddToken(caDir, "again", nil, 3*time.Hour, nil, nil, []string{"example.com"}, nil, nil, time.Second, nil); err != nil {
+	if _, err := tokens.AddToken(caDir, "again", nil, 3*time.Hour, []string{"sign"}, nil, []string{"example.com"}, nil, nil, time.Second, nil); err != nil {
 		t.Fatalf("addToken --otc-valid 1s: %v", err)
 	}
 	time.Sleep(1100 * time.Millisecond)
@@ -881,10 +896,12 @@ func TestSetupCode(t *testing.T) {
 		}
 		return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE REQUEST", Bytes: der})
 	}
-	once, err := tokens.AddToken(issuingDir, "once", nil, time.Hour, nil, []string{"server"}, []string{"example.com"}, nil, nil, time.Hour, nil)
+	once, err := tokens.AddToken(issuingDir, "once", nil, time.Hour, []string{"sign"}, []string{"server"}, []string{"example.com"}, nil, nil, time.Hour, nil)
 	if err != nil {
 		t.Fatalf("addToken --otc: %v", err)
 	}
+	db, _ = tokens.LoadTokens(issuingDir)
+	onceID := db.Tokens["once"].ID
 	client := netip.MustParseAddr("127.0.0.1")
 	if _, _, _, err := signWithToken(issuingDir, once, client, csrFor("web.example.com"), "", "", 0, nil, nil, false); err == nil {
 		t.Error("signWithToken of a setup code without setupCodes succeeded, want an error")
@@ -897,8 +914,8 @@ func TestSetupCode(t *testing.T) {
 		t.Fatalf("signWithToken of a setup code: %v", err)
 	}
 	db, _ = tokens.LoadTokens(issuingDir)
-	if tok := db.Tokens["once"]; !tok.Revoked() || !slices.Equal(tok.Certs, []string{cert.SerialHex(crt.SerialNumber)}) {
-		t.Errorf("the token of the setup code: %+v, want it revoked, with the certificate", tok)
+	if tok := db.Tokens["once"]; !tok.Revoked() || onceID == "" || certRecord(t, issuingDir, cert.SerialHex(crt.SerialNumber)).Token != onceID {
+		t.Errorf("the token of the setup code: %+v, want it revoked and its ID %q on the record", tok, onceID)
 	}
 	if _, _, _, err := signWithToken(issuingDir, once, client, csrFor("web.example.com"), "", "", 0, nil, nil, true); err == nil {
 		t.Error("signWithToken of a used setup code succeeded, want an error")
@@ -911,7 +928,7 @@ func TestSetupCode(t *testing.T) {
 		name, tmp string
 		usable    bool
 	}{{"nosave", filepath.Join(issuingDir, tokens.TokensFile+".tmp"), true}, {"nostore", index + ".tmp", false}} {
-		code, err := tokens.AddToken(issuingDir, failing.name, nil, time.Hour, nil, []string{"server"}, []string{"example.com"}, nil, nil, time.Hour, nil)
+		code, err := tokens.AddToken(issuingDir, failing.name, nil, time.Hour, []string{"sign"}, []string{"server"}, []string{"example.com"}, nil, nil, time.Hour, nil)
 		if err != nil {
 			t.Fatalf("addToken --otc: %v", err)
 		}
@@ -964,7 +981,7 @@ func TestSetupCode(t *testing.T) {
 
 	// A token is described with its limits from tokens-db.json, and a JWT read without its CA
 	// with what it holds alone.
-	pendingCode, err := tokens.AddToken(caDir, "pending", nil, 8*time.Hour, nil, nil, []string{"example.com"}, nil, nil, time.Hour,
+	pendingCode, err := tokens.AddToken(caDir, "pending", nil, 8*time.Hour, []string{"sign"}, nil, []string{"example.com"}, nil, nil, time.Hour,
 		[]string{"10.0.0.0/8"})
 	if err != nil || pendingCode == "" {
 		t.Fatalf("addToken --otc: %v", err)
@@ -1272,7 +1289,7 @@ func TestTokenAccessAcrossCAs(t *testing.T) {
 	// codes of that CA alone; the signing API and the pages take no code.
 	codes := map[string]string{}
 	for _, id := range cas[1:] {
-		code, err := tokens.AddToken(filepath.Join(rootDir, id), "remote", nil, time.Hour, nil, []string{"server"}, []string{"example.com"},
+		code, err := tokens.AddToken(filepath.Join(rootDir, id), "remote", nil, time.Hour, []string{"sign"}, []string{"server"}, []string{"example.com"},
 			nil, nil, time.Hour, nil)
 		if err != nil {
 			t.Fatalf("addToken --otc in %s: %v", id, err)
@@ -1402,7 +1419,7 @@ func TestAPISignStoresCertificates(t *testing.T) {
 		t.Fatalf("makeCA issuing: %v", err)
 	}
 	issuingDir := filepath.Join(caDir, "issuing-ca")
-	signer, err := tokens.MakeToken(issuingDir, "deploy", time.Hour, nil, []string{"server"}, []string{"*"}, nil, nil)
+	signer, err := tokens.MakeToken(issuingDir, "deploy", time.Hour, []string{"sign"}, []string{"server"}, []string{"*"}, nil, nil)
 	if err != nil {
 		t.Fatalf("makeToken: %v", err)
 	}
@@ -1529,7 +1546,7 @@ func TestAPISignCA(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	signer, err := tokens.MakeToken(subDir, "deploy", time.Hour, nil, []string{"server"}, []string{"*"}, nil, nil)
+	signer, err := tokens.MakeToken(subDir, "deploy", time.Hour, []string{"sign"}, []string{"server"}, []string{"*"}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1672,8 +1689,8 @@ func TestAPISignCA(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := db.Tokens["linux-manager"].Certs; !slices.Equal(got, []string{cert.SerialHex(crt.SerialNumber)}) {
-		t.Errorf("certificates of the token %v", got)
+	if got := certRecord(t, subDir, cert.SerialHex(crt.SerialNumber)).Token; got != db.Tokens["linux-manager"].ID {
+		t.Errorf("the token of the record %q, want the token linux-manager", got)
 	}
 }
 
@@ -1823,5 +1840,41 @@ func TestAPICRL(t *testing.T) {
 		if !regexp.MustCompile(`event=crl\.write .*via=api actor=` + actor + ` client=127\.0\.0\.1`).Match(audit) {
 			t.Errorf("audit.log has no crl.write of the API for %s:\n%s", actor, audit)
 		}
+	}
+}
+
+// TestInternalTokensHidden checks that the token commands neither show, find, purge nor renew the
+// internal token of an ACME account, which has no expiry, and keep it.
+func TestInternalTokensHidden(t *testing.T) {
+	caDir := t.TempDir()
+	if err := cert.MakeCA(caDir, "Test CA", 3650, "", "", "ec"); err != nil {
+		t.Fatal(err)
+	}
+	name := tokens.ACMEName("acct1")
+	err := tokens.UpdateAll(caDir, func(db *tokens.TokensDB) error {
+		db.Tokens[name] = &tokens.APIToken{ID: "acme-id", Issued: time.Now().UTC().Truncate(time.Second),
+			ACME: &tokens.TokenACME{Thumbprint: "tp", Status: "valid"}}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var b strings.Builder
+	if err := listTokens(&b, caDir); err != nil || strings.Contains(b.String(), name) {
+		t.Errorf("listTokens: %v\n%s, want no %s", err, b.String(), name)
+	}
+	if n, err := purgeTokens(caDir, 0); err != nil || n != 0 {
+		t.Errorf("purgeTokens: %d, %v, want nothing purged", n, err)
+	}
+	for what, err := range map[string]error{"purgeToken": purgeToken(caDir, name), "revokeToken": revokeToken(caDir, name)} {
+		if err == nil {
+			t.Errorf("%s of %s succeeded, want the token not found", what, name)
+		}
+	}
+	if _, err := renewToken(caDir, name, time.Hour); err == nil {
+		t.Errorf("renewToken of %s succeeded, want the token not found", name)
+	}
+	if all, err := tokens.LoadAll(caDir); err != nil || all.Tokens[name] == nil || all.Tokens[name].ID != "acme-id" {
+		t.Errorf("the account token after the commands: %v, want it kept", err)
 	}
 }

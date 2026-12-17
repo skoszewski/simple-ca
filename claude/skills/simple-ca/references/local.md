@@ -16,7 +16,7 @@ not here is looked up in the order SKILL.md gives: the docs of an instance, then
 - The password of the private keys
 - Sessions and scripts
 - Where the files are
-- Converting an old CA tree
+- Migrating an old CA tree
 
 ## Creating a CA
 
@@ -188,8 +188,11 @@ simple-ca token create --ca-dir /etc/simple-ca --valid 720h --scope tokens --sco
   pending token whose code has not expired must be revoked first.
 - `token revoke` stops the JWT or the setup code at once; the entry stays and can be renewed.
 - `token purge [NAME]` removes revoked and expired tokens; they cannot be renewed afterwards.
-- `token list` and `token describe NAME` show status, scopes, limits, clients and the serials
-  issued; they never print the JWT.
+- `token list` and `token describe NAME` show status, scopes, limits and clients; they never
+  print the JWT. The record of a certificate in `certificates-db.json` names the JWT ID of the
+  token it was issued with.
+- A token named `TYPE:ID`, such as `acme:ID` for an ACME account, is internal: the token
+  commands and pages do not show or change it.
 
 ## Federation JWTs on the host
 
@@ -283,7 +286,8 @@ EOF
 
 In each CA directory: `ca_cert.pem`, `ca_key.pem`, `certificates-db.json` (the certificates the
 CA issued), `newcerts/{serial}.pem`, `crl-db.json`, `crl.pem` (and `crl.crl`, `ca_cert.crt` in
-DER), `acme.json`, `tokens-db.json`, `secrets-db.json`, and the issued `{name}_cert.pem` /
+DER), `acme.json` (ACME orders), `tokens-db.json` (tokens and ACME accounts), `secrets-db.json`,
+and the issued `{name}_cert.pem` /
 `{name}_key.pem` / `{name}.pfx`. A `.lock` or `.tmp` file beside a file is normal while it is
 written, and one left behind by a process that ended is taken over by the next write. The root CA
 directory also holds `ca_bundle.pem` (root and every issuing CA), `audit.log`, and the optional
@@ -291,19 +295,18 @@ directory also holds `ca_bundle.pem` (root and every issuing CA), `audit.log`, a
 root CA directory, also one signed by another issuing CA. `tokens-db.json`, `secrets-db.json` and
 the keys are private; do not copy them off the host.
 
-## Converting an old CA tree
+## Migrating an old CA tree
 
-A CA tree made before 1.34.0 holds the `index.txt` and `crlnumber` of `openssl ca`, which
-`simple-ca` and `simple-ca-lite` do not read: they take such a CA as one without certificates, so
-its next certificate starts an empty `certificates-db.json` and its next CRL lists none of the
-earlier revocations. Convert it before any other command:
+A release that changes the files of a CA tree has a script,
+`migrations/VERSION/apply_migration.py`, in the repository and the source of the release;
+MIGRATIONS.md has the steps. A CA tree made before 1.42.0 has a `tokens-db.json` without `version`, or an `acme.json`
+with `accounts` or `certs`, which 1.42.0 and later refuse. Migrate it, with Python 3 and the root
+CA directory:
 
 ```sh
-simple-ca-convert [--ca-dir DIR] [--yes]
+python3 -B migrations/1.42.0/apply_migration.py --ca-dir DIR
 ```
 
-It asks before it converts, and without a terminal it stops unless `--yes` is given. It writes `certificates-db.json` and `crl-db.json` for the CA directory and its issuing CAs,
-renames `index.txt`, `index.txt.attr` and `crlnumber` to `NAME.converted`, and removes
-`openssl.cnf`. It comes with the `simple-ca` package and release archive, not with
-`simple-ca-lite`. Stop `serve` and the timer of `crl create` first, so that nothing writes the
-tree while it is converted; back up the tree and ask the user before running it.
+The ACME accounts become internal tokens, each certificate record gets the JWT ID of its token,
+and the tokens lose their lists of serials. A migration is offline: stop `serve` and the timer of
+`crl create` first, back up the tree, and ask the user before running it.

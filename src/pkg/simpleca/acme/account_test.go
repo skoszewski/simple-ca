@@ -67,7 +67,7 @@ func newACMEClient(t *testing.T, srv *httptest.Server) *acmeClient {
 
 // post sends to path the flattened JWS of payload, signed with the key and named by kid, or by
 // the JWK without one; a nil payload is a POST-as-GET, and a []byte payload is sent as it is. It
-// returns the status, the decoded answer and the Location header.
+// returns the status, the decoded answer, nil for an empty one, and the Location header.
 func (c *acmeClient) post(path string, payload any) (int, map[string]any, string) {
 	c.t.Helper()
 	if c.nonce == "" {
@@ -120,6 +120,9 @@ func (c *acmeClient) post(path string, payload any) (int, map[string]any, string
 	c.nonce = resp.Header.Get("Replay-Nonce")
 	raw, _ := io.ReadAll(resp.Body)
 	var answer map[string]any
+	if len(raw) == 0 {
+		return resp.StatusCode, nil, resp.Header.Get("Location")
+	}
 	if err := json.Unmarshal(raw, &answer); err != nil {
 		c.t.Fatalf("POST %s: %d %q is not a JSON object", path, resp.StatusCode, raw)
 	}

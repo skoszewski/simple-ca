@@ -59,7 +59,7 @@ What to know before scheduling it:
   The key is written only after the certificate is signed, so a refused request leaves the
   current files in place.
 - `request-cert` does not look at the expiry of the current certificate: every run issues a
-  certificate, recorded in the CA's `certificates-db.json` and in the token's list of serials.
+  certificate, recorded in the CA's `certificates-db.json` with the JWT ID of the token.
   Schedule it at a fraction of the validity (`--days`, 365 by default), such as every 30 days for
   a 90-day certificate, not daily.
 - Each run makes the key of the type of the signing CA's key (or of `--key-type`), so a CA whose

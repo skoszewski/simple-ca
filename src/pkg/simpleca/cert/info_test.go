@@ -82,11 +82,11 @@ func TestFindCert(t *testing.T) {
 	if err := MakeCA(caDir, "Servers CA", 0, "servers", "", "ec"); err != nil {
 		t.Fatal(err)
 	}
-	web, err := MakeCert("web.example.com", nil, servers, "", "server", 365, nil, nil, "")
+	web, err := MakeCert("web.example.com", nil, servers, "", "server", 365, nil, nil, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	away, err := MakeCert("away.example.com", nil, servers, t.TempDir(), "server", 365, nil, nil, "")
+	away, err := MakeCert("away.example.com", nil, servers, t.TempDir(), "server", 365, nil, nil, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}

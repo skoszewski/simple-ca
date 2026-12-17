@@ -344,7 +344,7 @@ func CreateCA(caDir, caName string, days int, issuingCA, baseURL, keyType string
 		if err != nil {
 			return err
 		}
-		if err := recordIssued(caDir, issued); err != nil {
+		if err := recordIssued(caDir, issued, ""); err != nil {
 			return err
 		}
 	}

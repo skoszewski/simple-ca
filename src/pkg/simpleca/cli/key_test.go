@@ -107,7 +107,7 @@ func TestKeyCommands(t *testing.T) {
 		t.Fatal(err)
 	}
 	servers := filepath.Join(root, "servers")
-	if _, err := cert.MakeCert("web.example.com", nil, servers, servers, "server", 30, nil, nil, ""); err != nil {
+	if _, err := cert.MakeCert("web.example.com", nil, servers, servers, "server", 30, nil, nil, "", ""); err != nil {
 		t.Fatal(err)
 	}
 	files := []string{"ca_key.pem", filepath.Join("servers", "ca_key.pem"), filepath.Join("servers", "web_key.pem")}

@@ -83,7 +83,7 @@ host, without a token.
 
 With `--otc`, `token create` prints a one-time setup code, such as `K7QF-M2XA-JP4D-W5ZR`, instead
 of the token, so the token itself is not handed over. The token waits for the code, pending: it
-has no JWT yet. The holder of the code exchanges it once for the token, with
+has its JWT ID, but no JWT yet. The holder of the code exchanges it once for the token, with
 [`/api/token-setup`](#setup-code-exchange) or the page `/token-setup`, or signs in with it on the
 [token page](#token-page), the certificate page or the audit page, which show the token once. The
 token is valid
@@ -105,17 +105,16 @@ simple-ca token create --ca-dir /tmp/ca/servers --otc --otc-network 192.168.1.0/
 
 `token list` lists the tokens of the CA: name, expiry (marked `(expired)`, `revoked`,
 `setup until TIME` or `setup expired`), scopes, cert types, domains, IP prefixes, clients, the
-token type of its JWTs with the scope `federate`, the number of certificates issued with the
-scope `sign` or `sign-ca`, and the OIDC user it was made for. `-` marks what a token without
-`sign`, `sign-ca` or `federate` does not have, and a token not made by the [OIDC sign-in](oidc.md).
+token type of its JWTs with the scope `federate`, and the OIDC user it was made for. `-` marks
+what a token without `sign` or `federate` does not have, a token without scopes, and a token not
+made by the [OIDC sign-in](oidc.md).
 
 `token describe NAME` prints the attributes of the token `NAME` of the CA, one per line: its
 status (valid until, expired, revoked, or waiting for its setup code), when it was issued, its
 scopes, for a token of the OIDC sign-in its OIDC user and issuer, with `sign` its cert types,
 domains and IP addresses, with `federate` the token type, audience and claims of its JWTs, the
 clients it is used from, for a setup
-code the clients the code is usable from and the validity of the token after the exchange, and
-with `sign` the serial numbers of the certificates issued with it.
+code the clients the code is usable from and the validity of the token after the exchange.
 
 `token describe FILE`, or `--stdin` for a token on the standard input, describes a token itself,
 as its holder has it. An argument with a `.` or a `/` is a `FILE`, any other the `NAME` of a
@@ -165,20 +164,19 @@ Cert types:    server
 Domains:       example.com
 IP addresses:  -
 Used from:     192.168.1.0/24
-Certificates:  0
 ```
 
 `token revoke` revokes the token `NAME`: its JWT, or its setup code, stops working at once, for
 the API and the web UIs. The token stays in `tokens-db.json`, without a JWT ID, so it can be
-renewed. An entry without `scopes` has the scope `sign`.
+renewed.
 
 `token renew` renews the token `NAME`, whether revoked, expired or still valid, and prints it; a
 token waiting for a setup code that has not expired is refused, and is revoked first to be
-renewed. It gets a new JWT, valid from now, with the
-same scopes and limits; the old JWT stops working. It is valid for `--valid`, or else for as long
+renewed. It gets a new JWT, of a new JWT ID, valid from now, with the
+same scopes and limits; the old JWT stops working, and the records of the certificates issued
+with it keep naming its old JWT ID. It is valid for `--valid`, or else for as long
 as before; a revoked token gets the default validity of `token create`, and a token whose setup
-code has expired the validity it was to have from that code. Its certificate count
-starts again from zero. With `--otc`, `--otc-valid` and `--otc-network`, as for `token create`,
+code has expired the validity it was to have from that code. With `--otc`, `--otc-valid` and `--otc-network`, as for `token create`,
 it prints a setup code instead: the old JWT stops working at once, and the new one is made, valid
 from then on, when the code is exchanged.
 
@@ -187,7 +185,12 @@ removes them. `token purge` removes all of them and prints how many; `token purg
 only `NAME`, which must be revoked or expired. Removed tokens cannot be renewed. With
 `tokens.keep_expired` in [simple-ca.json](configuration.md), a duration such as `720h`, `serve`
 also removes tokens that have been expired or revoked for longer than that, for all its CAs, at
-start and every 5 minutes.
+start and every 5 minutes. An entry of `tokens-db.json` without `expires` has expired; a token
+lives at most as long as `--valid` gives it, such as `--valid 200y`.
+
+A token named `TYPE:ID`, such as `acme:ID`, the token of the [ACME](acme.md) account `ID`, is
+internal: `token list`, `token describe`, `token renew`, `token revoke`, `token purge` and the
+token page neither show nor change it, a name of a command is never one, and it has no JWT.
 
 ```sh
 simple-ca token create --ca-dir /tmp/ca/servers --valid 8h --cert-type server --domain example.com deploy
@@ -207,11 +210,11 @@ certificates for clients in 192.168.1.0/24. `admin` is a root CA token that open
 certificate pages for every CA.
 
 ```text
-NAME     EXPIRES                  SCOPES  CERT TYPES  DOMAINS      IPS         CLIENTS         FEDERATES  CERTS  OIDC USER
-builder  2026-12-01 13:43:41 UTC  sign    server      *            -           192.168.1.4     -          0      -
-deploy   2026-11-01 21:43:41 UTC  sign    server      example.com  -           any             -          1      -
-dev      2026-11-01 14:43:41 UTC  sign    server      localhost    127.0.0.1   192.168.1.0/24  -          0      -
-lab      2026-12-01 13:43:41 UTC  sign    server      *            10.0.0.0/8  any             -          0      -
+NAME     EXPIRES                  SCOPES  CERT TYPES  DOMAINS      IPS         CLIENTS         FEDERATES  OIDC USER
+builder  2026-12-01 13:43:41 UTC  sign    server      *            -           192.168.1.4     -          -
+deploy   2026-11-01 21:43:41 UTC  sign    server      example.com  -           any             -          -
+dev      2026-11-01 14:43:41 UTC  sign    server      localhost    127.0.0.1   192.168.1.0/24  -          -
+lab      2026-12-01 13:43:41 UTC  sign    server      *            10.0.0.0/8  any             -          -
 ```
 
 The commands and `serve` change `tokens-db.json` under a lock on `tokens-db.json.lock` next to
@@ -328,7 +331,7 @@ API takes no defaults, unlike `token create` and `token renew`: a create gives `
 | Request | Body | Answer |
 |---|---|---|
 | `GET /tokens/api/cas` | | `title`, the root CA's CN; `user`, the name of the token, `user_ca`, its CA, and `user_token`, the token, with the fields of a token of `GET /tokens/api/tokens`; `cas`, the CAs the token opens, each with `id`, empty for the root CA, `subject`, the attributes of its subject as type and value pairs, `has_key`, `sign_ca`, true for an issuing CA of path length 1, whose tokens may have the scope `sign-ca`, and `theme`, the `light` and `dark` colours of its `theme.json` by role; `types`; `token_types`, the token types of the scope `federate`, each with `name`, `base`, the built-in type it is or is based on, empty for none, `audience`, `needs_audience`, true when a token of the type needs an audience given, `valid`, the validity of its JWTs, and `max_valid`, empty without a limit; `scopes`, the scopes the token can give; `defaults`, from `tokens` of `simple-ca.json`, with only the scopes of them the token can give, or `sign` without any, and `otc_valid`, always 15 minutes |
-| `GET /tokens/api/tokens?ca=CA` | | `tokens`, each with `name`, `issued`, `expires`, the expiry of its setup code when it is `pending`, `valid`, the validity `token renew` keeps, empty for a revoked token, `revoked`, `expired`, `pending`, `scopes`, `types`, `domains`, `ips` and `clients`, as prefixes, `certs`, the serials of the certificates issued with it, `oidc`, the `issuer`, `subject` and `user` of the OIDC user it was made for, or null, and `federate`, the `type`, `audience`, empty for that of the type, and `claims` of its JWTs, or null |
+| `GET /tokens/api/tokens?ca=CA` | | `tokens`, each with `name`, `issued`, `expires`, the expiry of its setup code when it is `pending`, `valid`, the validity `token renew` keeps, empty for a revoked token, `revoked`, `expired`, `pending`, `scopes`, `types`, `domains`, `ips` and `clients`, as prefixes, `oidc`, the `issuer`, `subject` and `user` of the OIDC user it was made for, or null, and `federate`, the `type`, `audience`, empty for that of the type, and `claims` of its JWTs, or null |
 | `POST /tokens/api/tokens` | `ca`, `name`, `valid`, `scopes`, `types`, `domains`, `ips`, `clients`, `localhost`; for the scope `federate`, `federate`, an object of `type`, `audience` and `claims`, an object of strings; for a setup code, `otc`, `otc_valid` and `otc_networks` | `201 Created`, `name` and `token`, the JWT, or `code`, the setup code |
 | `POST /tokens/api/tokens/renew` | `ca`, `name`, `valid`; for a setup code, `otc`, `otc_valid` and `otc_networks` | `name` and `token`, the new JWT, or `code`, the setup code |
 | `POST /tokens/api/tokens/revoke` | `ca`, `name` | `name` |
@@ -390,7 +393,7 @@ CA and each issuing CA of the server, and answers with the description of the to
   removed since its JWT was made;
 - `token`: the token, as the token pages and `/api/links` answer with it, from the tokens of the
   CA, or, refused, from its JWT alone: its name, times, validity, flags, scopes, cert types,
-  domains, IP prefixes, clients, certificates, OIDC user, federation, and the clients the setup
+  domains, IP prefixes, clients, OIDC user, federation, and the clients the setup
   code of a pending token is usable from.
 
 A value that is no token of a CA of the server is refused with `401 Unauthorized`, and counted as
@@ -400,7 +403,7 @@ a refused token is.
 {"ca": "servers", "subject": "CN=Servers CA", "status": "valid",
  "token": {"name": "deploy", "issued": "2026-11-03T08:07:28Z", "expires": "2026-11-03T09:07:28Z",
   "valid": "1h", "revoked": false, "expired": false, "pending": false, "scopes": ["sign"],
-  "types": ["server"], "domains": ["example.com"], "ips": null, "clients": null, "certs": [],
+  "types": ["server"], "domains": ["example.com"], "ips": null, "clients": null,
   "oidc": null, "federate": null, "setup_clients": null}}
 ```
 
@@ -456,7 +459,7 @@ The names in the request are checked by the name rules of the type, `names` in
 The certificate gets the subject and the SANs of the request, and the key usages, extended key
 usages, AIA and CRL Distribution Point URLs that `cert create` gives the type. It is stored in the CA directory as `NAME_cert.pem`, replacing the file of an earlier
 certificate of the name, as the [directory layout](directory-layout.md) describes, recorded in
-`certificates-db.json`, and its serial number in the token's entry in `tokens-db.json`. The response is JSON:
+`certificates-db.json` with the JWT ID of the token. The response is JSON:
 
 ```json
 {

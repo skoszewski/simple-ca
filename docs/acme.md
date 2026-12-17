@@ -18,24 +18,30 @@ A certificate is of the type `server`, valid for `acme.days` of `simple-ca.json`
 without it, with the first name of the order as the CN, or no CN when that name is longer than 64
 characters, and all its names as DNS names; the key usages, extended key usages, AIA and CRL
 Distribution Point URLs are those of `cert create`. It is recorded
-in `certificates-db.json` like any other, and stored in the CA directory, as the
+in `certificates-db.json` like any other, with the JWT ID of the token of its account, and stored
+in the CA directory, as the
 [directory layout](directory-layout.md) describes; an order whose first name gives the name `ca`,
 such as `ca.example.com`, is refused, and so is one whose file `NAME_cert.pem` has a key
 `NAME_key.pem` beside it, the certificate `cert create` made with its key. The key of the
 CSR of an order must not be the account key. The chain returned holds the certificate and, from
-an issuing CA, the issuing CA certificate. A certificate is revoked by the account it was issued
-to, or with its key, for a reason from 0 to 5, as for `cert revoke`; `crl create` writes the CRL
-listing it.
+an issuing CA, the issuing CA certificate. A certificate is revoked by the account whose token its
+record names, a deactivated account too, or with its key, for a reason from 0 to 5, as for
+`cert revoke`; `crl create` writes the CRL listing it.
 
-The accounts, the orders and the authorizations of a CA are kept in `acme.json` of its directory,
-so `serve` needs to write to the CA directories and read the CA keys. An order and its
-authorizations expire 7 days after they are made. Nonces are kept in memory; after a restart, a
-client retries a request with a new nonce.
+An account of a CA is an internal token of its `tokens-db.json`, named `acme:` and the account
+ID, with no scopes and no expiry; it holds the account key, the thumbprint of the key, the
+contacts and the status, `valid` or `deactivated`, and its JWT ID is the one the records of its
+certificates name. `token list`, `token describe`, `token purge` and the token page do not show
+or change it, and it has no JWT. The orders and the authorizations of a CA are kept in
+`acme.json` of its directory, so `serve` needs to write to the CA directories and read the CA
+keys. An order and its authorizations expire 7 days after they are made. Nonces are kept in
+memory; after a restart, a client retries a request with a new nonce.
 
-`acme.json` is read again for every request, and replaced whole when a request changes it, under
-the lock of `acme.json.lock`. A request signed with an account is checked against the account as
-the file holds it, read without the lock, before anything takes the lock. A nonce is accepted by
-the `serve` that gave it alone.
+`tokens-db.json` and `acme.json` are read again for every request, and replaced whole when a
+request changes them, under the locks of `tokens-db.json.lock` and `acme.json.lock`, never both
+at once. A request signed with an account is checked against the account as `tokens-db.json`
+holds it, read without the lock, before anything takes a lock. A nonce is accepted by the
+`serve` that gave it alone.
 
 ## Limits
 

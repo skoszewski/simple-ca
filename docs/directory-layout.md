@@ -18,8 +18,8 @@ CA_DIR/
   crl.pem                  root CA CRL (ca create, crl create)
   crl.crl                  crl.pem in DER, to publish (ca create, crl create)
   ca_cert.crt              ca_cert.pem in DER, to publish (ca create, crl create)
-  acme.json                ACME accounts and orders of the root CA (serve)
-  tokens-db.json           tokens of the root CA (token create)
+  acme.json                ACME orders and authorizations of the root CA (serve)
+  tokens-db.json           tokens and ACME accounts of the root CA (token create, serve)
   secrets-db.json          one-time secrets of the root CA (secret create)
   {name}_cert.pem          certificate issued by the root CA
   {name}_key.pem           key of a certificate issued by the root CA
@@ -37,8 +37,8 @@ CA_DIR/
     crl.pem                issuing CA CRL (ca create, crl create)
     crl.crl                crl.pem in DER, to publish (ca create, crl create)
     ca_cert.crt            ca_cert.pem in DER, to publish (ca create, crl create)
-    acme.json              ACME accounts and orders of the issuing CA (serve)
-    tokens-db.json         tokens of the issuing CA (token create)
+    acme.json              ACME orders and authorizations of the issuing CA (serve)
+    tokens-db.json         tokens and ACME accounts of the issuing CA (token create, serve)
     secrets-db.json        one-time secrets of the issuing CA (secret create)
     {name}_cert.pem        certificate issued by the issuing CA
     {name}_key.pem         key of a certificate issued by the issuing CA
@@ -133,6 +133,7 @@ A certificate record holds:
 | `subject` | the subject, as `/CN=web.example.com` |
 | `keyid` | the subject key identifier in upper-case hex, only for a certificate that has one, as a CA certificate |
 | `key_sha256` | the SHA-256 of the DER public key (SubjectPublicKeyInfo) in lower-case hex |
+| `token` | the JWT ID of the token the certificate was issued with, only for a certificate of the signing API, the signing form, the certificate page, the OIDC sign-in or an [ACME](acme.md) account |
 
 The reasons are `unspecified`, `keyCompromise`, `CACompromise`, `affiliationChanged`,
 `superseded`, `cessationOfOperation`, `certificateHold` and `removeFromCRL`. The times are in UTC,
@@ -160,9 +161,14 @@ in RFC 3339 with whole seconds.
 A CRL record holds its CRL number, the times of its `thisUpdate` and `nextUpdate`, and the number
 of certificates it lists. The next CRL gets the highest number plus one, 1 for the first.
 
-A CA directory of an earlier version, which holds the `index.txt` and `crlnumber` of `openssl ca`,
-is converted with `simple-ca-convert` before simple-ca or simple-ca-lite works on it, as
-[MIGRATIONS.md](../MIGRATIONS.md#upgrade-to-134) describes.
+## Tokens
+
+`tokens-db.json` holds `version`, 1, the version of its format, and `tokens`, the tokens of the
+CA by name, as [token create](signing-api.md#token-create-list-renew-revoke-and-purge) and the
+[ACME](acme.md) server make them. A token without `expires` has expired. A `tokens-db.json`
+without `version`, and an `acme.json` that holds `accounts` or `certs`, are of a version before
+1.42.0 and are refused; `migrations/1.42.0/apply_migration.py` migrates them, as
+[MIGRATIONS.md](../MIGRATIONS.md#upgrade-to-142) describes.
 
 ## Locks and CRL files
 
@@ -177,7 +183,7 @@ write, and on which the process holds a lock of the operating system, `flock(2)`
 | `ca_cert.pem.lock`, then `certificates-db.json.lock` | a CA certificate is re-created |
 | `{name}_key.pem.lock`, then `{name}_cert.pem.lock` and `certificates-db.json.lock` | a certificate is issued |
 | `acme.json.lock`, then `certificates-db.json.lock` | `serve` answers an ACME request |
-| `tokens-db.json.lock` | the tokens are changed; it is released before the certificate signed is stored |
+| `tokens-db.json.lock` | the tokens are changed, an ACME account among them; it is released before the certificate signed is stored, and never held with `acme.json.lock` |
 
 The locks keep apart the writes of the requests `serve` answers at once and of the commands run on
 the same CA directory while `serve` runs, such as `token create`, `cert revoke` or `crl create`:

@@ -25,19 +25,22 @@ package acme
 import (
 	"maps"
 	"slices"
+	"strings"
 	"testing"
+	"time"
 )
 
-// TestSharedState checks that two servers on one CA directory keep the accounts of each other.
+// TestSharedState checks that two servers on one CA directory keep the orders of each other.
 func TestSharedState(t *testing.T) {
 	dir := t.TempDir()
 	first, second := NewServer(), NewServer()
+	expires := time.Now().Add(time.Hour)
 	for i, s := range []*Server{first, second, first} {
 		st, unlock, err := s.state(dir)
 		if err != nil {
 			t.Fatal(err)
 		}
-		st.Accounts[[]string{"a", "b", "c"}[i]] = &acmeAccount{Status: "valid"}
+		st.Orders[[]string{"a", "b", "c"}[i]] = &acmeOrder{Status: "pending", Expires: expires}
 		err = s.save(st)
 		unlock()
 		if err != nil {
@@ -49,7 +52,17 @@ func TestSharedState(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer unlock()
-	if got := slices.Sorted(maps.Keys(st.Accounts)); !slices.Equal(got, []string{"a", "b", "c"}) {
-		t.Errorf("the accounts %v, want a, b and c", got)
+	if got := slices.Sorted(maps.Keys(st.Orders)); !slices.Equal(got, []string{"a", "b", "c"}) {
+		t.Errorf("the orders %v, want a, b and c", got)
+	}
+}
+
+// TestOldState checks that an acme.json with the accounts or the certificates of an earlier
+// version is refused.
+func TestOldState(t *testing.T) {
+	for _, content := range []string{`{"accounts": {}, "orders": {}, "authzs": {}}`, `{"orders": {}, "authzs": {}, "certs": {}}`} {
+		if _, err := parseState([]byte(content), "acme.json"); err == nil || !strings.Contains(err.Error(), "migrations/1.42.0/apply_migration.py") {
+			t.Errorf("parseState of %s: %v, want a refusal naming the migration", content, err)
+		}
 	}
 }

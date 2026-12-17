@@ -370,7 +370,7 @@ A certificate revoked already is an error.
 The reason is stored in the record of the certificate with the letter case shown, and the CRL
 gives it as the reason code of the entry; for `unspecified` and for no reason, the entry has no
 reason code. The reasons `certificateHold` and `removeFromCRL`, which a
-[converted](../MIGRATIONS.md#upgrade-to-134) database may hold, are listed in the CRL as well.
+database converted from `openssl ca` may hold, are listed in the CRL as well.
 
 `crl create` writes `crl.pem` of the CA in the CA directory, listing every revoked certificate,
 with the next CRL number, and adds the CRL to `crl-db.json`. It also writes the CRL and the CA

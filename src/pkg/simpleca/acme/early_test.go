@@ -22,6 +22,7 @@
 package acme
 
 import (
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
 	"net/http"
@@ -34,6 +35,7 @@ import (
 
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca"
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca/cert"
+	"github.com/skoszewski/simple-ca/src/pkg/simpleca/tokens"
 )
 
 // earlyCA makes a CA with ACME for example.com and the settings acme, and returns its directory
@@ -99,14 +101,13 @@ func TestSnapshot(t *testing.T) {
 	caDir := t.TempDir()
 	s := NewServer()
 	st, err := s.snapshot(caDir)
-	if err != nil || st.Accounts == nil || st.Orders == nil || st.Authzs == nil || st.Certs == nil || len(st.Accounts) != 0 {
+	if err != nil || st.Orders == nil || st.Authzs == nil || len(st.Orders) != 0 {
 		t.Fatalf("snapshot of a CA without acme.json: %+v, %v, want an empty state", st, err)
 	}
 	if _, err := os.Stat(filepath.Join(caDir, stateFile+".lock")); err == nil {
 		t.Error("snapshot made a lock file")
 	}
 	now := time.Now().UTC()
-	st.Accounts["a"] = &acmeAccount{Status: "valid"}
 	st.Orders["old"] = &acmeOrder{Account: "a", Expires: now.Add(-time.Hour)}
 	st.Orders["new"] = &acmeOrder{Account: "a", Expires: now.Add(time.Hour)}
 	b, err := json.Marshal(st)
@@ -116,8 +117,8 @@ func TestSnapshot(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(caDir, stateFile), b, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if st, err = s.snapshot(caDir); err != nil || st.Accounts["a"] == nil || st.Orders["old"] != nil || st.Orders["new"] == nil {
-		t.Errorf("snapshot of a state with an expired order: %+v, %v, want the account and the order that did not expire", st, err)
+	if st, err = s.snapshot(caDir); err != nil || st.Orders["old"] != nil || st.Orders["new"] == nil {
+		t.Errorf("snapshot of a state with an expired order: %+v, %v, want the order that did not expire", st, err)
 	}
 	if err := s.save(st); err == nil {
 		t.Error("save of a snapshot succeeded, want an error")
@@ -133,7 +134,7 @@ func TestVerifyTakesNoLock(t *testing.T) {
 	}
 	stranger := newACMEClient(t, srv)
 	stranger.kid = srv.URL + "/acme/acct/nosuch"
-	if _, err := os.Stat(filepath.Join(caDir, stateFile)); err != nil {
+	if _, err := os.Stat(filepath.Join(caDir, tokens.TokensFile)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -280,6 +281,56 @@ func TestValidateKeepsFinalStatus(t *testing.T) {
 		if authz, challenge, _ := statuses(); authz != c.wantAuthz || challenge != c.wantChallenge {
 			t.Errorf("record on authorization %s, challenge %s, failure %v: authorization %s, challenge %s, want %s and %s",
 				c.authz, c.challenge, c.failure != nil, authz, challenge, c.wantAuthz, c.wantChallenge)
+		}
+	}
+}
+
+// TestRevokeByOwner checks that an account revokes the certificates recorded with its token
+// alone, and that the key of a certificate revokes it whatever token it was recorded with.
+func TestRevokeByOwner(t *testing.T) {
+	caDir, srv := earlyCA(t, "")
+	owner := newACMEClient(t, srv)
+	acct := owner.register("owner@example.com")
+	other := newACMEClient(t, srv)
+	other.register("other@example.com")
+	holder := newACMEClient(t, srv)
+	all, err := tokens.LoadAll(caDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tok := all.Tokens[tokens.ACMEName(strings.TrimPrefix(acct, "/acme/acct/"))]
+	if tok == nil || tok.ID == "" {
+		t.Fatalf("the token of the account %s: %+v, want one with an ID", acct, tok)
+	}
+	issue := func(name string) map[string]any {
+		crt, err := cert.IssueLeaf(caDir, "server", 30, nil, nil, &x509.Certificate{DNSNames: []string{name}}, &holder.key.PublicKey)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := cert.StoreCert(caDir, filepath.Join(caDir, name+"_cert.pem"), crt, tok.ID); err != nil {
+			t.Fatal(err)
+		}
+		return map[string]any{"certificate": base64.RawURLEncoding.EncodeToString(crt.Raw)}
+	}
+
+	first := issue("a.example.com")
+	if status, answer, _ := other.post("/acme/revoke-cert", first); status != http.StatusForbidden ||
+		answer["type"] != "urn:ietf:params:acme:error:unauthorized" {
+		t.Errorf("revoke-cert by another account: %d %v, want 403 unauthorized", status, answer)
+	}
+	if status, answer, _ := owner.post("/acme/revoke-cert", first); status != http.StatusOK {
+		t.Errorf("revoke-cert by the account of the certificate: %d %v, want 200", status, answer)
+	}
+	if status, answer, _ := holder.post("/acme/revoke-cert", issue("b.example.com")); status != http.StatusOK {
+		t.Errorf("revoke-cert signed with the key of the certificate: %d %v, want 200", status, answer)
+	}
+	db, err := cert.LoadDatabase(caDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, rec := range db.Certificates {
+		if rec.Status != "revoked" || rec.Token != tok.ID {
+			t.Errorf("the record %+v, want it revoked and naming the token of the account", rec)
 		}
 	}
 }

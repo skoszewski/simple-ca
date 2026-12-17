@@ -50,7 +50,7 @@ func TestStandaloneCA(t *testing.T) {
 	}
 	verifyCert(t, filepath.Join(caDir, "ca_bundle.pem"), filepath.Join(caDir, "ca_cert.pem"))
 
-	if _, err := MakeCert("test", []string{"test.example.com", "127.0.0.1"}, caDir, "", "server", 365, nil, nil, ""); err != nil {
+	if _, err := MakeCert("test", []string{"test.example.com", "127.0.0.1"}, caDir, "", "server", 365, nil, nil, "", ""); err != nil {
 		t.Fatalf("makeCert: %v", err)
 	}
 	certPath := filepath.Join(caDir, "test_cert.pem")
@@ -77,7 +77,7 @@ func TestTwoLevelCA(t *testing.T) {
 	}
 	verifyCert(t, filepath.Join(caDir, "ca_bundle.pem"), issuingCert)
 
-	if _, err := MakeCert("test", []string{"test.example.com", "127.0.0.1"}, filepath.Join(caDir, "issuing-ca"), "", "server", 365, nil, nil, ""); err != nil {
+	if _, err := MakeCert("test", []string{"test.example.com", "127.0.0.1"}, filepath.Join(caDir, "issuing-ca"), "", "server", 365, nil, nil, "", ""); err != nil {
 		t.Fatalf("makeCert: %v", err)
 	}
 	certPath := filepath.Join(caDir, "issuing-ca", "test_cert.pem")
@@ -182,7 +182,7 @@ func TestPublishURLs(t *testing.T) {
 	if err := MakeCA(caDir, "Issuing CA", 0, "issuing-ca", "", "rsa"); err != nil {
 		t.Fatalf("makeCA issuing: %v", err)
 	}
-	if _, err := MakeCert("test", nil, filepath.Join(caDir, "issuing-ca"), "", "server", 365, nil, nil, ""); err != nil {
+	if _, err := MakeCert("test", nil, filepath.Join(caDir, "issuing-ca"), "", "server", 365, nil, nil, "", ""); err != nil {
 		t.Fatalf("makeCert: %v", err)
 	}
 
@@ -299,7 +299,7 @@ func TestKebabCaseNames(t *testing.T) {
 		[]byte(`{"types": {"web-server": {"key_usage": ["digitalSignature"], "ext_key_usage": ["serverAuth"]}}}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	crt, err := MakeCert("web.example.com", nil, issuingDir, "", "web-server", 30, nil, nil, "")
+	crt, err := MakeCert("web.example.com", nil, issuingDir, "", "web-server", 30, nil, nil, "", "")
 	if err != nil {
 		t.Fatalf("makeCert --type web-server: %v", err)
 	}

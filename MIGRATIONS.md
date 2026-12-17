@@ -6,7 +6,40 @@ after 1.0 was actually a rewrite, and it continues as an iterative design-and-de
 Therefore, upgrade between 1.x versions with caution: some minor releases require an action, such
 as running a program or a script, or editing configuration files.
 
-This file lists the simple-ca releases that require such actions.
+This file lists the simple-ca releases that require such actions. A release that changes the
+files of a CA tree has a migration script, `migrations/VERSION/apply_migration.py`, in the
+repository and in the source of the release. A migration is offline: `serve` and the CRL timer
+are stopped while it runs.
+
+## Upgrade to 1.42
+
+`tokens-db.json` has a `version` member, the ACME accounts are tokens of `tokens-db.json`, and a
+certificate record names the JWT ID of the token it was issued with. The programs refuse a
+`tokens-db.json` without `version` and an `acme.json` that holds `accounts` or `certs`. Migrate
+the tree before running any 1.42 or later command:
+
+1. Stop `serve` and the `crl create` timer.
+2. Back up the tree: `cp -a /srv/ca /srv/ca.backup`.
+3. From a checkout of the repository, or the source of the release, run, as the owner of the CA
+   directories, with Python 3 and the root CA directory:
+
+   ```sh
+   python3 -B migrations/1.42.0/apply_migration.py --ca-dir /srv/ca
+   ```
+
+For each CA, the script makes each ACME account a token named `acme:` and the account ID, so the
+clients keep their accounts, gives a JWT ID to each pending token, writes the JWT ID of the token
+into the record of each certificate a token or an account issued, removes the lists of serials of
+the tokens and the accounts and certificates of `acme.json`, and prints the counts. The serial of
+a self-cert certificate, kept by a token of another CA, is looked up in the other CAs of the
+tree. A serial of a token without a JWT ID, such as a revoked token, or one that no
+`certificates-db.json` of the tree lists, is dropped and counted. It refuses a member that 1.41
+does not write, an account key used by two accounts, a certificate of an account that does not
+exist, of two owners or found in more than one other CA, and a token of the name of an account.
+It checks every CA before writing anything, and a tree already migrated is left as it is; a run
+that fails while writing leaves the tree partly migrated, so restore the backup and run it again.
+A program of an earlier version drops the new members of the migrated files: restore the backup
+to go back to it.
 
 ## Upgrade to 1.41.6
 
@@ -102,20 +135,3 @@ credential file names `federation.json`.
 - `google setup` has no `--issuer`; set it in `federation-config.json`.
 - `google machine` makes no token and needs `--project`, `--pool` and `--ca-url`. Run the
   `simple-ca token create` command it prints on the CA host.
-
-## Upgrade to 1.34
-
-A CA tree made before 1.34 holds the `openssl ca` database (`index.txt`, `crlnumber`). simple-ca
-does not read it: without `certificates-db.json` a CA has no certificates, and its next CRL drops
-the earlier revocations. Convert the tree before running any 1.34 or later command:
-
-1. Stop `serve` and the `crl create` timer.
-2. Back up the tree: `cp -a /srv/ca /srv/ca.backup`.
-3. Run `simple-ca-convert --ca-dir /srv/ca` (`--yes` without a terminal) as the owner of the CA
-   directories.
-
-`simple-ca-convert` ships with simple-ca, not simple-ca-lite. It converts the root CA and its
-issuing CAs into `certificates-db.json` and `crl-db.json`, renames `index.txt`, `index.txt.attr`
-and `crlnumber` to `NAME.converted`, and removes `openssl.cnf`. It checks every CA before writing
-anything; a run that fails while writing leaves the tree partly converted, so restore the backup
-and run it again.

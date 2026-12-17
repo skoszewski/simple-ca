@@ -65,7 +65,7 @@ func runCertCreate(args []string) error {
 	if *certDir != "" {
 		*certDir = simpleca.RealDir(*certDir)
 	}
-	crt, err := cert.MakeCert(rest[0], rest[1:], dir, *certDir, *certType, *days, *ekus, *kus, *keyType)
+	crt, err := cert.MakeCert(rest[0], rest[1:], dir, *certDir, *certType, *days, *ekus, *kus, *keyType, "")
 	if err != nil {
 		return err
 	}

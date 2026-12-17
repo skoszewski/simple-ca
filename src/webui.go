@@ -153,8 +153,8 @@ type webuiDefaults struct {
 
 // webuiToken is a token of the API: its name, its issue time and its expiry, the expiry of its
 // setup code when it is pending, whether it was revoked or expired, whether it waits for its setup
-// code, its scopes, what it allows, the clients it is accepted from, the serials of the
-// certificates issued with it, the OIDC user it was made for, null for another token, and the JWT
+// code, its scopes, what it allows, the clients it is accepted from, the OIDC user it was made
+// for, null for another token, and the JWT
 // of a token type it gets with the scope federate, null without it.
 type webuiToken struct {
 	Name     string                `json:"name"`
@@ -169,7 +169,6 @@ type webuiToken struct {
 	Domains  []string              `json:"domains"`
 	IPs      []string              `json:"ips"`
 	Clients  []string              `json:"clients"`
-	Certs    []string              `json:"certs"`
 	OIDC     *tokens.TokenOIDC     `json:"oidc"`
 	Federate *tokens.TokenFederate `json:"federate"`
 	// SetupClients are the clients the setup code of a pending token is usable from.
@@ -193,8 +192,8 @@ func newWebuiToken(name string, t *tokens.APIToken, now time.Time) webuiToken {
 		valid = simpleca.DurationText(t.Expires.Sub(t.Issued))
 	}
 	return webuiToken{Name: name, Issued: t.Issued, Expires: t.Expires, Valid: valid, Revoked: t.Revoked(),
-		Expired: !now.Before(t.Expires), Pending: t.Pending(), Scopes: t.EffectiveScopes(), Types: t.Types, Domains: t.Domains,
-		IPs: t.IPs, Clients: t.Clients, Certs: append([]string{}, t.Certs...), OIDC: t.OIDC, Federate: t.Federate,
+		Expired: !now.Before(t.Expires), Pending: t.Pending(), Scopes: append([]string{}, t.Scopes...), Types: t.Types, Domains: t.Domains,
+		IPs: t.IPs, Clients: t.Clients, OIDC: t.OIDC, Federate: t.Federate,
 		SetupClients: setupClients}
 }
 
@@ -295,7 +294,7 @@ func (s *webuiServer) identify(given, scope string, client netip.Addr) error {
 		case !tok.ClientAllowed(client):
 			return apiErr(http.StatusForbidden, "the token is not allowed from %s", client)
 		}
-		s.user, s.userCA, s.userScopes, s.userToken, s.client = name, id, tok.EffectiveScopes(), tok, client
+		s.user, s.userCA, s.userScopes, s.userToken, s.client = name, id, tok.Scopes, tok, client
 		return nil
 	}
 	return apiErr(http.StatusUnauthorized, "invalid token")
@@ -486,7 +485,7 @@ func (s *webuiServer) tokenAPI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// A token is renewed, revoked or removed only by a token that may grant its scopes.
-	if t, ok := db.Tokens[req.Name]; ok && r.URL.Path != "/api/tokens" && !s.grants(t.EffectiveScopes()) {
+	if t, ok := db.Tokens[req.Name]; ok && r.URL.Path != "/api/tokens" && !s.grants(t.Scopes) {
 		webuiFail(w, http.StatusForbidden,
 			fmt.Sprintf("your token cannot manage %q: it has a scope your token does not have", req.Name))
 		return
@@ -573,7 +572,7 @@ func (s *webuiServer) tokenAPI(w http.ResponseWriter, r *http.Request) {
 		// Every expired or revoked token is removed that the token of the request may grant.
 		now, n := time.Now(), 0
 		for _, name := range slices.Sorted(maps.Keys(db.Tokens)) {
-			if t := db.Tokens[name]; !now.Before(t.Expires) && s.grants(t.EffectiveScopes()) {
+			if t := db.Tokens[name]; !now.Before(t.Expires) && s.grants(t.Scopes) {
 				if err := purgeToken(dir, name); err != nil {
 					slog.Error("serve.error", "error", err.Error())
 					webuiFail(w, http.StatusInternalServerError, "could not remove the tokens")
@@ -672,11 +671,9 @@ func (s *webuiServer) listCAs(w http.ResponseWriter) {
 		if len(defaults.Types) == 0 {
 			defaults.Types = []string{"server"}
 		}
-		// The scopes the token of the request grants, and the default ones among them; self-cert is
-		// given by the OIDC sign-in alone.
-		grantable := slices.DeleteFunc(append(slices.Clone(tokens.TokenScopes), "*"), func(scope string) bool {
-			return scope == tokens.SelfCert || !s.grants([]string{scope})
-		})
+		// The grantable scopes the token of the request grants, and the default ones among them.
+		grantable := slices.DeleteFunc(append(tokens.ScopeNames(func(sc tokens.Scope) bool { return sc.Grantable }), "*"),
+			func(scope string) bool { return !s.grants([]string{scope}) })
 		defaults.Scopes = slices.DeleteFunc(slices.Clone(cfg.Tokens.Scopes), func(scope string) bool {
 			return !slices.Contains(grantable, scope)
 		})

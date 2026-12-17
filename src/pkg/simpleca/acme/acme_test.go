@@ -40,6 +40,7 @@ import (
 
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca"
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca/cert"
+	"github.com/skoszewski/simple-ca/src/pkg/simpleca/tokens"
 )
 
 func TestACME(t *testing.T) {
@@ -59,7 +60,7 @@ func TestACME(t *testing.T) {
 	if err := cert.MakeCA(caDir, "Servers CA", 0, "servers", "", "rsa"); err != nil {
 		t.Fatalf("makeCA issuing: %v", err)
 	}
-	if _, err := cert.MakeCert("localhost", nil, caDir, tlsDir, "server", 30, nil, nil, ""); err != nil {
+	if _, err := cert.MakeCert("localhost", nil, caDir, tlsDir, "server", 30, nil, nil, "", ""); err != nil {
 		t.Fatalf("makeCert: %v", err)
 	}
 	// The http-01 challenges are validated on a free port, where lego answers them; the port is
@@ -138,6 +139,18 @@ func TestACME(t *testing.T) {
 	}
 	if !simpleca.FileExists(filepath.Join(caDir, "servers", stateFile)) {
 		t.Fatalf("no %s in the issuing CA directory", stateFile)
+	}
+	all, err := tokens.LoadAll(filepath.Join(caDir, "servers"))
+	if err != nil || len(all.Tokens) != 1 {
+		t.Fatalf("tokens of the issuing CA: %+v, %v, want the account token alone", all, err)
+	}
+	for name, tok := range all.Tokens {
+		if !strings.HasPrefix(name, tokens.ACMEName("")) || tok.ACME == nil || tok.ID == "" || db.Certificates[0].Token != tok.ID {
+			t.Fatalf("the account token %s %+v and the record %+v, want the record to name the token", name, tok, db.Certificates[0])
+		}
+	}
+	if shown, err := tokens.LoadTokens(filepath.Join(caDir, "servers")); err != nil || len(shown.Tokens) != 0 {
+		t.Fatalf("LoadTokens of the issuing CA: %+v, %v, want the account token hidden", shown, err)
 	}
 
 	out, err = lego(append([]string{"run", "--accept-tos", "--domains", "www.example.org", "--http",
