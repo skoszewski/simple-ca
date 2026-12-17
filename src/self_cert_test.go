@@ -363,18 +363,21 @@ func TestSelfCert(t *testing.T) {
 		body   map[string]any
 		status int
 	}{
-		"no token":                    {"", csr, http.StatusUnauthorized},
-		"a token without self-cert":   {alice, csr, http.StatusForbidden},
-		"a certificate without ca":    {nina, csr, http.StatusForbidden},
-		"a token of token create":     {plain, csr, http.StatusForbidden},
-		"an unverified email address": {unverified, csr, http.StatusForbidden},
-		"an email of another domain":  {elsewhere, csr, http.StatusForbidden},
-		"an ID token in the body":     {bob, withIDToken, http.StatusBadRequest},
-		"a CSR and generate":          {bob, map[string]any{"csr": csr["csr"], "generate": true}, http.StatusBadRequest},
-		"neither a CSR nor generate":  {bob, map[string]any{}, http.StatusBadRequest},
-		"a key type without generate": {bob, map[string]any{"csr": csr["csr"], "key_type": "ec"}, http.StatusBadRequest},
-		"a CSR that does not parse":   {bob, map[string]any{"csr": "x"}, http.StatusBadRequest},
-		"a type the profile lacks":    {bob, map[string]any{"csr": csr["csr"], "type": "server"}, http.StatusForbidden},
+		"no token":                                 {"", csr, http.StatusUnauthorized},
+		"no token and a bad body":                  {"", map[string]any{}, http.StatusUnauthorized},
+		"a forged token and a bad body":            {bob + "x", map[string]any{"csr": "x", "generate": true}, http.StatusUnauthorized},
+		"a token without self-cert and a bad body": {alice, map[string]any{}, http.StatusForbidden},
+		"a token without self-cert":                {alice, csr, http.StatusForbidden},
+		"a certificate without ca":                 {nina, csr, http.StatusForbidden},
+		"a token of token create":                  {plain, csr, http.StatusForbidden},
+		"an unverified email address":              {unverified, csr, http.StatusForbidden},
+		"an email of another domain":               {elsewhere, csr, http.StatusForbidden},
+		"an ID token in the body":                  {bob, withIDToken, http.StatusBadRequest},
+		"a CSR and generate":                       {bob, map[string]any{"csr": csr["csr"], "generate": true}, http.StatusBadRequest},
+		"neither a CSR nor generate":               {bob, map[string]any{}, http.StatusBadRequest},
+		"a key type without generate":              {bob, map[string]any{"csr": csr["csr"], "key_type": "ec"}, http.StatusBadRequest},
+		"a CSR that does not parse":                {bob, map[string]any{"csr": "x"}, http.StatusBadRequest},
+		"a type the profile lacks":                 {bob, map[string]any{"csr": csr["csr"], "type": "server"}, http.StatusForbidden},
 	} {
 		if status, answer := selfCert(c.bearer, c.body); status != c.status {
 			t.Errorf("%s: %d %v, want %d", name, status, answer, c.status)

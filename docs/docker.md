@@ -137,7 +137,7 @@ With `--binaries`, the site needs the release archives and the apt repository of
 
 `examples/compose.yaml` runs the image of `./build.py docker build` as the service `simple-ca`,
 with
-`serve --webui` on port 8080 and the CA directory in the named volume `simple-ca`. The other
+`serve` on port 8080 and the CA directory in the named volume `simple-ca`. The other
 commands run in the same volume with `docker compose run`, whose arguments replace the command of
 the service:
 
@@ -152,8 +152,9 @@ docker compose -f examples/compose.yaml run --rm simple-ca token create \
 docker compose -f examples/compose.yaml up -d
 ```
 
-The index page is at `http://pki.example.com:8080/`, and the token, certificate and audit pages
-ask for the token `admin`. For an image of a registry, `image` names it, such as
+The index page is at `http://pki.example.com:8080/`. The token, certificate and audit pages are
+served with `--webui`, which is added to `command` of `examples/compose.yaml`; they ask for the
+token `admin`. For an image of a registry, `image` names it, such as
 `registry.example.com/simple-ca:latest` for `./build.py docker push --registry
 registry.example.com`.
 
@@ -166,7 +167,7 @@ records of the commands of `docker compose run` are in `audit.log` alone.
 ## Kubernetes
 
 `kubernetes/kubernetes.yaml` runs the same image in Kubernetes: the claim `simple-ca` holds the CA
-directory, and the Deployment `simple-ca` runs `serve --webui` on it, behind the Service
+directory, and the Deployment `simple-ca` runs `serve` on it, behind the Service
 `simple-ca` on port 8080. Before `serve` starts, its init container creates what the CA
 directory lacks, so it does nothing on later starts:
 
@@ -184,8 +185,9 @@ kubectl apply -f kubernetes/kubernetes.yaml
 kubectl port-forward service/simple-ca 8080:8080
 ```
 
-With the port forwarded, the index page is at `http://127.0.0.1:8080/`. A token of the token,
-certificate and audit pages is made when one is needed, in the running container:
+With the port forwarded, the index page is at `http://127.0.0.1:8080/`. The token, certificate and
+audit pages are served with `--webui`, which is added to `args` of the Deployment. A token of the
+pages is made when one is needed, in the running container:
 
 ```sh
 kubectl exec deployment/simple-ca -- \

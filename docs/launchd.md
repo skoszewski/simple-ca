@@ -13,9 +13,9 @@ the command, or the one named by `--executable`:
 
 The agent `pl.waw.koszewscy.simple-ca` runs `serve`:
 
-- `serve --address 0.0.0.0 --port 8080 --webui` with the
-  [token, certificate, audit and secret pages](serve.md), or the arguments of `serve` given to
-  `install` after `--`;
+- `serve --address 127.0.0.1 --port 8080`, or the arguments of `serve` given to `install` after
+  `--`, such as `--address 0.0.0.0 --webui` for the other hosts and for the
+  [token, certificate, audit and secret pages](serve.md);
 - started when the agent is loaded and at every login, and started again 5 seconds after it exits
   with an error; an exit with status 0, as after `SIGTERM`, is not restarted;
 - 70 seconds between `SIGTERM` and `SIGKILL` when it is stopped, more than the 60 seconds

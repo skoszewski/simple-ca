@@ -47,7 +47,7 @@ spec:
         - name: simple-ca
           image: simple-ca:latest
           imagePullPolicy: IfNotPresent
-          args: ["serve", "--address", "0.0.0.0", "--port", "8080", "--webui"]
+          args: ["serve", "--address", "0.0.0.0", "--port", "8080"]
           ports:
             - name: http
               containerPort: 8080

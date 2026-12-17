@@ -396,6 +396,36 @@ than requests sent in turn. A request without a credential counts as a refusal, 
 audited as one and would otherwise fill the audit log unhindered; the pages ask for the token
 before they call their API, so opening one counts nothing.
 
+The routes that take a JSON body check the content type, which reads nothing, then the guard and
+the token, and read the body for an accepted token alone, inside the guarded attempt. A body that
+is too large or malformed is not a refused credential, so it takes the attempt back and counts
+nothing, and a client with a refused token or none gets 401 and is counted whatever it sends, so
+a request cannot spend the work of reading and decoding a body before the guard has looked at
+the client. The signing routes read the body outside `cert.IssueMu` and the lock of
+`tokens-db.json`, which the signing takes after the first check of the token; the token is
+checked again under them, since it may have changed meanwhile.
+
+## The work of a request starts with what can exist
+
+A request that cannot succeed should cost the least. `serve` therefore asks first whether the
+file that could make the request succeed exists: a CA without `tokens-db.json` holds no token and
+no setup code, so the routes of tokens, setup codes and token describe skip it, and a CA without
+`secrets-db.json` holds no secret, so `secrets.Take` does not take its lock, which would create
+a lock file for it. The scripts of the pages of `--webui` and of the guides of `--site DIR` are
+`404 Not Found` while those pages are not served; a test lists the embedded scripts and fails for
+one that no list classifies. The differences from the earlier answers are for states no command
+makes, such as a JWT that verifies against a CA with no `tokens-db.json`.
+
+## The packages serve this machine only, and without the pages
+
+The systemd unit, the Windows installer and the launchd agent start `serve` on `127.0.0.1`
+without `--webui`: a package that is installed and not yet configured should expose neither the
+CA nor the pages of tokens, certificates, audit and secrets, which take a token over plain HTTP,
+to the network. The administrator sets `--address` and `--webui` for the hosts and pages that are
+meant to be reached, and `--tls-cert` for HTTPS. The compose file and the Kubernetes manifest drop
+`--webui` and keep `0.0.0.0`, since a container that listens on its own loopback is reached by
+neither a published port nor a Service; the image listens on all interfaces without `--webui`.
+
 ## The CA of a route is a kebab-case name
 
 The `{ca}` part of a route names an issuing CA only when it is a kebab-case name, the form
@@ -614,16 +644,30 @@ after it.
 
 ## The ACME server limits what its clients make it keep
 
-Anyone who reaches the server may register an account, so the accounts of a CA, the open orders
-and contacts of an account, the names of an order and the unused nonces have limits, settings of
+Anyone who reaches the server may register an account, so the accounts of a CA, the orders of the
+last 7 days and the contacts of an account, the names of an order and the unused nonces have limits, settings of
 `acme` with defaults. An account stores only the members of its key that are read. The http-01
 check follows a redirect only to the same name on the ports of HTTP and HTTPS, and tells the
 client that a fetch failed, not why, so it cannot be used to probe the network of the server.
 
 `acme.json` is not cached: each request locks it, reads it and writes it back, so that two `serve`
 on one CA directory do not overwrite each other. A lock held for the life of the process would
-refuse the second one, and the file is small, as the limits bound it. The status of an order
-follows its authorizations when it is read, so it is not kept in memory between requests.
+refuse the second one, and the file is small, as the limits bound it: `max_orders` counts every
+order of an account that has not expired, whatever its status, since an order that is valid, or
+invalid by a deactivated authorization, would otherwise free its slot and let the file grow with
+the request rate for 7 days. The status of an order follows its authorizations when it is read,
+so it is not kept in memory between requests.
+
+A request is verified before anything is locked. The account of a `kid` is read from `acme.json`
+as it was last committed, without its lock and without `cert.IssueMu`, which is safe because a
+writer replaces the file whole, and the signature is checked before the handler locks and reads
+the file again for its own work. Each of finalize and revoke-cert also decides what it can before
+the lock: finalize looks at the order, and parses the CSR for an order of the account that is
+ready, and revoke-cert compares the key of a request signed with a bare key with the key of the
+certificate. The outcome of a validation is written only to a challenge that is still being
+processed and an authorization that is still pending, so the final states of RFC 8555, section
+7.1.6, hold, and a write that failed is tried once more, since a challenge left being processed is
+never started again.
 
 ## A duration is a whole number with at most one unit
 

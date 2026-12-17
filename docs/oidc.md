@@ -487,7 +487,8 @@ and `pfx`, the file in base64. A profile of several types and a request without 
 `{"error": "..."}` with the status:
 
 - `400 Bad Request` - a body that is not one of these, such as one with `id_token`, a CSR that
-  does not parse, `csr` and `generate` together or neither, or `key_type` without `generate`;
+  does not parse, `csr` and `generate` together or neither, or `key_type` without `generate`; the
+  body is read once the token is accepted;
 - `401 Unauthorized` - no token, or one `serve` does not accept, such as an expired or revoked
   one;
 - `403 Forbidden` - a token without the scope `self-cert`, or used from a client it does not

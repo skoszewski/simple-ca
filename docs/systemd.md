@@ -5,7 +5,7 @@ title: systemd
 `src/systemd/` holds units for a CA in `/etc/simple-ca` and the executable in
 `/usr/local/bin/simple-ca`, both run as the user `simple-ca`:
 
-- `simple-ca.service` runs `serve --webui` on all interfaces, port 8080, with write access to
+- `simple-ca.service` runs `serve` on `127.0.0.1`, port 8080, with write access to
   `/etc/simple-ca` for [ACME](acme.md), the [signing API](signing-api.md), the
   [pages](#token-certificate-and-audit-pages) and `audit.log`, and with access to the Unix socket
   of the journal; `SIMPLE_CA_TLS_CERT` and `SIMPLE_CA_TLS_KEY`, set with
@@ -99,11 +99,21 @@ journalctl -u simple-ca SIMPLE_CA_EVENT=cert.issue
 
 ## Token, certificate and audit pages
 
-`simple-ca.service` runs `serve` with `--webui`, so the
-[token page](signing-api.md#token-page), the [certificate page](usage.md#certificate-page) and
-the [audit page](audit.md#the-audit-page) are at `http://pki.example.com:8080/tokens/`,
-`http://pki.example.com:8080/certificates/` and `http://pki.example.com:8080/audit/`. They ask
-for a token; this command makes the first one, with the scopes of the three pages:
+`simple-ca.service` runs `serve` on `127.0.0.1` and without `--webui`: the other hosts reach
+neither the CA nor the pages until a drop-in, made with `sudo systemctl edit simple-ca.service`,
+gives `serve` the address of the host and `--webui`:
+
+```ini
+[Service]
+ExecStart=
+ExecStart=/usr/local/bin/simple-ca serve --ca-dir /etc/simple-ca --address 0.0.0.0 --port 8080 --webui
+```
+
+After `sudo systemctl restart simple-ca`, the [token page](signing-api.md#token-page), the
+[certificate page](usage.md#certificate-page) and the [audit page](audit.md#the-audit-page) are at
+`http://pki.example.com:8080/tokens/`, `http://pki.example.com:8080/certificates/` and
+`http://pki.example.com:8080/audit/`. They ask for a token; this command makes the first one, with
+the scopes of the three pages:
 
 ```sh
 sudo -u simple-ca simple-ca token create --ca-dir /etc/simple-ca --valid 720h \

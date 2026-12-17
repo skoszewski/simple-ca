@@ -21,8 +21,8 @@ Distribution Point URLs are those of `cert create`. It is recorded
 in `certificates-db.json` like any other, and stored in the CA directory, as the
 [directory layout](directory-layout.md) describes; an order whose first name gives the name `ca`,
 such as `ca.example.com`, is refused, and so is one whose file `NAME_cert.pem` has a key
-`NAME_key.pem` beside it, the certificate `cert create` made with its key. The request of an
-order must not be signed with the account key. The chain returned holds the certificate and, from
+`NAME_key.pem` beside it, the certificate `cert create` made with its key. The key of the
+CSR of an order must not be the account key. The chain returned holds the certificate and, from
 an issuing CA, the issuing CA certificate. A certificate is revoked by the account it was issued
 to, or with its key, for a reason from 0 to 5, as for `cert revoke`; `crl create` writes the CRL
 listing it.
@@ -32,8 +32,10 @@ so `serve` needs to write to the CA directories and read the CA keys. An order a
 authorizations expire 7 days after they are made. Nonces are kept in memory; after a restart, a
 client retries a request with a new nonce.
 
-`acme.json` is read again for every request, under the lock of `acme.json.lock`, and replaced
-whole when a request changes it. A nonce is accepted by the `serve` that gave it alone.
+`acme.json` is read again for every request, and replaced whole when a request changes it, under
+the lock of `acme.json.lock`. A request signed with an account is checked against the account as
+the file holds it, read without the lock, before anything takes the lock. A nonce is accepted by
+the `serve` that gave it alone.
 
 ## Limits
 
@@ -43,7 +45,7 @@ server keep:
 | Setting | Default | Limits |
 |---|---|---|
 | `max_accounts` | 1000 | the accounts of a CA; a new account beyond it is refused |
-| `max_orders` | 50 | the orders of an account that are neither valid nor invalid |
+| `max_orders` | 50 | the orders of an account of the last 7 days, whatever their status; an order beyond it is refused with `rateLimited` |
 | `max_names` | 100 | the names of an order |
 | `max_contacts` | 10 | the contacts of an account, each a `mailto:` URL of at most 254 characters |
 | `max_nonces` | 100000 | the unused nonces kept; the oldest are dropped beyond it |

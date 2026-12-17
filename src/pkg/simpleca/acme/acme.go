@@ -37,6 +37,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
@@ -170,15 +171,31 @@ func (s *Server) state(caDir string) (*acmeState, func(), error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	st := &acmeState{f: f}
 	b, err := io.ReadAll(f)
-	if err == nil && len(bytes.TrimSpace(b)) > 0 {
-		if err = json.Unmarshal(b, st); err != nil {
-			err = fmt.Errorf("could not read %q: %w", path, err)
-		}
+	var st *acmeState
+	if err == nil {
+		st, err = parseState(b, path)
 	}
 	if err != nil {
 		return nil, nil, errors.Join(err, f.Discard())
+	}
+	st.f = f
+	release := func() {
+		if st.f != nil {
+			st.f.Discard()
+		}
+	}
+	return st, release, nil
+}
+
+// parseState returns the state that b, the content of the acme.json at path, holds, an empty one
+// for no content, without the orders and authorizations that expired.
+func parseState(b []byte, path string) (*acmeState, error) {
+	st := &acmeState{}
+	if len(bytes.TrimSpace(b)) > 0 {
+		if err := json.Unmarshal(b, st); err != nil {
+			return nil, fmt.Errorf("could not read %q: %w", path, err)
+		}
 	}
 	if st.Accounts == nil {
 		st.Accounts = map[string]*acmeAccount{}
@@ -203,12 +220,21 @@ func (s *Server) state(caDir string) (*acmeState, func(), error) {
 			delete(st.Authzs, id)
 		}
 	}
-	release := func() {
-		if st.f != nil {
-			st.f.Discard()
-		}
+	return st, nil
+}
+
+/*
+snapshot returns the state of the CA in caDir as its acme.json committed last, an empty state when
+it does not exist, without waiting for the lock of the file: a writer replaces the file whole, so a
+reader sees the file before or after the write. The state is for reading, and save refuses it.
+*/
+func (s *Server) snapshot(caDir string) (*acmeState, error) {
+	path := filepath.Join(caDir, stateFile)
+	b, err := simpleca.FS.ReadFile(path)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
 	}
-	return st, release, nil
+	return parseState(b, path)
 }
 
 // save writes st, which state returned, to its acme.json, indented by two spaces, and releases the
@@ -219,6 +245,9 @@ func (s *Server) save(st *acmeState) error {
 		return err
 	}
 	f := st.f
+	if f == nil {
+		return errors.New("the state was not opened for writing")
+	}
 	st.f = nil
 	if _, err := f.Seek(0, io.SeekStart); err != nil {
 		return errors.Join(err, f.Discard())
@@ -387,18 +416,13 @@ func (ca *acmeCA) verify(r *http.Request, jwkAllowed bool) (*acmeRequest, error)
 	switch {
 	case header.Kid != "" && header.JWK == nil:
 		id, ok := strings.CutPrefix(header.Kid, ca.base+"/acct/")
-		cert.IssueMu.Lock()
-		st, unlock, err := ca.state(ca.dir)
-		var acct acmeAccount
-		if err == nil {
-			if st.Accounts[id] != nil {
-				acct = *st.Accounts[id]
-			}
-			unlock()
-		}
-		cert.IssueMu.Unlock()
+		st, err := ca.snapshot(ca.dir)
 		if err != nil {
 			return nil, err
+		}
+		var acct acmeAccount
+		if st.Accounts[id] != nil {
+			acct = *st.Accounts[id]
 		}
 		if !ok || acct.Status == "" {
 			return nil, problem(http.StatusBadRequest, "accountDoesNotExist", "no account %q", header.Kid)
@@ -644,18 +668,15 @@ func (ca *acmeCA) newOrder(w http.ResponseWriter, req *acmeRequest) error {
 		return err
 	}
 	defer unlock()
-	open := 0
-	for oid, o := range st.Orders {
-		// The status follows the authorizations, computed on a copy that is not saved.
-		current := *o
-		ca.orderObject(st, oid, &current)
-		if o.Account == req.account && current.Status != "valid" && current.Status != "invalid" {
-			open++
+	stored := 0
+	for _, o := range st.Orders {
+		if o.Account == req.account {
+			stored++
 		}
 	}
-	if open >= ca.limits.MaxOrders {
-		return problem(http.StatusTooManyRequests, "rateLimited", "the account has its %d open orders, acme.max_orders",
-			ca.limits.MaxOrders)
+	if stored >= ca.limits.MaxOrders {
+		return problem(http.StatusTooManyRequests, "rateLimited",
+			"the account has its %d orders of the last 7 days, acme.max_orders", ca.limits.MaxOrders)
 	}
 	expires := time.Now().UTC().Add(acmeOrderLifetime).Truncate(time.Second)
 	o := &acmeOrder{Account: req.account, Status: "pending", Expires: expires, Names: names}
@@ -904,23 +925,45 @@ func (ca *acmeCA) validate(aid, typ, name, keyAuth string) {
 		}
 	}
 
+	err := ca.record(aid, typ, name, failure)
+	if err != nil {
+		slog.Error("serve.error", "dir", ca.dir, "error", err.Error())
+		time.Sleep(validateRetryWait)
+		err = ca.record(aid, typ, name, failure)
+	}
+	if err != nil {
+		slog.Error("serve.error", "dir", ca.dir, "error", err.Error())
+	}
+}
+
+// validateRetryWait is the time validate waits before it records its outcome again after an error.
+var validateRetryWait = time.Second
+
+/*
+record writes the outcome of the validation of the challenge typ of the authorization aid of the
+name, failure for a refused one, to the state of the CA, if the challenge is still being
+processed and its authorization is still pending; the outcome of a challenge or an authorization
+that changed meanwhile, deactivated for one, is dropped.
+*/
+func (ca *acmeCA) record(aid, typ, name string, failure *acmeProblem) error {
 	cert.IssueMu.Lock()
 	defer cert.IssueMu.Unlock()
 	st, unlock, err := ca.state(ca.dir)
 	if err != nil {
-		slog.Error("serve.error", "dir", ca.dir, "error", err.Error())
-		return
+		return err
 	}
 	defer unlock()
 	a := st.Authzs[aid]
-	if a == nil {
-		return
+	if a == nil || a.Status != "pending" {
+		return nil
 	}
+	recorded := false
 	for i := range a.Challenges {
 		c := &a.Challenges[i]
-		if c.Type != typ {
+		if c.Type != typ || c.Status != "processing" {
 			continue
 		}
+		recorded = true
 		if failure != nil {
 			c.Status, c.Error, a.Status = "invalid", failure, "invalid"
 			slog.Info("acme.challenge", "dir", ca.dir, "type", typ, "name", name, "status", "invalid", "detail", failure.Detail)
@@ -930,15 +973,28 @@ func (ca *acmeCA) validate(aid, typ, name, keyAuth string) {
 			slog.Info("acme.challenge", "dir", ca.dir, "type", typ, "name", name, "status", "valid")
 		}
 	}
-	if err := ca.save(st); err != nil {
-		slog.Error("serve.error", "dir", ca.dir, "error", err.Error())
+	if !recorded {
+		return nil
 	}
+	return ca.save(st)
 }
 
 // finalize issues the certificate of the ready order oid for its CSR, a server certificate whose
 // CN is the first name of the order and whose DNS names are all of them, valid for acme.days,
 // 90 days without it, and records it in certificates-db.json.
 func (ca *acmeCA) finalize(w http.ResponseWriter, req *acmeRequest, oid string) error {
+	// The CSR is parsed for an order of the account that is ready alone; the order is read again below, under the lock.
+	snap, err := ca.snapshot(ca.dir)
+	if err != nil {
+		return err
+	}
+	early, err := ca.ownOrder(snap, req, oid)
+	if err != nil {
+		return err
+	}
+	if ca.orderObject(snap, oid, early); early.Status != "ready" {
+		return problem(http.StatusForbidden, "orderNotReady", "the order is %q", early.Status)
+	}
 	var p struct{ CSR string }
 	if err := json.Unmarshal(req.payload, &p); err != nil {
 		return problem(http.StatusBadRequest, "malformed", "the payload has no csr")
@@ -1088,22 +1144,28 @@ func (ca *acmeCA) revoke(w http.ResponseWriter, req *acmeRequest) error {
 		reason = cert.CRLReasons[*p.Reason].Name
 	}
 
-	cert.IssueMu.Lock()
-	defer cert.IssueMu.Unlock()
-	st, unlock, err := ca.state(ca.dir)
-	if err != nil {
-		return err
-	}
-	defer unlock()
 	serial := cert.SerialHex(crt.SerialNumber)
-	authorized := req.account != "" && st.Certs[serial] == req.account
+	refused := problem(http.StatusForbidden, "unauthorized", "neither the account of the certificate nor its key signed the request")
+	// A request signed with a bare key is decided by the key of the certificate alone.
 	if req.jwk != nil {
 		certKey, err1 := x509.MarshalPKIXPublicKey(crt.PublicKey)
 		jwsKey, err2 := x509.MarshalPKIXPublicKey(req.key)
-		authorized = err1 == nil && err2 == nil && bytes.Equal(certKey, jwsKey)
+		if err1 != nil || err2 != nil || !bytes.Equal(certKey, jwsKey) {
+			return refused
+		}
 	}
-	if !authorized {
-		return problem(http.StatusForbidden, "unauthorized", "neither the account of the certificate nor its key signed the request")
+	cert.IssueMu.Lock()
+	defer cert.IssueMu.Unlock()
+	if req.jwk == nil {
+		st, unlock, err := ca.state(ca.dir)
+		if err != nil {
+			return err
+		}
+		authorized := req.account != "" && st.Certs[serial] == req.account
+		unlock()
+		if !authorized {
+			return refused
+		}
 	}
 	revoked, err := cert.MarkRevoked(ca.dir, serial, reason)
 	if err != nil {

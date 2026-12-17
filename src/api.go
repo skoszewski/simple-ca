@@ -367,6 +367,10 @@ func exchangeSetupCode(rootDir, code string, client netip.Addr) (caID, name, jwt
 	holds := func(t *tokens.APIToken) bool { return t.Pending() && t.Setup.Code == hash }
 	for _, id := range simpleca.CAIDs(rootDir) {
 		dir := filepath.Join(rootDir, id)
+		// A CA without tokens-db.json holds no token, so no setup code.
+		if !tokens.Exists(dir) {
+			continue
+		}
 		// The CA key is read before the tokens of the CA that holds the code are locked.
 		db, err := tokens.LoadTokens(dir)
 		if err != nil {
@@ -498,6 +502,10 @@ func apiTokenDescribe(w http.ResponseWriter, r *http.Request, rootDir string) {
 		}
 		for _, id := range simpleca.CAIDs(rootDir) {
 			dir := filepath.Join(rootDir, id)
+			// A CA without tokens-db.json holds no token: its key is not asked to verify one.
+			if !tokens.Exists(dir) {
+				continue
+			}
 			crt, err := simpleca.LoadCert(filepath.Join(dir, "ca_cert.pem"))
 			if err != nil {
 				continue
@@ -654,7 +662,7 @@ func otherCAToken(caDir, token string, err error) error {
 		return "the issuing CA " + id
 	}
 	for _, other := range simpleca.CAIDs(rootDir) {
-		if other == id {
+		if other == id || !tokens.Exists(filepath.Join(rootDir, other)) {
 			continue
 		}
 		caCert, cerr := simpleca.LoadCert(filepath.Join(rootDir, other, "ca_cert.pem"))
@@ -893,6 +901,21 @@ func signingToken(db *tokens.TokensDB, caDir string, caCert *x509.Certificate, t
 		return "", nil, apiErr(http.StatusForbidden, "the token does not have the scope %s", scope)
 	}
 	return name, tok, nil
+}
+
+// checkSigningToken refuses with the error signingToken gives a token that does not sign with the
+// scope as the CA in caDir, used from client, without the locks the signing takes.
+func checkSigningToken(caDir, token string, client netip.Addr, scope string) error {
+	caCert, err := simpleca.LoadCert(filepath.Join(caDir, "ca_cert.pem"))
+	if err != nil {
+		return err
+	}
+	db, err := tokens.LoadTokens(caDir)
+	if err != nil {
+		return err
+	}
+	_, _, err = signingToken(db, caDir, caCert, token, client, false, scope)
+	return err
 }
 
 // markSigned records crt in the certificates of the token tok and ends the token of a setup code,
@@ -1148,44 +1171,56 @@ func apiSign(w http.ResponseWriter, r *http.Request, caDir string, signCA bool) 
 	ct, _, _ := strings.Cut(r.Header.Get("Content-Type"), ";")
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, signMaxBody))
 	dec.DisallowUnknownFields()
-	// The body is read only once the content type and the bearer token are there.
-	var decodeErr error
-	decode := func() bool {
+	// The body is read once the bearer token is accepted, and not under the locks of the signing.
+	decode := func() error {
+		var err error
 		if signCA {
-			decodeErr = dec.Decode(&caReq)
+			err = dec.Decode(&caReq)
 			req.CSR, req.Name, req.Days = caReq.CSR, caReq.Name, caReq.Days
 		} else {
-			decodeErr = dec.Decode(&req)
+			err = dec.Decode(&req)
 		}
-		return decodeErr != nil
+		switch {
+		case bodyTooLarge(err):
+			return apiErr(http.StatusRequestEntityTooLarge, "%s", tooLargeText(signMaxBody))
+		case err != nil:
+			return apiErr(http.StatusBadRequest, "invalid request: the body is not a JSON object of %s", fields)
+		// The API takes no defaults: the type, the file name and the days are given, as cert sign takes them.
+		case !signCA && strings.TrimSpace(req.Type) == "":
+			return apiErr(http.StatusBadRequest, "type: the certificate type is required")
+		case strings.TrimSpace(req.Name) == "" || strings.ContainsAny(req.Name, `/\`):
+			return apiErr(http.StatusBadRequest, "name: the file name of the certificate is required, without a directory")
+		case req.Days < 1:
+			return apiErr(http.StatusBadRequest, "days: the validity in days must be a positive integer")
+		}
+		return nil
 	}
 	client := clientAddr(r)
+	scope := "sign"
+	if signCA {
+		scope = tokens.SignCA
+	}
 	var err error
-	switch {
-	case strings.TrimSpace(ct) != "application/json":
+	if strings.TrimSpace(ct) != "application/json" {
 		err = apiErr(http.StatusUnsupportedMediaType, "the content type must be application/json")
-	case !ok:
-		err = guard.attempt(w, r, caDir, func() error { return apiErr(http.StatusUnauthorized, "a bearer token is required") })
-	case decode() && bodyTooLarge(decodeErr):
-		err = apiErr(http.StatusRequestEntityTooLarge, "%s", tooLargeText(signMaxBody))
-	case decodeErr != nil:
-		err = apiErr(http.StatusBadRequest, "invalid request: the body is not a JSON object of %s", fields)
-	// The API takes no defaults: the type, the file name and the days are given, as cert sign takes them.
-	case !signCA && strings.TrimSpace(req.Type) == "":
-		err = apiErr(http.StatusBadRequest, "type: the certificate type is required")
-	case strings.TrimSpace(req.Name) == "" || strings.ContainsAny(req.Name, `/\`):
-		err = apiErr(http.StatusBadRequest, "name: the file name of the certificate is required, without a directory")
-	case req.Days < 1:
-		err = apiErr(http.StatusBadRequest, "days: the validity in days must be a positive integer")
-	case signCA:
-		err = guard.attempt(w, r, caDir, func() (err error) {
-			crt, caCert, rootCert, err = signCAWithToken(caDir, token, client, []byte(req.CSR), req.Name, req.Days)
-			return err
-		})
-	default:
-		err = guard.attempt(w, r, caDir, func() (err error) {
-			crt, caCert, _, err = signWithToken(caDir, token, client, []byte(req.CSR), req.Type, req.Name, req.Days,
-				req.EKU, req.KU, false)
+	} else {
+		err = guard.attempt(w, r, caDir, func() error {
+			if !ok {
+				return apiErr(http.StatusUnauthorized, "a bearer token is required")
+			}
+			if err := checkSigningToken(caDir, token, client, scope); err != nil {
+				return err
+			}
+			if err := decode(); err != nil {
+				return err
+			}
+			var err error
+			if signCA {
+				crt, caCert, rootCert, err = signCAWithToken(caDir, token, client, []byte(req.CSR), req.Name, req.Days)
+			} else {
+				crt, caCert, _, err = signWithToken(caDir, token, client, []byte(req.CSR), req.Type, req.Name, req.Days,
+					req.EKU, req.KU, false)
+			}
 			return err
 		})
 	}
@@ -1242,29 +1277,15 @@ func apiCRL(w http.ResponseWriter, r *http.Request, rootDir, caDir string) {
 	ct, _, _ := strings.Cut(r.Header.Get("Content-Type"), ";")
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, signMaxBody))
 	dec.DisallowUnknownFields()
-	// The body is read only once the content type and the bearer token are there.
-	var decodeErr error
-	decode := func() bool {
-		decodeErr = dec.Decode(&req)
-		return decodeErr != nil
-	}
 	client := clientAddr(r)
 	var err error
-	switch {
-	case strings.TrimSpace(ct) != "application/json":
+	if strings.TrimSpace(ct) != "application/json" {
 		err = apiErr(http.StatusUnsupportedMediaType, "the content type must be application/json")
-	case !ok:
-		err = guard.attempt(w, r, caDir, func() error { return apiErr(http.StatusUnauthorized, "a bearer token is required") })
-	case decode() && bodyTooLarge(decodeErr):
-		err = apiErr(http.StatusRequestEntityTooLarge, "%s", tooLargeText(signMaxBody))
-	case decodeErr != nil:
-		err = apiErr(http.StatusBadRequest, "invalid request: the body is not a JSON object of days and all")
-	case req.Days < 0:
-		err = apiErr(http.StatusBadRequest, "days: the validity in days must be a positive integer")
-	case req.All && caDir != rootDir:
-		err = apiErr(http.StatusBadRequest, "all: the CRLs of all the CAs are made at /api/crl of the root CA")
-	default:
+	} else {
 		err = guard.attempt(w, r, caDir, func() error {
+			if !ok {
+				return apiErr(http.StatusUnauthorized, "a bearer token is required")
+			}
 			caCert, err := simpleca.LoadCert(filepath.Join(caDir, "ca_cert.pem"))
 			if err != nil {
 				return err
@@ -1281,6 +1302,17 @@ func apiCRL(w http.ResponseWriter, r *http.Request, rootDir, caDir string) {
 				return apiErr(http.StatusForbidden, "the token is not allowed from %s", client)
 			case !tok.HasScope("crl"):
 				return apiErr(http.StatusForbidden, "the token does not have the scope crl")
+			}
+			// The body is read once the bearer token is accepted.
+			switch err := dec.Decode(&req); {
+			case bodyTooLarge(err):
+				return apiErr(http.StatusRequestEntityTooLarge, "%s", tooLargeText(signMaxBody))
+			case err != nil:
+				return apiErr(http.StatusBadRequest, "invalid request: the body is not a JSON object of days and all")
+			case req.Days < 0:
+				return apiErr(http.StatusBadRequest, "days: the validity in days must be a positive integer")
+			case req.All && caDir != rootDir:
+				return apiErr(http.StatusBadRequest, "all: the CRLs of all the CAs are made at /api/crl of the root CA")
 			}
 			cfg, err := simpleca.LoadConfig(rootDir)
 			if err != nil {
@@ -1347,68 +1379,69 @@ func apiFederationToken(w http.ResponseWriter, r *http.Request, caDir string) {
 	}
 	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 	client := clientAddr(r)
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, federationMaxBody))
-	var fields map[string]json.RawMessage
 	var answer map[string]any
-	switch {
-	case bodyTooLarge(err):
-		err = apiErr(http.StatusRequestEntityTooLarge, "%s", tooLargeText(federationMaxBody))
-	case err != nil || (len(bytes.TrimSpace(body)) > 0 && (json.Unmarshal(body, &fields) != nil || len(fields) > 0)):
-		err = apiErr(http.StatusBadRequest, "invalid request: the body is empty or {}; the token decides the JWT")
-	case !ok:
-		err = guard.attempt(w, r, caDir, func() error { return apiErr(http.StatusUnauthorized, "a bearer token is required") })
-	default:
-		err = guard.attempt(w, r, caDir, func() error {
-			caCert, err := simpleca.LoadCert(filepath.Join(caDir, "ca_cert.pem"))
-			if err != nil {
-				return err
-			}
-			db, err := tokens.LoadTokens(caDir)
-			if err != nil {
-				return err
-			}
-			name, tok, err := checkToken(db, caCert, strings.TrimSpace(token))
-			switch {
-			case err != nil:
-				return otherCAToken(caDir, token, err)
-			case !tok.ClientAllowed(client):
-				return apiErr(http.StatusForbidden, "the token is not allowed from %s", client)
-			case !tok.HasScope("federate"):
-				return apiErr(http.StatusForbidden, "the token does not have the scope federate")
-			case tok.Federate == nil:
-				return apiErr(http.StatusForbidden, "the token has no token type of its JWTs")
-			}
-			cfg, err := simpleca.LoadRootConfig(caDir)
-			if err != nil {
-				return err
-			}
-			_, caID, err := simpleca.LocateCA(caDir)
-			if err != nil {
-				return err
-			}
-			fc, err := tokens.LoadFederation(caDir)
-			if err != nil {
-				return err
-			}
-			fed, err := tok.Federate.Resolve(fc, cfg, caID, name)
-			if err != nil {
-				return apiErr(http.StatusBadRequest, "%v", err)
-			}
-			caKey, err := simpleca.LoadKey(filepath.Join(caDir, "ca_key.pem"))
-			if err != nil {
-				return err
-			}
-			jwt, id, expires, err := tokens.IssueJWT(caKey, fed, 0, tok.Expires)
-			if err != nil {
-				return err
-			}
-			simpleca.Audit(caDir, "token.issue", "name", name, "token_type", fed.TypeName, "audience", fed.Audience,
-				"subject", fed.Subject, "jti", id, "via", "api", "actor", name, "client", client.String())
-			answer = map[string]any{"token": jwt, "token_type": fed.TypeName, "audience": fed.Audience,
-				"subject": fed.Subject, "expires": expires}
-			return nil
-		})
-	}
+	err := guard.attempt(w, r, caDir, func() error {
+		if !ok {
+			return apiErr(http.StatusUnauthorized, "a bearer token is required")
+		}
+		caCert, err := simpleca.LoadCert(filepath.Join(caDir, "ca_cert.pem"))
+		if err != nil {
+			return err
+		}
+		db, err := tokens.LoadTokens(caDir)
+		if err != nil {
+			return err
+		}
+		name, tok, err := checkToken(db, caCert, strings.TrimSpace(token))
+		switch {
+		case err != nil:
+			return otherCAToken(caDir, token, err)
+		case !tok.ClientAllowed(client):
+			return apiErr(http.StatusForbidden, "the token is not allowed from %s", client)
+		case !tok.HasScope("federate"):
+			return apiErr(http.StatusForbidden, "the token does not have the scope federate")
+		case tok.Federate == nil:
+			return apiErr(http.StatusForbidden, "the token has no token type of its JWTs")
+		}
+		// The body is read once the bearer token is accepted.
+		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, federationMaxBody))
+		var fields map[string]json.RawMessage
+		switch {
+		case bodyTooLarge(err):
+			return apiErr(http.StatusRequestEntityTooLarge, "%s", tooLargeText(federationMaxBody))
+		case err != nil || (len(bytes.TrimSpace(body)) > 0 && (json.Unmarshal(body, &fields) != nil || len(fields) > 0)):
+			return apiErr(http.StatusBadRequest, "invalid request: the body is empty or {}; the token decides the JWT")
+		}
+		cfg, err := simpleca.LoadRootConfig(caDir)
+		if err != nil {
+			return err
+		}
+		_, caID, err := simpleca.LocateCA(caDir)
+		if err != nil {
+			return err
+		}
+		fc, err := tokens.LoadFederation(caDir)
+		if err != nil {
+			return err
+		}
+		fed, err := tok.Federate.Resolve(fc, cfg, caID, name)
+		if err != nil {
+			return apiErr(http.StatusBadRequest, "%v", err)
+		}
+		caKey, err := simpleca.LoadKey(filepath.Join(caDir, "ca_key.pem"))
+		if err != nil {
+			return err
+		}
+		jwt, id, expires, err := tokens.IssueJWT(caKey, fed, 0, tok.Expires)
+		if err != nil {
+			return err
+		}
+		simpleca.Audit(caDir, "token.issue", "name", name, "token_type", fed.TypeName, "audience", fed.Audience,
+			"subject", fed.Subject, "jti", id, "via", "api", "actor", name, "client", client.String())
+		answer = map[string]any{"token": jwt, "token_type": fed.TypeName, "audience": fed.Audience,
+			"subject": fed.Subject, "expires": expires}
+		return nil
+	})
 	if err != nil {
 		var e *apiError
 		if !errors.As(err, &e) {

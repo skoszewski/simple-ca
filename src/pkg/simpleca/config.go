@@ -55,8 +55,8 @@ type TypeConfig struct {
 
 // ACMEConfig holds the ACME settings of serve: the domains whose names, and the names below them,
 // the ACME server issues certificates for, ACME being off without them, and the validity of its
-// certificates in days; and its limits: the accounts of a CA, the open orders and the contacts of
-// an account, the names of an order, and the unused nonces of the server.
+// certificates in days; and its limits: the accounts of a CA, the orders of the last 7 days and
+// the contacts of an account, the names of an order, and the unused nonces of the server.
 type ACMEConfig struct {
 	Domains     []string `json:"domains,omitempty"`
 	Days        int      `json:"days,omitempty"`

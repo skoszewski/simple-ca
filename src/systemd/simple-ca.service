@@ -8,7 +8,7 @@ After=network-online.target
 Type=simple
 User=simple-ca
 Group=simple-ca
-ExecStart=/usr/local/bin/simple-ca serve --ca-dir /etc/simple-ca --address 0.0.0.0 --port 8080 --webui
+ExecStart=/usr/local/bin/simple-ca serve --ca-dir /etc/simple-ca --address 127.0.0.1 --port 8080
 Restart=on-failure
 RestartSec=5
 

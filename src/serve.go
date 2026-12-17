@@ -362,7 +362,7 @@ func newServeMux(rootDir string, webui bool) *serveMux {
 		}
 	})
 	mux.Handle("GET "+tailwindPath, tailwindHandler)
-	mux.Handle("GET /assets/webui/{file}", webuiScriptHandler)
+	mux.Handle("GET /assets/webui/{file}", scriptHandler(webui, siteDir != ""))
 	serve := func(w http.ResponseWriter, r *http.Request, dir, name string) {
 		f, ok := servedFiles[name]
 		if !ok {

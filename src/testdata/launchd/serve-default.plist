@@ -15,10 +15,9 @@
     <string>/usr/local/bin/simple-ca</string>
     <string>serve</string>
     <string>--address</string>
-    <string>0.0.0.0</string>
+    <string>127.0.0.1</string>
     <string>--port</string>
     <string>8080</string>
-    <string>--webui</string>
   </array>
   <key>KeepAlive</key>
   <dict>

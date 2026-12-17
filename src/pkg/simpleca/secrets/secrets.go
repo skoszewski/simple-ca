@@ -226,6 +226,10 @@ func Take(rootDir, code string, client netip.Addr) (caID, name string, value []b
 	hash := tokens.SetupCodeHash(code)
 	for _, id := range simpleca.CAIDs(rootDir) {
 		dir := filepath.Join(rootDir, id)
+		// A CA without secrets-db.json holds no secret, so Update, which locks the file, need not run.
+		if !simpleca.FileExists(filepath.Join(dir, SecretsFile)) {
+			continue
+		}
 		expired := false
 		err := Update(dir, func(db *SecretsDB) error {
 			for n, s := range db.Secrets {

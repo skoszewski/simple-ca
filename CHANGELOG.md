@@ -1,5 +1,39 @@
 # Changelog
 
+## 1.41.6
+
+fix: serve checks the credential of a request before it reads the body, does no work for tokens,
+setup codes and secrets that cannot exist, serves the scripts of a page only with the page, and the
+ACME server verifies a request before it takes the issuance lock and bounds its state; the packages
+serve only this machine and without the web UI pages.
+
+- POST /api/sign, /api/crl, /api/federation-token, their /CA variants and /api/self-cert check the
+  content type, then the token, and read the body for an accepted token alone: a refused token is
+  answered with 401 and counted, and a client held back with 429, whatever the body is; a bad body
+  of an accepted token is answered with 400 or 413 as before.
+- The routes of setup codes, one-time secrets, token describe and the bearer tokens of the pages
+  skip a CA without tokens-db.json or secrets-db.json, which cannot hold a token, a setup code or a
+  secret, and make no lock file for a missing secrets-db.json.
+- The scripts audit.js, certs.js, login.js, secrets.js, tokens.js and webui.js of /assets/webui/ are
+  404 Not Found without --webui, and outline.js without --site DIR.
+- ACME: a request signed with an account is verified against the account read from acme.json without
+  its lock and without the issuance lock, so a request that is refused no longer makes the signing
+  API, the CRL API and ACME wait.
+- ACME: acme.max_orders counts the orders of an account of the last 7 days, whatever their status,
+  so acme.json is bounded by the limits; a deactivated authorization no longer frees a slot.
+- ACME: finalize answers 404, 401 or 403 for an order that is unknown, of another account or not
+  ready before it parses the CSR; revoke-cert signed with a bare key that is not the key of the
+  certificate answers 403 before it takes the issuance lock.
+- ACME: the outcome of a validation is written only to a challenge that is still being processed and
+  an authorization that is still pending, so a deactivated or invalid authorization stays final; a
+  validation whose result could not be written is written again once.
+- The systemd unit, the Windows installer and the launchd agent start serve with --address
+  127.0.0.1 --port 8080 and without --webui, and the compose file and the Kubernetes manifest start
+  it without --webui; other hosts and the pages need --address and --webui, as the documentation of
+  each package describes.
+- MIGRATIONS.md lists the drop-in that a host serving other hosts or the pages through the unit of
+  the Debian package makes, since the package replaces the unit on an upgrade.
+
 ## 1.41.5
 
 fix: the releases have an unsigned macOS installer of the programs.

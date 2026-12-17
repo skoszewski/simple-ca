@@ -144,7 +144,7 @@ var launchAgents = []launchAgent{
 }
 
 // defaultServeArguments are the arguments of serve in its launch agent when none are given.
-var defaultServeArguments = []string{"--address", "0.0.0.0", "--port", "8080", "--webui"}
+var defaultServeArguments = []string{"--address", "127.0.0.1", "--port", "8080"}
 
 // onMacOS is whether the system is macOS, where the commands of service macos run.
 var onMacOS = runtime.GOOS == "darwin"

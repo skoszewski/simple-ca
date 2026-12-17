@@ -197,7 +197,9 @@ with `/assets/webui/copy.js`, the outline of a guide marks the section in view w
 `/assets/webui/outline.js`, the signing forms choose the certificate type with
 `/assets/webui/sign.js`, `/token-setup` shows the token with `/assets/webui/setup.js`, and
 `/get-secret` the secret with `/assets/webui/get-secret.js`, so the
-pages load nothing from other sites. The
+pages load nothing from other sites. The scripts of the pages of `--webui`, `audit.js`, `certs.js`,
+`login.js`, `secrets.js`, `tokens.js` and `webui.js`, and `outline.js` of the guides of
+`--site DIR`, are `404 Not Found` while their pages are not served. The
 [OIDC sign-in](oidc.md), `/assets/webui/oidc.js`, sends the browser to the provider, and the page
 `/oidc-callback` redeems the code at the token endpoint of the provider. The page `/self-cert`
 requests the certificate of the user signed in with `/assets/webui/self-cert.js`.

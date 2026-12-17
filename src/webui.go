@@ -54,7 +54,8 @@ const (
 	secretsPath   = "/secrets/"
 )
 
-// webuiScripts are the scripts of the pages, served at their paths: theme.js, which every page
+// webuiScripts are the scripts of the pages, served at their paths, those of a page that serve
+// does not serve excepted, see scriptHandler: theme.js, which every page
 // loads in its head; picker.js, oidc.js, login.js and webui.js, which the token, certificate,
 // audit and secret pages load, then tokens.js, certs.js, audit.js or secrets.js; the signing form
 // of serve loads picker.js, oidc.js and sign.js, its setup code page picker.js, oidc.js and
@@ -76,6 +77,27 @@ var webuiScriptHandler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Re
 	w.Header().Set("Cache-Control", "no-cache")
 	http.ServeFileFS(w, r, webuiScripts, "assets/webui/"+file)
 })
+
+// webuiOnlyScripts are the scripts that only the pages of serve --webui load, and siteOnlyScripts
+// those that only the guides of a site directory load; serve answers a request for one of them with
+// 404 Not Found while its pages are not served.
+var (
+	webuiOnlyScripts = []string{"audit.js", "certs.js", "login.js", "secrets.js", "tokens.js", "webui.js"}
+	siteOnlyScripts  = []string{"outline.js"}
+)
+
+// scriptHandler returns webuiScriptHandler for the scripts of the pages that are served: those of
+// webuiOnlyScripts only with webui, and those of siteOnlyScripts only with site.
+func scriptHandler(webui, site bool) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		file := r.PathValue("file")
+		if !webui && slices.Contains(webuiOnlyScripts, file) || !site && slices.Contains(siteOnlyScripts, file) {
+			http.NotFound(w, r)
+			return
+		}
+		webuiScriptHandler.ServeHTTP(w, r)
+	})
+}
 
 // webuiServer serves the page of its scope, the token page for tokens, the certificate page for
 // certs, the audit page for audit or the secret page for secrets, for the root CA in rootDir and its issuing CAs, below its
@@ -248,6 +270,10 @@ func (s *webuiServer) authenticate(w http.ResponseWriter, r *http.Request) bool 
 func (s *webuiServer) identify(given, scope string, client netip.Addr) error {
 	for _, id := range simpleca.CAIDs(s.rootDir) {
 		dir := filepath.Join(s.rootDir, id)
+		// A CA without tokens-db.json holds no token: its key is not asked to verify one.
+		if !tokens.Exists(dir) {
+			continue
+		}
 		caCert, err := simpleca.LoadCert(filepath.Join(dir, "ca_cert.pem"))
 		if err != nil {
 			continue

@@ -647,6 +647,12 @@ The first 5 refusals in a row are free; from the 6th:
 - once the free refusals are used, the client has one request checked at a time: a request sent
   while another is being checked is answered with `429 Too Many Requests`.
 
+The routes that take a JSON body check the content type, then the token, and read the body for an
+accepted token alone: a request with a refused token is answered with `401 Unauthorized` and
+counted whatever its body is, a client held back with `429 Too Many Requests`, and a malformed or
+oversized body with `400 Bad Request` or `413 Request Entity Too Large` only for a token that is
+accepted; such a request is not counted.
+
 A request that succeeds forgets the refusals of its client, and so do 60 minutes without a
 refusal. A request whose credential is valid but refused with another status, such as
 `403 Forbidden` for a scope, a client or a name the token does not allow, neither counts nor

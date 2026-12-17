@@ -28,7 +28,8 @@ license, which has to be accepted, then asks for the folder of the programs, `C:
 by default, and for the CA data folder, `C:\ProgramData\simple-ca` by default, each with a Change
 button. It installs the programs, adds their folder to the system `PATH`, and registers the
 service and the task as `simple-ca service windows install` does, with the CA data folder, which it
-creates empty, and the arguments `--address 0.0.0.0 --port 8080 --webui`. A silent installation
+creates empty, and the arguments `--address 127.0.0.1 --port 8080`, which serve only this host and
+without the web UI pages; `SERVEARGS` sets others. A silent installation
 (`/qn`) takes the folders from the properties `INSTALLFOLDER` and `CADIR`, which end with a
 backslash. It does not start the service, since the CA does not
 exist yet. In an elevated PowerShell opened after the installation, create the CA in the CA data
@@ -47,7 +48,7 @@ The properties of the installer, given to `msiexec` as `NAME=value`:
 | --- | --- | --- |
 | `INSTALLFOLDER` | `C:\Program Files\simple-ca\` | the folder of the programs, with a trailing backslash |
 | `CADIR` | `C:\ProgramData\simple-ca\` | the CA directory of the service and the task, with a trailing backslash |
-| `SERVEARGS` | `--address 0.0.0.0 --port 8080 --webui` | the arguments of `simple-ca serve` of the service |
+| `SERVEARGS` | `--address 127.0.0.1 --port 8080` | the arguments of `simple-ca serve` of the service |
 
 ```bat
 msiexec /i simple-ca-X.Y.Z-windows-amd64.msi /qn /l*v install.log SERVEARGS="--address 0.0.0.0 --port 8443 --webui --tls-cert C:\path\to\cert.pem --tls-key C:\path\to\key.pem"

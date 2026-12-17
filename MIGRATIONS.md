@@ -8,6 +8,33 @@ as running a program or a script, or editing configuration files.
 
 This file lists the simple-ca releases that require such actions.
 
+## Upgrade to 1.41.6
+
+The unit `simple-ca.service` of the Debian package starts `serve` on `127.0.0.1` and without
+`--webui`; the earlier units started it on `0.0.0.0` with `--webui`. A host that serves other hosts
+or the pages through the unit of the package stops doing so when the package is upgraded, since the
+package replaces the unit. Before the upgrade, or after it, make a drop-in that gives `serve` its
+earlier arguments, and restart the service:
+
+```sh
+sudo systemctl edit simple-ca.service
+```
+
+```ini
+[Service]
+ExecStart=
+ExecStart=/usr/bin/simple-ca serve --ca-dir /etc/simple-ca --address 0.0.0.0 --port 8080 --webui
+```
+
+The service of the Windows
+installer and the launch agents of the macOS package keep their arguments on an upgrade. The
+containers keep listening on all interfaces; `--webui` has to be added to the compose file or the
+manifest of a deployment that serves the pages.
+
+An ACME account that makes many orders within 7 days is refused with `rateLimited` at
+`acme.max_orders`, 50 by default, whatever the status of its orders; raise `acme.max_orders` of
+`simple-ca.json` for a client that orders more often.
+
 ## Upgrade to 1.37
 
 `serve --docs`, `--downloads` and `--packages` are refused, and the image `simple-ca-full` is no

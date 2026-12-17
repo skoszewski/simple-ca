@@ -865,6 +865,10 @@ func (c *Client) APISelfCert(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	tokName, tokCA, tok, ok := Bearer(w, r, c.rootDir, tokens.SelfCert)
+	if !ok {
+		return
+	}
 	var req struct {
 		CSR      string `json:"csr"`
 		Generate bool   `json:"generate"`
@@ -886,10 +890,6 @@ func (c *Client) APISelfCert(w http.ResponseWriter, r *http.Request) {
 		return
 	case req.KeyType != "" && !slices.Contains(keytype.Types, req.KeyType):
 		Fail(w, http.StatusBadRequest, keytype.Error("key_type", req.KeyType).Error())
-		return
-	}
-	tokName, tokCA, tok, ok := Bearer(w, r, c.rootDir, tokens.SelfCert)
-	if !ok {
 		return
 	}
 	client := ClientAddr(r)
