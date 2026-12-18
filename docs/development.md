@@ -156,8 +156,9 @@ export SIMPLE_CA_GPG_PASSPHRASE_FILE=$HOME/.config/simple-ca/apt-signing-key.pas
                                # directories of trust/macos and trust/windows
 ```
 
-`migrations` builds `migrations/VERSION/main.go`, a program on the Go standard library outside
-the module of `src/`, to `migrations/bin/simple-ca-migration-VERSION`, for the host or the
+`migrations` builds `migrations/VERSION/main.go`, a program of the module of `migrations/`, outside
+that of `src/`, on the Go standard library and `migrations/lib`, which holds what the programs
+share, to `migrations/bin/simple-ca-migration-VERSION`, for the host or the
 platform of `GOOS` and `GOARCH`; `check` and `test` leave the migrations out.
 
 `clean` needs at least one scope: `bin`, `build` (`.build/`), `dist`, `apt`, `site`, `trust`

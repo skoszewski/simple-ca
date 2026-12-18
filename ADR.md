@@ -522,11 +522,16 @@ so an earlier file is refused with the pointer to `MIGRATIONS.md`.
 ## A migration is an offline program of its release, apart from simple-ca
 
 A migration is written once, for the files of one release, and run once on each tree, so it is a
-program of its own, one `migrations/VERSION/main.go` on the Go standard library, built with
+program of its own, `migrations/VERSION/main.go` on the Go standard library and on
+`migrations/lib`, what the migrations share, in the Go module of `migrations/`, built with
 `./build.py migrations` and not shipped with the packages or release archives. A migration within
 simple-ca would carry each earlier format, and the code that reads it, for good, and grow with
-every migration. A single file that imports nothing of `src/` stays as it was when the formats of
+every migration. A program that imports nothing of `src/` stays as it was when the formats of
 simple-ca move on, and its binary runs on a CA host without a Go toolchain or Python.
+
+A migration uses no code that changes with development: nothing of `src/` and no other module,
+only the standard library and `migrations/lib`, which therefore only gains functions. It defines
+the formats it converts itself, so what it writes does not change after its release.
 
 A migration is offline maintenance, run with `serve` and the CRL timer stopped, by an
 administrator who backs up the tree first and restores it if the migration fails, so it uses

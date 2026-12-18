@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.42.7
+
+update: the code the migration programs share is the package migrations/lib, and
+simple-ca-migration-1.42.0 is smaller.
+
+- The command line, the strict reading and the writing of JSON files and the CA directories of a
+  tree are in migrations/lib, in the Go module of migrations/, which needs the Go standard library
+  alone.
+- simple-ca-migration-1.42.0 does the same conversion with the standard library JSON, which writes
+  the members of certificate records in alphabetical order, and build.py builds it stripped of its
+  symbols.
+- simple-ca-migration-1.42.0 prints one line for each CA it migrated, without counts.
+
 ## 1.42.6
 
 fix: serve starts with an oidc-users.json it cannot use and logs the failures that stop it with

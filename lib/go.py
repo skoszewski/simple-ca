@@ -41,8 +41,8 @@ def migrations(args):
     for version in versions:
         name = f"simple-ca-migration-{version}{suffix}"
         step(f"Building migrations/bin/{name}...")
-        # A migration is one main.go on the standard library, outside the module and the workspace of src/.
-        run("go", "build", "-o", MIGRATIONS_DIR / "bin" / name, "main.go", env={**ENV, "GOWORK": "off"},
+        # A migration is main.go of the module of migrations/, outside the module and the workspace of src/.
+        run("go", "build", "-trimpath", "-ldflags", "-s -w", "-o", MIGRATIONS_DIR / "bin" / name, ".", env={**ENV, "GOWORK": "off"},
             cwd=MIGRATIONS_DIR / version)
 
 
