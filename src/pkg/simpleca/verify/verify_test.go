@@ -93,19 +93,31 @@ func TestCompatibility(t *testing.T) {
 	}{
 		{simpleca.ConfigFile, `{"bogus": 1}`, `unknown field "bogus"`},
 		{"servers/" + simpleca.ThemeFile, `{"light": {"nosuch": "#000"}}`, `unknown role "nosuch"`},
-		{"oidc-users.json", `{"bogus": 1}`, `unknown field "bogus"`},
 		{"servers/" + tokens.FederationFile, `{"bogus": 1}`, `unknown field "bogus"`},
 		{"servers/" + cert.DatabaseFile, `{"certificates": [], "bogus": 1}`, `unknown field "bogus"`},
 		{cert.CRLDatabaseFile, `{"crls": [], "bogus": 1}`, `unknown field "bogus"`},
 		{tokens.TokensFile, `{"tokens": {}}`, "has no version"},
 		{"servers/" + secrets.SecretsFile, `{"secrets": {}, "bogus": 1}`, `unknown field "bogus"`},
-		{"servers/acme.json", `{"accounts": {}, "orders": {}, "authzs": {}}`, "migrations/1.42.0/apply_migration.py"},
+		{"servers/acme.json", `{"accounts": {}, "orders": {}, "authzs": {}}`, "simple-ca-migration-1.42.0"},
 	} {
 		root := newTree(t)
 		write(t, filepath.Join(root, c.file), c.content)
 		if err := Compatibility(root); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("Compatibility with %s of %s: %v, want %q", c.file, c.content, err, c.want)
 		}
+	}
+}
+
+// TestOptionalStore checks that an oidc-users.json this version does not read passes
+// Compatibility, which serve and a session start on, and fails the check of its store.
+func TestOptionalStore(t *testing.T) {
+	root := newTree(t)
+	write(t, filepath.Join(root, "oidc-users.json"), `{"bogus": 1}`)
+	if err := Compatibility(root); err != nil {
+		t.Errorf("Compatibility with a bogus oidc-users.json: %v", err)
+	}
+	if err := oidcStore.Compatibility(root, ""); err == nil || !strings.Contains(err.Error(), `unknown field "bogus"`) {
+		t.Errorf("the check of oidc-users: %v, want the unknown field", err)
 	}
 }
 

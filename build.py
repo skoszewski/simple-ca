@@ -9,7 +9,7 @@ from lib.args import parse_arguments
 from lib.builder import apt, setup
 from lib.deb import deb
 from lib.dist import dist
-from lib.go import build, check, clean, test
+from lib.go import build, check, clean, migrations, test
 from lib.image import docker
 from lib.install import install
 from lib.msi import msi
@@ -21,6 +21,7 @@ from lib.trust import trust
 ACTIONS = {
     "build": build, "trust": trust, "docker": docker, "deb": deb, "dist": dist, "msi": msi, "pkg": pkg, "install": install, "apt": apt,
     "setup": setup, "site": site, "publish": publish, "test": test, "check": check, "clean": clean,
+    "migrations": migrations,
 }
 
 

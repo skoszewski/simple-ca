@@ -5,7 +5,7 @@ import os
 import re
 import sys
 
-from .context import ENV
+from .context import ENV, MIGRATIONS
 
 
 def _parser():
@@ -47,6 +47,9 @@ def _parser():
     action(actions, "build", "build the programs to bin/", target)
     trust = action(actions, "trust", "build simple-ca-trust", target)
     trust.add_argument("--self-contained", action="store_true", help="the Windows version carries the .NET runtime")
+    migrations = action(actions, "migrations", "build the migration programs to migrations/bin/")
+    migrations.add_argument("version", choices=("all", *MIGRATIONS), metavar="all|VERSION",
+                            help=f"all, or one of {', '.join(MIGRATIONS)}")
     action(actions, "test", "run the tests", target, docker_tests, context)
     action(actions, "check", "check the formatting, vet and run the tests", target, docker_tests, context)
     clean = action(actions, "clean", "remove the build files of the scopes")

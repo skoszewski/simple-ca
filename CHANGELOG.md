@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.42.6
+
+fix: serve starts with an oidc-users.json it cannot use and logs the failures that stop it with
+their time, and the migrations are Go programs that build.py builds, in place of Python scripts.
+
+- serve and a console session start with an oidc-users.json that does not read or validate: serve
+  logs it as oidc.users and gives no OIDC user a profile, and verify still reports it as an error.
+- A failure that stops serve or keeps it from starting is a serve.error record of its log, with its
+  time, in place of an ERROR line without one.
+- build.py migrations all or VERSION builds migrations/VERSION/main.go to
+  migrations/bin/simple-ca-migration-VERSION.
+- simple-ca-migration-1.42.0, with the option --ca-dir, takes the place of
+  migrations/1.42.0/apply_migration.py.
+- The refusal of an acme.json of 1.41 names simple-ca-migration-1.42.0.
+
 ## 1.42.5
 
 fix: serve, token create, the certificate names and the service installs refuse or leave out what an

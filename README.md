@@ -69,7 +69,7 @@ them.
 - [Directory layout](docs/directory-layout.md) - the files of a CA, their names, and the
   certificate and CRL databases.
 - [Migrations](MIGRATIONS.md) - the steps from an earlier version: the federation settings and
-  `request-token.env` of 1.36, and the scripts of `migrations/`, which migrate the files of a CA
+  `request-token.env` of 1.36, and the programs of `migrations/`, which migrate the files of a CA
   tree to the version that changed them.
 - [Configuration](docs/configuration.md) - `simple-ca.json`: publish URL, default validity
   periods, certificate types and ACME.

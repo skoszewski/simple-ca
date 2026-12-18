@@ -17,6 +17,10 @@ SRC = ROOT / "src"
 BIN_DIR = ROOT / "bin"
 BUILD_DIR = ROOT / ".build"
 
+#: The migrations, a directory with main.go for each version, and their versions.
+MIGRATIONS_DIR = ROOT / "migrations"
+MIGRATIONS = tuple(sorted(source.parent.name for source in MIGRATIONS_DIR.glob("*/main.go")))
+
 #: The environment of the Go builds and tests, without any variable of simple-ca, so that the
 #: variables of the shell never reach the tests; the command line may set GOOS and GOARCH.
 ENV = {**{name: value for name, value in os.environ.items() if not name.startswith("SIMPLE_CA_")},

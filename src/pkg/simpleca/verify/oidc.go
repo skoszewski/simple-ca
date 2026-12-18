@@ -32,6 +32,7 @@ import (
 var oidcStore = Store{
 	Name:     "oidc-users",
 	RootOnly: true,
+	Optional: true,
 	Compatibility: func(rootDir, _ string) error {
 		cfg, err := simpleca.LoadConfig(rootDir)
 		if err != nil {

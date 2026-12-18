@@ -15,7 +15,8 @@ from `SIMPLE_CA_KEY_PASSWORD`, else the file of `--key-password-file` or
 `SIMPLE_CA_KEY_PASSWORD_FILE`, else at the prompt of its terminal, and does not start without it
 (`crl create` takes `--key-password-file` too). Before that, it runs the
 [compatibility checks](usage.md#verifying-a-ca-tree) of every store of the CAs, and does not
-start on a store this version does not read. The TLS key has a password of its own, since its
+start on a store this version does not read, except `oidc-users.json`, which it
+reports in its log and [reads as missing](oidc.md#oidc-usersjson). The TLS key has a password of its own, since its
 certificate may not be one of the CA: from `SIMPLE_CA_TLS_KEY_PASSWORD`, else the file of
 `--tls-key-password-file` or `SIMPLE_CA_TLS_KEY_PASSWORD_FILE`, else the prompt, the variable and
 a file never together; the password of the CA keys is never used for it. `serve` writes its records to the standard error, or
@@ -71,7 +72,8 @@ for a token, and while the tab is hidden; a tab shown again refreshes once the i
 last refresh is over. The index page is drawn by `serve`, and a reload of the page refreshes it.
 
 `serve` logs in one format, the lines of key=value pairs of its [audit records](audit.md), each
-starting with `time=` and `event=`: the start, with the version, the root CA, the origin and
+starting with `time=` and `event=`: the failure that stops it or keeps it from starting, as
+`serve.error`, the start, with the version, the root CA, the origin and
 whether requests are logged, a `serve.page` record for each page with its URL, warnings, errors,
 the audit records, the stop, `serve.stop` with the root CA and the signal as its `cause`, and, with `--request-log` or `serve.request_log` of
 [simple-ca.json](configuration.md), an `http.request` record of each request with its method,

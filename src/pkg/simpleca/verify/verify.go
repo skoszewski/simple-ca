@@ -34,10 +34,12 @@ import (
 
 // Store is a data store of a CA, by its name, with its checks, each of the CA caID of the tree of
 // rootDir, "" for the root CA; a RootOnly store is of the root CA alone, and a nil check passes.
-// The errors of a check name the place of the problem themselves.
+// The errors of a check name the place of the problem themselves. serve and a session start with an
+// Optional store that is not compatible, which the reader of the store then reads as missing.
 type Store struct {
 	Name          string
 	RootOnly      bool
+	Optional      bool
 	Compatibility func(rootDir, caID string) error
 	Consistency   func(rootDir, caID string) error
 }
@@ -46,13 +48,13 @@ type Store struct {
 var Stores = []Store{configStore, themeStore, oidcStore, federationStore, certificatesStore,
 	crlsStore, tokensStore, secretsStore, acmeStore}
 
-// Compatibility runs the compatibility check of every store of every CA of the tree of rootDir,
-// of simpleca.CAIDs, and returns their errors joined.
+// Compatibility runs the compatibility check of every store that is not Optional of every CA of the
+// tree of rootDir, of simpleca.CAIDs, and returns their errors joined.
 func Compatibility(rootDir string) error {
 	var errs []error
 	for _, id := range simpleca.CAIDs(rootDir) {
 		for _, s := range Stores {
-			if s.Compatibility != nil && (id == "" || !s.RootOnly) {
+			if s.Compatibility != nil && !s.Optional && (id == "" || !s.RootOnly) {
 				errs = append(errs, s.Compatibility(rootDir, id))
 			}
 		}

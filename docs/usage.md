@@ -582,7 +582,9 @@ secrets and its ACME orders. Each store has two checks:
 
 `serve` and a [session](#sessions-and-scripts) started on a CA tree run the compatibility checks
 of every store of the root CA and its issuing CAs at start, and do not start when one fails, such
-as on a tree of an earlier version that [MIGRATIONS.md](../MIGRATIONS.md) migrates.
+as on a tree of an earlier version that [MIGRATIONS.md](../MIGRATIONS.md) migrates. An
+`oidc-users.json` that fails its check does not stop them: `serve` reports it in its log and reads
+it as missing, as [OIDC sign-in](oidc.md#oidc-usersjson) describes.
 
 `simple-ca verify` runs both checks on every store of the root CA of `--ca-dir` and of its
 issuing CAs, with `serve` and the `crl create` timer stopped, since it reads the stores without

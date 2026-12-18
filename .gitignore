@@ -46,6 +46,7 @@ DerivedData/
 *.csproj.user
 *.suo
 /bin/
+/migrations/bin/
 /.build/
 /dist/
 /apt/

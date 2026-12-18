@@ -36,11 +36,11 @@ import (
 )
 
 // describe, when set, is given the flag set of the command ParseArgs is called for, which then
-// returns errDescribed without parsing its args.
+// returns ErrDescribed without parsing its args.
 var describe func(fs *flag.FlagSet)
 
-// errDescribed is the error of ParseArgs in place of parsing, while OptionNames describes a command.
-var errDescribed = errors.New("described")
+// ErrDescribed is the error of ParseArgs in place of parsing, while OptionNames describes a command.
+var ErrDescribed = errors.New("described")
 
 // OptionNames returns the names of the options of the command c in the usage of a session,
 // without running it: c.Run defines its flag set and calls ParseArgs first, which hands the set
@@ -49,7 +49,7 @@ func OptionNames(c Command) ([]string, error) {
 	var names []string
 	describe = func(fs *flag.FlagSet) { names = sessionOptions(fs) }
 	defer func() { describe = nil }()
-	if err := c.Run(nil); !errors.Is(err, errDescribed) {
+	if err := c.Run(nil); !errors.Is(err, ErrDescribed) {
 		return nil, fmt.Errorf("%s does not call ParseArgs first", c.Name)
 	}
 	return names, nil
@@ -106,7 +106,7 @@ func NewFlagSet(name, arguments, description string) *flag.FlagSet {
 func ParseArgs(fs *flag.FlagSet, args []string, minArgs, maxArgs int) ([]string, map[string]bool, error) {
 	if describe != nil {
 		describe(fs)
-		return nil, nil, errDescribed
+		return nil, nil, ErrDescribed
 	}
 	var rest []string
 	if Session {

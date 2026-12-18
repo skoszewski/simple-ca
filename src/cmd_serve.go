@@ -24,6 +24,8 @@ package main
 
 import (
 	"context"
+	"errors"
+	"flag"
 	"fmt"
 	"log"
 	"log/slog"
@@ -69,7 +71,7 @@ runServeContext runs serve with args until it fails or ctx is done; then it stop
 connections, waits for the requests in progress, the ACME validations and a purge of the expired
 tokens, and returns nil.
 */
-func runServeContext(ctx context.Context, args []string) error {
+func runServeContext(ctx context.Context, args []string) (err error) {
 	fs := cli.NewFlagSet("serve", "",
 		"Serves the certificates and CRLs of the root CA of the CA in --ca-dir and of its issuing CAs\n"+
 			"over HTTP, with the signing API, ACME and, with --webui, the web pages. Encrypted CA keys need\n"+
@@ -98,14 +100,50 @@ func runServeContext(ctx context.Context, args []string) error {
 		proxies = append(proxies, s)
 		return nil
 	})
-	_, given, err := cli.ParseArgs(fs, args, 0, 0)
-	if err != nil {
-		return err
+	// An error of the context of the CA is one of serve, which its log takes once it is set up.
+	_, given, parseErr := cli.ParseArgs(fs, args, 0, 0)
+	if errors.Is(parseErr, flag.ErrHelp) || errors.Is(parseErr, cli.ErrUsage) || errors.Is(parseErr, cli.ErrDescribed) {
+		return parseErr
 	}
 	if *address == "" {
 		fmt.Fprintf(fs.Output(), "%s: --address must not be empty; 0.0.0.0 is all interfaces\n", fs.Name())
 		fs.Usage()
 		return cli.ErrUsage
+	}
+	// Every record of serve, of its log and the audit, goes to --log-file, else to the Windows
+	// Event Log it runs under as a service, else to the systemd journal it runs under, else to
+	// stderr, as the lines of TextHandler; so do the lines of the log package.
+	simpleca.LogStream = streamStderr
+	switch {
+	case *logFile != "":
+		f, err := os.OpenFile(*logFile, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o640)
+		if err != nil {
+			slog.Error("serve.error", "error", err.Error())
+			return reportedError{err}
+		}
+		defer f.Close()
+		simpleca.LogStream = func(line string, _ [][2]string, _ slog.Level) error {
+			_, err := f.WriteString(line)
+			return err
+		}
+	case serviceStream != nil:
+		simpleca.LogStream = serviceStream
+	case journalConnected():
+		simpleca.LogStream = streamJournal
+	}
+	slog.SetDefault(slog.New(streamHandler{}))
+	log.SetFlags(0)
+	log.SetOutput(logWriter{})
+	// A failure of serve is a record too, with its time.
+	defer func() {
+		if err != nil {
+			slog.Error("serve.error", "error", err.Error())
+			err = reportedError{err}
+		}
+	}()
+
+	if parseErr != nil {
+		return parseErr
 	}
 	if *tlsCert, *tlsKey, err = resolveTLS(*tlsCert, *tlsKey); err != nil {
 		return err
@@ -187,30 +225,6 @@ func runServeContext(ctx context.Context, args []string) error {
 	if given["request-log"] {
 		requestLog = *logRequests
 	}
-
-	// Every record of serve, of its log and the audit, goes to --log-file, else to the Windows
-	// Event Log it runs under as a service, else to the systemd journal it runs under, else to
-	// stderr, as the lines of TextHandler; so do the lines of the log package.
-	simpleca.LogStream = streamStderr
-	switch {
-	case *logFile != "":
-		f, err := os.OpenFile(*logFile, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o640)
-		if err != nil {
-			return err
-		}
-		defer f.Close()
-		simpleca.LogStream = func(line string, _ [][2]string, _ slog.Level) error {
-			_, err := f.WriteString(line)
-			return err
-		}
-	case serviceStream != nil:
-		simpleca.LogStream = serviceStream
-	case journalConnected():
-		simpleca.LogStream = streamJournal
-	}
-	slog.SetDefault(slog.New(streamHandler{}))
-	log.SetFlags(0)
-	log.SetOutput(logWriter{})
 
 	mux := newServeMux(rootDir, *webui)
 	var purging sync.WaitGroup

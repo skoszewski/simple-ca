@@ -209,8 +209,8 @@ func TestDescribe(t *testing.T) {
 	describe = func(set *flag.FlagSet) { described = set }
 	_, _, err := ParseArgs(fs, []string{"--bogus"}, 5, 5)
 	describe = nil
-	if !errors.Is(err, errDescribed) || described != fs {
-		t.Errorf("ParseArgs while describing: %v, %v, want errDescribed and the flag set", err, described)
+	if !errors.Is(err, ErrDescribed) || described != fs {
+		t.Errorf("ParseArgs while describing: %v, %v, want ErrDescribed and the flag set", err, described)
 	}
 	c := Command{Name: "test", Run: func(args []string) error { _, _, err := ParseArgs(fs, args, 0, 0); return err }}
 	if names, err := OptionNames(c); err != nil || !slices.Equal(names, []string{"days"}) || describe != nil {

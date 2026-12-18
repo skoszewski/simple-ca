@@ -126,7 +126,7 @@ func TestReadState(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(caDir, stateFile), []byte(`{"accounts": {}, "orders": {}, "authzs": {}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := ReadState(caDir); err == nil || !strings.Contains(err.Error(), "migrations/1.42.0/apply_migration.py") {
+	if _, err := ReadState(caDir); err == nil || !strings.Contains(err.Error(), "simple-ca-migration-1.42.0") {
 		t.Errorf("ReadState of an acme.json of 1.41: %v, want a refusal naming the migration", err)
 	}
 }

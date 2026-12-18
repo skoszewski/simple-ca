@@ -23,6 +23,7 @@ import (
 
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca"
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca/cert"
+	"github.com/skoszewski/simple-ca/src/pkg/simpleca/oidc"
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca/tokens"
 )
 
@@ -551,6 +552,7 @@ func srvServe(t *testing.T, stderr *srvBuffer, port int, args ...string) {
 
 func TestRunServe(t *testing.T) {
 	srvLogState(t)
+	srvLogState(t)
 	for _, name := range []string{"SIMPLE_CA_TLS_CERT", "SIMPLE_CA_TLS_KEY", "SIMPLE_CA_DIR", "SIMPLE_CA_KEY_PASSWORD",
 		"SIMPLE_CA_KEY_PASSWORD_FILE"} {
 		t.Setenv(name, "")
@@ -636,7 +638,7 @@ func TestRunServe(t *testing.T) {
 		{[]string{"--ca-dir", badConfig}, "bogus"},
 		{[]string{"--ca-dir", badTheme}, simpleca.ThemeFile},
 		{[]string{"--ca-dir", oldTokens}, "has no version"},
-		{[]string{"--ca-dir", oldACME}, "migrations/1.42.0/apply_migration.py"},
+		{[]string{"--ca-dir", oldACME}, "simple-ca-migration-1.42.0"},
 		{[]string{"--ca-dir", badKey}, ""},
 		{[]string{"--ca-dir", caDir, "--trusted-proxy", "nope", "--tls-cert", filepath.Join(tlsDir, "localhost_cert.pem"),
 			"--tls-key", filepath.Join(tlsDir, "localhost_key.pem")}, `--trusted-proxy: "nope" is not an IP address or a prefix`},
@@ -650,6 +652,20 @@ func TestRunServe(t *testing.T) {
 	}
 
 	stderr := srvCaptureStderr(t)
+	// A failure is a record of serve, with its time, and is not written again.
+	if err := run([]string{"serve", "--port", "0", "--ca-dir", badConfig}); !errors.Is(err, errReported) {
+		t.Errorf("serve of a bad configuration: %v, want a reported error", err)
+	}
+	srvWaitFor(t, stderr, "time=", "event=serve.error", "bogus")
+
+	// An oidc-users.json that does not read is reported, and serve starts.
+	badUsers := srvMakeCA(t, "")
+	if err := os.WriteFile(filepath.Join(badUsers, oidc.UsersFile), []byte(`{"bogus": 1}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	srvServe(t, stderr, srvFreePort(t), "--ca-dir", badUsers)
+	srvWaitFor(t, stderr, "event=oidc.users", "event=serve.start")
+
 	srvServe(t, stderr, srvFreePort(t), "--ca-dir", filepath.Join(caDir, "servers"), "--address", "localhost", "--webui",
 		"--request-log", "--trusted-proxy", "10.0.0.0/8", "--site", site("", true))
 	log.Print("a line of the log package")

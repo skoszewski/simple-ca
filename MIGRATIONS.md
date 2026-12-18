@@ -7,9 +7,18 @@ Therefore, upgrade between 1.x versions with caution: some minor releases requir
 as running a program or a script, or editing configuration files.
 
 This file lists the simple-ca releases that require such actions. A release that changes the
-files of a CA tree has a migration script, `migrations/VERSION/apply_migration.py`, in the
-repository and in the source of the release. A migration is offline: `serve` and the CRL timer
-are stopped while it runs.
+files of a CA tree has a migration program, `migrations/VERSION/main.go`, in the repository and
+in the source of the release. A migration is offline: `serve` and the CRL timer are stopped while
+it runs.
+
+`./build.py migrations VERSION` of a checkout, or of the source of the release, builds it to
+`migrations/bin/simple-ca-migration-VERSION`, and `./build.py migrations all` builds every one. It
+needs Python 3 and Go, and builds for the host; set `GOOS` and `GOARCH` to build for a CA host of
+another platform, and copy the program there:
+
+```sh
+GOOS=linux GOARCH=amd64 ./build.py migrations 1.42.0
+```
 
 ## Upgrade to 1.42
 
@@ -21,11 +30,11 @@ later command:
 
 1. Stop `serve` and the `crl create` timer.
 2. Back up the tree: `cp -a /srv/ca /srv/ca.backup`.
-3. From a checkout of the repository, or the source of the release, run, as the owner of the CA
-   directories, with Python 3 and the root CA directory:
+3. Build the program, and run it as the owner of the CA directories, with the root CA directory:
 
    ```sh
-   python3 -B migrations/1.42.0/apply_migration.py --ca-dir /srv/ca
+   ./build.py migrations 1.42.0
+   migrations/bin/simple-ca-migration-1.42.0 --ca-dir /srv/ca
    ```
 
 4. Check the tree with the programs of 1.42.1 or later, which print a line of `OK` for each CA
@@ -35,7 +44,7 @@ later command:
    simple-ca verify --ca-dir /srv/ca
    ```
 
-For each CA, the script makes each ACME account a token named `acme:` and the account ID, so the
+For each CA, the program makes each ACME account a token named `acme:` and the account ID, so the
 clients keep their accounts, gives a JWT ID to each pending token, writes the JWT ID of the token
 into the record of each certificate a token or an account issued, removes the lists of serials of
 the tokens and the accounts and certificates of `acme.json`, and prints the counts. The serial of

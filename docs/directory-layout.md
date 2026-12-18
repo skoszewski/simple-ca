@@ -167,7 +167,7 @@ of certificates it lists. The next CRL gets the highest number plus one, 1 for t
 CA by name, as [token create](signing-api.md#token-create-list-renew-revoke-and-purge) and the
 [ACME](acme.md) server make them. A token without `expires` has expired. A `tokens-db.json`
 without `version`, and an `acme.json` that holds `accounts` or `certs`, are of a version before
-1.42.0 and are refused; `migrations/1.42.0/apply_migration.py` migrates them, as
+1.42.0 and are refused; `simple-ca-migration-1.42.0` migrates them, as
 [MIGRATIONS.md](../MIGRATIONS.md#upgrade-to-142) describes.
 
 ## Locks and CRL files

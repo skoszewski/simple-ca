@@ -193,7 +193,7 @@ func parseState(b []byte, path string) (*State, error) {
 		dec := json.NewDecoder(bytes.NewReader(b))
 		dec.DisallowUnknownFields()
 		if err := dec.Decode(st); err != nil {
-			return nil, fmt.Errorf("could not read %q: %w; an acme.json of 1.41 is migrated with migrations/1.42.0/apply_migration.py as MIGRATIONS.md describes",
+			return nil, fmt.Errorf("could not read %q: %w; an acme.json of 1.41 is migrated with simple-ca-migration-1.42.0 as MIGRATIONS.md describes",
 				path, err)
 		}
 	}

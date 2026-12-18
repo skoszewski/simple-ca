@@ -515,18 +515,18 @@ unknown setting is. The steps that bring a CA tree, a client machine or a script
 version are in `MIGRATIONS.md`, by the version before which they apply, so the code carries no
 branch for a state it no longer makes, and the documents of the current version describe it
 alone. A change of the files too large to make by hand has a script of the release,
-`migrations/VERSION/apply_migration.py`, whose guide is in the same file. A file whose format
+`migrations/VERSION/main.go`, whose guide is in the same file. A file whose format
 changes without a member that tells it apart, such as `tokens-db.json`, gets a `version` member,
 so an earlier file is refused with the pointer to `MIGRATIONS.md`.
 
-## A migration is an offline script of its release, not a program
+## A migration is an offline program of its release, apart from simple-ca
 
 A migration is written once, for the files of one release, and run once on each tree, so it is a
-script in `migrations/VERSION/`, `apply_migration.py` on the Python standard library, or
-`apply_migration.go` run with `go run` when the standard library of Python cannot do the work.
-A program shipped with simple-ca would carry each earlier format, and the code that reads it, for
-good, and grow with every migration. Python's standard library reads and writes JSON and makes
-random IDs, which the file changes so far need, and runs on a CA host without a Go toolchain.
+program of its own, one `migrations/VERSION/main.go` on the Go standard library, built with
+`./build.py migrations` and not shipped with the packages or release archives. A migration within
+simple-ca would carry each earlier format, and the code that reads it, for good, and grow with
+every migration. A single file that imports nothing of `src/` stays as it was when the formats of
+simple-ca move on, and its binary runs on a CA host without a Go toolchain or Python.
 
 A migration is offline maintenance, run with `serve` and the CRL timer stopped, by an
 administrator who backs up the tree first and restores it if the migration fails, so it uses
@@ -542,6 +542,10 @@ as one of a tree that was not migrated, would let `serve` start and fail each re
 it. Each store therefore has a compatibility check, that this version reads it, run on every store
 of every CA when `serve` and a session start, so they refuse the tree before they work on it. The
 commands that read a store refuse it as they read it, so they run no check of their own.
+
+`oidc-users.json` alone is optional at a start: it gives access to the OIDC users and nothing else
+reads it, so `serve` reports an invalid one in its log, gives no user a profile and serves the rest
+of the CA, where a mistake in a profile would otherwise stop the CRLs, ACME and the signing API.
 
 A store also holds data that must agree with other data: a record with the copy of its
 certificate, the newest CRL with `crl.pem`, an ACME order with the account token it names. These

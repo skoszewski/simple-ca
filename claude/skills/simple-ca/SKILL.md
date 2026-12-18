@@ -1,6 +1,6 @@
 ---
 name: simple-ca
-description: How to get, issue, inspect, renew and revoke certificates and api tokens of a simple-ca CA, on the CA host with simple-ca and a CA directory, or from another machine through simple-ca serve with request-cert, token-setup, request-token, the signing API, ACME and token describe --ca-url; how to set up a machine that renews its certificate by itself with a token; also trusting the CA with simple-ca-trust and workload identity federation (federate tokens, request-token, simple-ca-wif), and creating CAs, encrypting CA keys, one-time secrets, the audit log and OIDC sign-in. Use this skill whenever a task needs a TLS or user certificate, automatic certificate renewal, a CA bundle, a CRL, a simple-ca token, a one-time setup code, a JWT for Google Cloud or Entra ID federation, or mentions simple-ca, simple-ca-lite, SIMPLE_CA_DIR, SIMPLE_CA_TOKEN, ca_bundle.pem, tokens-db.json, certificates-db.json, apply_migration.py or a pki/CA URL of serve, even when the user only says "get a cert for this host" or "set up a token for the build machine".
+description: How to get, issue, inspect, renew and revoke certificates and api tokens of a simple-ca CA, on the CA host with simple-ca and a CA directory, or from another machine through simple-ca serve with request-cert, token-setup, request-token, the signing API, ACME and token describe --ca-url; how to set up a machine that renews its certificate by itself with a token; also trusting the CA with simple-ca-trust and workload identity federation (federate tokens, request-token, simple-ca-wif), and creating CAs, encrypting CA keys, one-time secrets, the audit log and OIDC sign-in. Use this skill whenever a task needs a TLS or user certificate, automatic certificate renewal, a CA bundle, a CRL, a simple-ca token, a one-time setup code, a JWT for Google Cloud or Entra ID federation, or mentions simple-ca, simple-ca-lite, SIMPLE_CA_DIR, SIMPLE_CA_TOKEN, ca_bundle.pem, tokens-db.json, certificates-db.json, simple-ca-migration or a pki/CA URL of serve, even when the user only says "get a cert for this host" or "set up a token for the build machine".
 ---
 
 # simple-ca certificates and tokens
@@ -105,7 +105,7 @@ first, then the certificate:
 A directory is a CA directory when it holds `ca_cert.pem`; a CA that simple-ca issues from also
 holds `ca_key.pem` and `certificates-db.json`.
 The CA directory of a command is `--ca-dir`, else `SIMPLE_CA_DIR`, else the working directory. A
-tree of an earlier version whose files the programs refuse is migrated with the script of
+tree of an earlier version whose files the programs refuse is migrated with the program of
 `migrations/` (see [references/local.md](references/local.md)).
 
 - A **root CA** has a self-signed `ca_cert.pem` and `ca_bundle.pem`; each **issuing CA** is a
@@ -157,7 +157,7 @@ These exist because the material is secret and some actions cannot be undone.
   job must not retry in a tight loop for the same reason.
 - **Ask before anything irreversible or wide:** `ca create --force` (a new CA key; every issued
   certificate stops verifying), `ca create --recreate`, `cert revoke`, `token revoke`,
-  `token purge`, `token create --scope '*'`, a script of `migrations/` (it rewrites files of the
+  `token purge`, `token create --scope '*'`, a program of `migrations/` (it rewrites files of the
   CA tree), `key decrypt`, and changes to trust stores or cloud projects.
   Revocation reaches relying parties only after `crl create`.
 - **Private keys stay where they are made.** `cert create` and `request-cert` write the key next

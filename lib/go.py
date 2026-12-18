@@ -2,7 +2,8 @@
 
 import shutil
 
-from .context import BIN_DIR, BUILD_DIR, DEV_VERSION, ENV, HOST, ROOT, SRC, fail, run, step
+from .context import (BIN_DIR, BUILD_DIR, DEV_VERSION, ENV, HOST, MIGRATIONS, MIGRATIONS_DIR, ROOT, SRC, fail, run,
+                      step)
 from .site import check_guides
 
 #: The programs of build and their packages in src/.
@@ -31,6 +32,18 @@ def build(args):
     goos = ENV["GOOS"] if args.platform else HOST
     if goos == "linux":
         _go_build(f"simple-ca-trust{suffix}", "./cmd/simple-ca-trust")
+
+
+def migrations(args):
+    """Build the migration programs, of every version or the one of the command line, to migrations/bin/."""
+    versions = MIGRATIONS if args.version == "all" else (args.version,)
+    suffix = run("go", "env", "GOEXE", env=ENV, capture=True).strip()
+    for version in versions:
+        name = f"simple-ca-migration-{version}{suffix}"
+        step(f"Building migrations/bin/{name}...")
+        # A migration is one main.go on the standard library, outside the module and the workspace of src/.
+        run("go", "build", "-o", MIGRATIONS_DIR / "bin" / name, "main.go", env={**ENV, "GOWORK": "off"},
+            cwd=MIGRATIONS_DIR / version)
 
 
 def test(args):

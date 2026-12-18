@@ -297,15 +297,17 @@ the keys are private; do not copy them off the host.
 
 ## Migrating an old CA tree
 
-A release that changes the files of a CA tree has a script,
-`migrations/VERSION/apply_migration.py`, in the repository and the source of the release;
+A release that changes the files of a CA tree has a program,
+`migrations/VERSION/main.go`, in the repository and the source of the release;
 MIGRATIONS.md has the steps. A CA tree made before 1.42.0 has a `tokens-db.json` without
 `version`, or an `acme.json` with `accounts` or `certs`, which 1.42.0 and later refuse; `serve` and
-`console` of 1.42.1 and later do not start on it. Migrate it, with Python 3 and the root CA
+`console` of 1.42.1 and later do not start on it. Build the program, which needs Python 3 and Go
+(`GOOS` and `GOARCH` name a CA host of another platform), and migrate the tree with the root CA
 directory:
 
 ```sh
-python3 -B migrations/1.42.0/apply_migration.py --ca-dir DIR
+./build.py migrations 1.42.0
+migrations/bin/simple-ca-migration-1.42.0 --ca-dir DIR
 ```
 
 The ACME accounts become internal tokens, each certificate record gets the JWT ID of its token,

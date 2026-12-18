@@ -51,6 +51,14 @@ var sessionRoot, sessionCA, sessionStart string
 // errReported reports a failure whose message was already written.
 var errReported = errors.New("reported")
 
+// reportedError is a failure whose message was already written, which errors.Is takes for
+// errReported and which keeps its message.
+type reportedError struct{ error }
+
+func (e reportedError) Is(target error) bool { return target == errReported }
+
+func (e reportedError) Unwrap() error { return e.error }
+
 // historyLimit is the number of lines the history file keeps.
 const historyLimit = 500
 
@@ -183,7 +191,7 @@ func runInteractive() error {
 			err = runLine(args)
 		}
 		switch {
-		case err == nil, errors.Is(err, flag.ErrHelp), errors.Is(err, cli.ErrUsage):
+		case err == nil, errors.Is(err, flag.ErrHelp), errors.Is(err, cli.ErrUsage), errors.Is(err, errReported):
 		default:
 			fmt.Fprintf(os.Stderr, "ERROR: %v\n", err)
 		}

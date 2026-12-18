@@ -61,7 +61,7 @@ func TestSharedState(t *testing.T) {
 // version is refused.
 func TestOldState(t *testing.T) {
 	for _, content := range []string{`{"accounts": {}, "orders": {}, "authzs": {}}`, `{"orders": {}, "authzs": {}, "certs": {}}`} {
-		if _, err := parseState([]byte(content), "acme.json"); err == nil || !strings.Contains(err.Error(), "migrations/1.42.0/apply_migration.py") {
+		if _, err := parseState([]byte(content), "acme.json"); err == nil || !strings.Contains(err.Error(), "simple-ca-migration-1.42.0") {
 			t.Errorf("parseState of %s: %v, want a refusal naming the migration", content, err)
 		}
 	}
