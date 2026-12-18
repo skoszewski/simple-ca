@@ -1,0 +1,43 @@
+# The three containers of run.py docker: Vault in dev mode, serve of the two CA trees, and the
+# checks, which configure Vault, write the CA trees to the shared volume and drive the sign-ins.
+# run.py sets VAULT_ROOT_TOKEN and SUITE_TAG and gives the project a name of its own.
+
+services:
+  vault:
+    image: hashicorp/vault:2.2.2
+    cap_add:
+      - IPC_LOCK
+    environment:
+      VAULT_DEV_ROOT_TOKEN_ID: ${VAULT_ROOT_TOKEN:?run.py sets VAULT_ROOT_TOKEN}
+      VAULT_DEV_LISTEN_ADDRESS: 0.0.0.0:8200
+    command: ["server", "-dev"]
+
+  simple-ca:
+    build:
+      context: .
+      additional_contexts:
+        src: ../../src
+    image: oidc-vault-suite:${SUITE_TAG:?run.py sets SUITE_TAG}
+    command: ["python3", "-B", "/suite/run.py", "node", "--work", "/work", "--bin", "/usr/local/bin"]
+    volumes:
+      - work:/work
+
+  tests:
+    build:
+      context: .
+      additional_contexts:
+        src: ../../src
+    image: oidc-vault-suite:${SUITE_TAG:?run.py sets SUITE_TAG}
+    environment:
+      VAULT_ROOT_TOKEN: ${VAULT_ROOT_TOKEN:?run.py sets VAULT_ROOT_TOKEN}
+    command: ["python3", "-B", "/suite/run.py", "drive", "--vault", "http://vault:8200",
+              "--single", "http://simple-ca:8080", "--sso", "http://simple-ca:8081",
+              "--work", "/work", "--bin", "/usr/local/bin"]
+    volumes:
+      - work:/work
+    depends_on:
+      - vault
+      - simple-ca
+
+volumes:
+  work:

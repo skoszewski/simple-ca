@@ -1010,6 +1010,24 @@ which a provider's claims give, and a second file would add a setting nobody ask
 records its `provider`, which `/api/self-cert` reads to take the email claim of the provider that
 made it; a token of an older version has none, and is matched by its issuer.
 
+## The OIDC sign-in is tested against Vault by a suite outside the Go tests
+
+The Go tests sign in against `httptest` providers that the tests write, which check simple-ca
+against its own reading of OpenID Connect. `tests/oidc-vault/` checks it against a provider of
+its own: the identity OIDC provider of HashiCorp Vault Community Edition, which runs on any
+machine without an account, in memory with `-dev`, and is configured entirely through its API, so
+a run needs no browser and starts from nothing. The suite signs in as the Vault UI does, with the
+Vault token of a userpass user at the authorize API, which answers with the code instead of a
+redirect.
+
+The suite is Python with the standard library alone, as the control scripts are, so it runs
+wherever simple-ca is built, without a Go test binary that would need Vault beside it. It tests
+the programs `./build.py` builds, and never compiles them itself, except in its Docker image,
+whose build context is the only way a remote engine gets the sources. It runs on this machine, in
+an LXD container, or in three containers, Vault, serve and the checks, so that serve and the
+checks reach Vault by a host name that is not a loopback address. It is not part of `build.py
+check`, since it needs Vault, LXD or Docker, which the build of the programs does not.
+
 ## The CA core is pkg/simpleca with a subpackage per domain, and the client code pkg/client
 
 `simple-ca`, `simple-ca-lite` and `simple-ca-wif` share the code of a CA, so it is the public

@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.42.4
+
+update: the OIDC sign-in of serve is tested against HashiCorp Vault as the OIDC provider by the
+suite tests/oidc-vault.
+
+- tests/oidc-vault/run.py tests the OIDC sign-in, user mapping, refusals, user certificates,
+  sso_providers, the ID token algorithms and CORS against the identity OIDC provider of Vault
+  Community Edition, with Vault and serve on this machine (local), in an LXD container (lxd) or in
+  three Docker containers (docker).
+- tests/oidc-vault/README.md describes the requirements, the modes, the fixtures and the checks of
+  the suite.
+
 ## 1.42.3
 
 fix: build.py clean empties the directories of its scopes and keeps them.
