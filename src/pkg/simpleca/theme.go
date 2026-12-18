@@ -20,7 +20,7 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-package main
+package simpleca
 
 import (
 	"bytes"
@@ -34,29 +34,25 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-
-	"github.com/skoszewski/simple-ca/src/pkg/simpleca"
 )
 
-// ---- configuration ----------------------------------------------------------
+// ThemeFile is the file of a CA directory, root or issuing CA, holding the colours of the pages
+// of serve about that CA, a Theme.
+const ThemeFile = "theme.json"
 
-// themeFile is the file of a CA directory, root or issuing CA, holding the colours of the pages
-// of serve about that CA, a themeConfig.
-const themeFile = "theme.json"
-
-// themeConfig holds the colours of the pages of serve in place of the built-in ones, for the
-// light and the dark theme, each by its role, a name of themeRoles, and a CSS colour.
-type themeConfig struct {
+// Theme holds the colours of the pages of serve in place of the built-in ones, for the light and
+// the dark theme, each by its role, a name of ThemeRoles, and a CSS colour.
+type Theme struct {
 	Light map[string]string `json:"light,omitempty"`
 	Dark  map[string]string `json:"dark,omitempty"`
 }
 
-// loadTheme reads theme.json of caDir, refusing unknown settings, a role it does not know and a
+// LoadTheme reads ThemeFile of caDir, refusing unknown settings, a role it does not know and a
 // value that is not a colour, and returns its colours, none when the file does not exist.
-func loadTheme(caDir string) (themeConfig, error) {
-	var theme themeConfig
-	path := filepath.Join(caDir, themeFile)
-	b, err := simpleca.FS.ReadFile(path)
+func LoadTheme(caDir string) (Theme, error) {
+	var theme Theme
+	path := filepath.Join(caDir, ThemeFile)
+	b, err := FS.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return theme, nil
 	}
@@ -66,16 +62,16 @@ func loadTheme(caDir string) (themeConfig, error) {
 	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&theme); err != nil {
-		return themeConfig{}, fmt.Errorf("could not read %q: %w", path, err)
+		return Theme{}, fmt.Errorf("could not read %q: %w", path, err)
 	}
-	if _, err := theme.css(path); err != nil {
-		return themeConfig{}, err
+	if _, err := theme.CSS(path); err != nil {
+		return Theme{}, err
 	}
 	return theme, nil
 }
 
-// themeRoles are the roles of the colours of the pages, as templates/theme.html names them.
-var themeRoles = []string{"page", "ink", "muted", "card", "line", "head", "head-ink", "head-muted",
+// ThemeRoles are the roles of the colours of the pages, as templates/theme.html names them.
+var ThemeRoles = []string{"page", "ink", "muted", "card", "line", "head", "head-ink", "head-muted",
 	"head-link", "link", "accent", "accent-line", "accent-title", "accent-ink", "action", "action-hover",
 	"action-ink", "solid", "solid-hover", "solid-ink", "subtle", "subtle-ink", "field", "field-line",
 	"good", "good-ink", "warn", "warn-line", "warn-ink", "bad", "bad-line", "bad-ink"}
@@ -85,10 +81,11 @@ var themeRoles = []string{"page", "ink", "muted", "card", "line", "head", "head-
 var themeColorRE = regexp.MustCompile(`^(#([0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|` +
 	`(rgba?|hsla?|oklch|oklab|lch|lab)\([0-9a-zA-Z .,%/+-]*\)|[a-zA-Z]+)$`)
 
-// css returns the colours of the theme as the CSS of the pages, which sets the variables of their
-// roles for the light and the dark theme, or an error naming a role or a colour it does not know.
-// Its selectors, also those of webui.js, are more specific than those of the built-in colours.
-func (t themeConfig) css(path string) (template.CSS, error) {
+// CSS returns the colours of the theme of the file at path as the CSS of the pages, which sets the
+// variables of their roles for the light and the dark theme, or an error naming a role or a colour
+// it does not know. Its selectors, also those of webui.js, are more specific than those of the
+// built-in colours.
+func (t Theme) CSS(path string) (template.CSS, error) {
 	var b strings.Builder
 	for _, set := range []struct {
 		name, selector string
@@ -101,9 +98,9 @@ func (t themeConfig) css(path string) (template.CSS, error) {
 		for _, role := range slices.Sorted(maps.Keys(set.colors)) {
 			color := strings.TrimSpace(set.colors[role])
 			switch {
-			case !slices.Contains(themeRoles, role):
+			case !slices.Contains(ThemeRoles, role):
 				return "", fmt.Errorf("%s of %q: unknown role %q: must be one of %s", set.name, path, role,
-					strings.Join(themeRoles, ", "))
+					strings.Join(ThemeRoles, ", "))
 			case !themeColorRE.MatchString(color):
 				return "", fmt.Errorf("%s.%s of %q: %q is not a CSS colour such as #0369a1", set.name, role, path, color)
 			}

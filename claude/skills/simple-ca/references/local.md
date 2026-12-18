@@ -299,9 +299,10 @@ the keys are private; do not copy them off the host.
 
 A release that changes the files of a CA tree has a script,
 `migrations/VERSION/apply_migration.py`, in the repository and the source of the release;
-MIGRATIONS.md has the steps. A CA tree made before 1.42.0 has a `tokens-db.json` without `version`, or an `acme.json`
-with `accounts` or `certs`, which 1.42.0 and later refuse. Migrate it, with Python 3 and the root
-CA directory:
+MIGRATIONS.md has the steps. A CA tree made before 1.42.0 has a `tokens-db.json` without
+`version`, or an `acme.json` with `accounts` or `certs`, which 1.42.0 and later refuse; `serve` and
+`console` of 1.42.1 and later do not start on it. Migrate it, with Python 3 and the root CA
+directory:
 
 ```sh
 python3 -B migrations/1.42.0/apply_migration.py --ca-dir DIR
@@ -310,3 +311,10 @@ python3 -B migrations/1.42.0/apply_migration.py --ca-dir DIR
 The ACME accounts become internal tokens, each certificate record gets the JWT ID of its token,
 and the tokens lose their lists of serials. A migration is offline: stop `serve` and the timer of
 `crl create` first, back up the tree, and ask the user before running it.
+
+`simple-ca verify --ca-dir DIR`, also with `serve` and the timer stopped, then checks every store
+of the tree: whether this version reads it, and whether its data agrees with the other stores. It
+prints `OK       CA / STORE`, or one `WARNING  CA / STORE: PROBLEM` or `ERROR    CA / STORE: PROBLEM`
+line per problem, and exits 1 when there is an error; a warning, such as a certificate without
+its copy in `newcerts`, leaves the CA working and the exit status 0. `--no-color` (or
+`NO_COLOR=1`) keeps the escape codes out of a captured output.

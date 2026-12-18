@@ -754,12 +754,20 @@ func TestInternalTokens(t *testing.T) {
 // TestTokensVersion checks that a tokens-db.json without the version TokensVersion is refused.
 func TestTokensVersion(t *testing.T) {
 	root := newRoot(t, "ec")
-	for content, want := range map[string]string{`{"tokens": {}}`: "has no version", `{"version": 2, "tokens": {}}`: "is of the version 2"} {
+	for content, want := range map[string]string{
+		`{"tokens": {}}`: "has no version",
+		`{"tokens": {"a": {"id": "x", "certs": ["01"]}}}`: "has no version",
+		`{"version": 2, "tokens": {}}`:                    "is of the version 2",
+		`{"version": 1, "tokens": {}, "bogus": 1}`:        `unknown field "bogus"`,
+		`{"version": 1, "tokens": {"a": {"certs": []}}}`:  `unknown field "certs"`,
+	} {
 		if err := os.WriteFile(filepath.Join(root.dir, TokensFile), []byte(content), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := LoadTokens(root.dir); err == nil || !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), "MIGRATIONS.md") {
-			t.Errorf("LoadTokens of %s: %v, want a refusal that %s, naming MIGRATIONS.md", content, err, want)
+		_, err := LoadTokens(root.dir)
+		if err == nil || !strings.Contains(err.Error(), want) ||
+			(strings.Contains(want, "version") && !strings.Contains(err.Error(), "MIGRATIONS.md")) {
+			t.Errorf("LoadTokens of %s: %v, want a refusal with %s, naming MIGRATIONS.md for a version", content, err, want)
 		}
 		if err := Update(root.dir, func(*TokensDB) error { return nil }); err == nil {
 			t.Errorf("Update of %s succeeded, want a refusal", content)

@@ -69,8 +69,8 @@ func resolveTLS(cert, key string) (string, string, error) {
 }
 
 // commands lists the groups and the commands of simple-ca in the order of the usage text: the
-// groups of cli.CertGroups with token and secret before key, then audit and serve; crl create is
-// that of runCRLCreate, which also asks serve for the CRLs.
+// groups of cli.CertGroups with token and secret before key, then audit, verify and serve; crl
+// create is that of runCRLCreate, which also asks serve for the CRLs.
 var commands = func() []cli.Command {
 	groups := cli.CertGroups()
 	crl := slices.IndexFunc(groups, func(c cli.Command) bool { return c.Name == "crl" })
@@ -98,6 +98,7 @@ var commands = func() []cli.Command {
 		{Name: "audit", Summary: "Read the audit log of a root CA and its issuing CAs.", Sub: []cli.Command{
 			{Name: "list", Summary: "Print the records of the audit log, filtered.", Run: runAuditList},
 		}},
+		{Name: "verify", Summary: "Check that this version reads every store of a CA tree and that their data agrees.", Run: runVerify},
 		{Name: "serve", Summary: "Serve the CA certificates, CRLs, ACME, the signing API and the web pages over HTTP.", Run: runServe},
 		serviceGroup,
 	})

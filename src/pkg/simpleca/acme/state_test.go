@@ -40,7 +40,7 @@ func TestSharedState(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		st.Orders[[]string{"a", "b", "c"}[i]] = &acmeOrder{Status: "pending", Expires: expires}
+		st.Orders[[]string{"a", "b", "c"}[i]] = &Order{Status: "pending", Expires: expires}
 		err = s.save(st)
 		unlock()
 		if err != nil {

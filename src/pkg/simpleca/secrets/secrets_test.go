@@ -205,6 +205,20 @@ func TestUpdate(t *testing.T) {
 	}
 }
 
+// TestLoadStrict checks that a member Load does not know is refused, not dropped.
+func TestLoadStrict(t *testing.T) {
+	dir := t.TempDir()
+	newCA(t, dir, nil, nil)
+	for _, content := range []string{`{"secrets": {}, "bogus": 1}`, `{"secrets": {"a": {"code": "x", "bogus": 1}}}`} {
+		if err := os.WriteFile(filepath.Join(dir, SecretsFile), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Load(dir); err == nil || !strings.Contains(err.Error(), `unknown field "bogus"`) {
+			t.Errorf("Load of %s: %v, want the unknown member refused", content, err)
+		}
+	}
+}
+
 // TestTakeConcurrent checks that of the takes of one code at once one gets the value and the
 // others ErrUnknown.
 func TestTakeConcurrent(t *testing.T) {

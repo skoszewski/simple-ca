@@ -40,6 +40,7 @@ import (
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca"
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca/cli"
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca/oidc"
+	"github.com/skoszewski/simple-ca/src/pkg/simpleca/verify"
 )
 
 // ---- serve ------------------------------------------------------------------
@@ -121,11 +122,11 @@ func runServeContext(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	if err := verify.Compatibility(rootDir); err != nil {
+		return err
+	}
 	var keys []string
 	for _, id := range simpleca.CAIDs(rootDir) {
-		if _, err := loadTheme(filepath.Join(rootDir, id)); err != nil {
-			return err
-		}
 		keys = append(keys, filepath.Join(rootDir, id, "ca_key.pem"))
 	}
 	if err := simpleca.ReadKeyPassword(keys...); err != nil {

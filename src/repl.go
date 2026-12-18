@@ -39,6 +39,7 @@ import (
 	"github.com/skoszewski/simple-ca/src/pkg/replline"
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca"
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca/cli"
+	"github.com/skoszewski/simple-ca/src/pkg/simpleca/verify"
 	"golang.org/x/term"
 )
 
@@ -77,7 +78,12 @@ func runConsole(args []string) error {
 	if err := simpleca.CheckOperable(sessionStart); err != nil {
 		fmt.Fprintf(os.Stderr, "ERROR: %v\n", err)
 	}
-	placeCA(sessionStart)
+	// A session on a CA tree starts only on stores this version reads.
+	if placeCA(sessionStart) == nil {
+		if err := verify.Compatibility(sessionRoot); err != nil {
+			return err
+		}
+	}
 	if term.IsTerminal(int(os.Stdin.Fd())) {
 		return runInteractive()
 	}

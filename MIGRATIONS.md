@@ -15,8 +15,9 @@ are stopped while it runs.
 
 `tokens-db.json` has a `version` member, the ACME accounts are tokens of `tokens-db.json`, and a
 certificate record names the JWT ID of the token it was issued with. The programs refuse a
-`tokens-db.json` without `version` and an `acme.json` that holds `accounts` or `certs`. Migrate
-the tree before running any 1.42 or later command:
+`tokens-db.json` without `version` and an `acme.json` that holds `accounts` or `certs`, and
+`serve` and `console` do not start on such a tree. Migrate the tree before running any 1.42 or
+later command:
 
 1. Stop `serve` and the `crl create` timer.
 2. Back up the tree: `cp -a /srv/ca /srv/ca.backup`.
@@ -25,6 +26,13 @@ the tree before running any 1.42 or later command:
 
    ```sh
    python3 -B migrations/1.42.0/apply_migration.py --ca-dir /srv/ca
+   ```
+
+4. Check the tree with the programs of 1.42.1 or later, which print a line of `OK` for each CA
+   and store:
+
+   ```sh
+   simple-ca verify --ca-dir /srv/ca
    ```
 
 For each CA, the script makes each ACME account a token named `acme:` and the account ID, so the

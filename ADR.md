@@ -529,6 +529,48 @@ and no recovery of an interrupted run. It reads and checks every CA of the tree 
 anything, since a file of one CA may name the certificates of another, and it refuses a member it
 does not know rather than drop it. A tree already migrated is left as it is.
 
+## Every store has a compatibility and a consistency check
+
+A store is read when a request or a command needs it, so a store this version does not read, such
+as one of a tree that was not migrated, would let `serve` start and fail each request that reads
+it. Each store therefore has a compatibility check, that this version reads it, run on every store
+of every CA when `serve` and a session start, so they refuse the tree before they work on it. The
+commands that read a store refuse it as they read it, so they run no check of their own.
+
+A store also holds data that must agree with other data: a record with the copy of its
+certificate, the newest CRL with `crl.pem`, an ACME order with the account token it names. These
+consistency checks read every store of the tree and every certificate copy, which is too slow and
+too broad for a start, so the command `verify` runs them with the compatibility checks, on demand
+and after a migration. `verify` reads the stores without their locks, as a check of a tree that
+does not change while it reads, so it runs with `serve` and the CRL timer stopped, as a migration
+does.
+
+The checks are in the package `verify`, a file per store, apart from the packages that own the
+stores, since a consistency check reads several of them. A store is named by what it holds, not
+by its file, and each error names its place, so a store kept other than in a file fits the same
+checks. The checks call the readers of the packages that own the stores, so every format is
+defined once; a reader that drops members it does not know, as the records of simple-storage do,
+gets a strict check beside it in its package, such as `cert.CheckDatabase`.
+
+A problem is an error unless the CA works on without what is missing, which makes it a warning,
+`verify.Warning`, that does not fail `verify`. A record without the copy of its certificate is one:
+the copy serves only the certificate page, `cert reissue` and the lookup by serial, which each go
+on without it, while the record keeps the certificate in the CRL. A copy that does not read or
+disagrees with its record is an error, as it gives wrong data where a missing copy gives none.
+
+## The colour of the output is decided as Python decides it
+
+A line of `verify` starts with its category, `OK`, `WARNING` or `ERROR`, coloured on a terminal
+as Python's unittest colours passed, warned and failed, so a problem
+stands out among the lines of the stores. Whether a stream gets colour follows the rules of
+Python's `_colorize`, which the users of the CA hosts know from Python 3.13 and later: the
+program's own variable, `SIMPLE_CA_COLORS` as `PYTHON_COLORS` is Python's, then `NO_COLOR`,
+`FORCE_COLOR` and `TERM=dumb`, then whether the stream is a terminal. On Windows the console is
+switched to virtual terminal processing, as the escape codes need, and gets no colour when it
+cannot be. `--no-color` turns the colour off for one run without the environment. The rules and
+the codes are the package `pkg/colorize`, which imports nothing of the module, so every program
+that colours its output decides the same way.
+
 ## The certificate and CRL databases are JSON
 
 A CA keeps its certificates in `certificates-db.json` and its CRLs in `crl-db.json`, each one
@@ -984,6 +1026,7 @@ so there are no import cycles:
 | `acme` | the ACME server with its handlers, whose accounts are tokens of the token store |
 | `secrets` | the store of the one-time secrets, encrypted with keys derived from their codes |
 | `oidc` | the OIDC client, the profiles of `oidc-users.json` and the sign-in handlers |
+| `verify` | the compatibility and consistency checks of every store, a file per store |
 | `cli` | the commands of the groups `ca`, `cert`, `crl` and `key` |
 
 `Config` holds the sections of every domain by value, so their types stay in the base package,

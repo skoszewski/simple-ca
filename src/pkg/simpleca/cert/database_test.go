@@ -181,6 +181,41 @@ func TestDatabaseBytes(t *testing.T) {
 	check(CRLDatabaseFile, crls)
 }
 
+// TestCheckDatabases checks that CheckDatabase and CheckCRLDatabase pass a missing file and a
+// valid one, and refuse a member they do not know and a record the loaders refuse.
+func TestCheckDatabases(t *testing.T) {
+	dir := t.TempDir()
+	if err := CheckDatabase(dir); err != nil {
+		t.Errorf("CheckDatabase without %s: %v, want none", DatabaseFile, err)
+	}
+	if err := CheckCRLDatabase(dir); err != nil {
+		t.Errorf("CheckCRLDatabase without %s: %v, want none", CRLDatabaseFile, err)
+	}
+	for _, c := range []struct {
+		file, content, want string
+		check               func(string) error
+	}{
+		{DatabaseFile, `{"certificates": [{"serial": "01", "status": "valid", "expires": "2030-01-01T00:00:00Z", "subject": "/CN=a"}]}`, "", CheckDatabase},
+		{DatabaseFile, `{"certificates": [], "bogus": 1}`, `unknown field "bogus"`, CheckDatabase},
+		{DatabaseFile, `{"certificates": [{"serial": "01", "status": "valid", "certs": []}]}`, `unknown field "certs"`, CheckDatabase},
+		{DatabaseFile, `{"certificates": [{"serial": "01", "status": "lost"}]}`, "invalid status", CheckDatabase},
+		{CRLDatabaseFile, `{"crls": [{"number": 1, "issued": "2026-01-01T00:00:00Z", "next_update": "2026-02-01T00:00:00Z", "revoked": 0}]}`, "", CheckCRLDatabase},
+		{CRLDatabaseFile, `{"crls": [{"number": 1, "bogus": 1}]}`, `unknown field "bogus"`, CheckCRLDatabase},
+		{CRLDatabaseFile, `{"crls": [{"issued": "2026-01-01T00:00:00Z"}]}`, "no valid number", CheckCRLDatabase},
+	} {
+		if err := os.WriteFile(filepath.Join(dir, c.file), []byte(c.content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		err := c.check(dir)
+		if (c.want == "" && err != nil) || (c.want != "" && (err == nil || !strings.Contains(err.Error(), c.want))) {
+			t.Errorf("check of %s: %v, want %q", c.content, err, c.want)
+		}
+		if err := os.Remove(filepath.Join(dir, c.file)); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestStatusAt(t *testing.T) {
 	now := time.Date(2026, 10, 30, 12, 0, 0, 0, time.UTC)
 	for _, c := range []struct {

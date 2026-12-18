@@ -110,14 +110,16 @@ func Load(caDir string) (*SecretsDB, error) {
 	return parseSecrets(path, b)
 }
 
-// parseSecrets reads the content b of the secrets-db.json at path; empty content is an empty
-// database.
+// parseSecrets reads the content b of the secrets-db.json at path, without members it does not
+// know; empty content is an empty database.
 func parseSecrets(path string, b []byte) (*SecretsDB, error) {
 	db := &SecretsDB{Secrets: map[string]*Secret{}}
 	if len(bytes.TrimSpace(b)) == 0 {
 		return db, nil
 	}
-	if err := json.Unmarshal(b, db); err != nil {
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(db); err != nil {
 		return nil, fmt.Errorf("could not read %q: %w", path, err)
 	}
 	if db.Secrets == nil {

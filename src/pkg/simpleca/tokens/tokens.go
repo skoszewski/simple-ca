@@ -355,24 +355,32 @@ func LoadAll(caDir string) (*TokensDB, error) {
 	return parseTokens(path, b)
 }
 
-// parseTokens reads the content b of the tokens-db.json at path, of the version TokensVersion;
-// empty content is an empty database.
+// parseTokens reads the content b of the tokens-db.json at path, of the version TokensVersion and
+// without members it does not know; empty content is an empty database. The version is read
+// first, so that a file of another version is refused for its version.
 func parseTokens(path string, b []byte) (*TokensDB, error) {
 	db := &TokensDB{Version: TokensVersion, Tokens: map[string]*APIToken{}}
 	if len(bytes.TrimSpace(b)) == 0 {
 		return db, nil
 	}
-	db.Version = 0
-	if err := json.Unmarshal(b, db); err != nil {
+	var v struct {
+		Version int `json:"version"`
+	}
+	if err := json.Unmarshal(b, &v); err != nil {
 		return nil, fmt.Errorf("could not read %q: %w", path, err)
 	}
-	switch db.Version {
+	switch v.Version {
 	case TokensVersion:
 	case 0:
 		return nil, fmt.Errorf("%q has no version of %s: migrate the CA tree as MIGRATIONS.md describes", path, TokensFile)
 	default:
 		return nil, fmt.Errorf("%q is of the version %d of %s, not %d: migrate the CA tree as MIGRATIONS.md describes",
-			path, db.Version, TokensFile, TokensVersion)
+			path, v.Version, TokensFile, TokensVersion)
+	}
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(db); err != nil {
+		return nil, fmt.Errorf("could not read %q: %w", path, err)
 	}
 	if db.Tokens == nil {
 		db.Tokens = map[string]*APIToken{}

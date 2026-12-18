@@ -200,6 +200,13 @@ func loadOIDCUsers(rootDir string, cfg *simpleca.Config) *oidcUsers {
 	return users
 }
 
+// CheckUsers returns the error of oidc-users.json of rootDir that loadOIDCUsers reports in the log
+// and reads as missing, nil for a valid file or none.
+func CheckUsers(rootDir string, cfg *simpleca.Config) error {
+	_, err := readOIDCUsers(rootDir, cfg)
+	return err
+}
+
 // readOIDCUsers reads and validates oidc-users.json of rootDir, and each of its profiles with the
 // settings of cfg; empty when the file does not exist.
 func readOIDCUsers(rootDir string, cfg *simpleca.Config) (*oidcUsers, error) {

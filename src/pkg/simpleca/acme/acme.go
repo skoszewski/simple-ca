@@ -73,6 +73,11 @@ const (
 	maxBody           = 64 << 10
 )
 
+// Store names acme.json of caDir, where its ACME state is kept.
+func Store(caDir string) string {
+	return fmt.Sprintf("%q", filepath.Join(caDir, stateFile))
+}
+
 // httpPort is the port the http-01 challenges are validated on.
 var httpPort = 80
 
@@ -99,8 +104,8 @@ type acmeChallenge struct {
 	Error     *acmeProblem `json:"error,omitempty"`
 }
 
-// acmeAuthz is the authorization of an account for a DNS name, without the *. of a wildcard.
-type acmeAuthz struct {
+// Authz is the authorization of an account for a DNS name, without the *. of a wildcard.
+type Authz struct {
 	Account    string          `json:"account"`
 	Name       string          `json:"name"`
 	Wildcard   bool            `json:"wildcard,omitempty"`
@@ -109,9 +114,9 @@ type acmeAuthz struct {
 	Challenges []acmeChallenge `json:"challenges"`
 }
 
-// acmeOrder is an order of an account for a certificate of names, the PEM chain of the
+// Order is an order of an account for a certificate of names, the PEM chain of the
 // certificate once it is issued.
-type acmeOrder struct {
+type Order struct {
 	Account string       `json:"account"`
 	Status  string       `json:"status"`
 	Expires time.Time    `json:"expires"`
@@ -121,12 +126,12 @@ type acmeOrder struct {
 	Error   *acmeProblem `json:"error,omitempty"`
 }
 
-// acmeState is the ACME state of a CA, kept in acme.json of its directory: the orders and
+// State is the ACME state of a CA, kept in acme.json of its directory: the orders and
 // authorizations by ID; f is acme.json open for writing while the state holds its lock. The
 // accounts are the internal tokens of the CA that tokens.ACMEName names.
-type acmeState struct {
-	Orders map[string]*acmeOrder `json:"orders"`
-	Authzs map[string]*acmeAuthz `json:"authzs"`
+type State struct {
+	Orders map[string]*Order `json:"orders"`
+	Authzs map[string]*Authz `json:"authzs"`
 	f      files.File
 }
 
@@ -156,14 +161,14 @@ state when it does not exist, dropping the orders and authorizations that expire
 state with the function releasing the lock, which writes nothing that save has not written;
 cert.IssueMu must be held.
 */
-func (s *Server) state(caDir string) (*acmeState, func(), error) {
+func (s *Server) state(caDir string) (*State, func(), error) {
 	path := filepath.Join(caDir, stateFile)
 	f, err := simpleca.FS.OpenFile(path, os.O_RDWR|os.O_CREATE, simpleca.PrivateMode())
 	if err != nil {
 		return nil, nil, err
 	}
 	b, err := io.ReadAll(f)
-	var st *acmeState
+	var st *State
 	if err == nil {
 		st, err = parseState(b, path)
 	}
@@ -182,8 +187,8 @@ func (s *Server) state(caDir string) (*acmeState, func(), error) {
 // parseState returns the state that b, the content of the acme.json at path, holds, an empty one
 // for no content, without the orders and authorizations that expired; a member it does not know
 // is an error.
-func parseState(b []byte, path string) (*acmeState, error) {
-	st := &acmeState{}
+func parseState(b []byte, path string) (*State, error) {
+	st := &State{}
 	if len(bytes.TrimSpace(b)) > 0 {
 		dec := json.NewDecoder(bytes.NewReader(b))
 		dec.DisallowUnknownFields()
@@ -193,10 +198,10 @@ func parseState(b []byte, path string) (*acmeState, error) {
 		}
 	}
 	if st.Orders == nil {
-		st.Orders = map[string]*acmeOrder{}
+		st.Orders = map[string]*Order{}
 	}
 	if st.Authzs == nil {
-		st.Authzs = map[string]*acmeAuthz{}
+		st.Authzs = map[string]*Authz{}
 	}
 	now := time.Now()
 	for id, o := range st.Orders {
@@ -213,11 +218,11 @@ func parseState(b []byte, path string) (*acmeState, error) {
 }
 
 /*
-snapshot returns the state of the CA in caDir as its acme.json committed last, an empty state when
-it does not exist, without waiting for the lock of the file: a writer replaces the file whole, so a
-reader sees the file before or after the write. The state is for reading, and save refuses it.
+ReadState returns the state of the CA in caDir as its acme.json committed last, an empty state
+when it does not exist, without waiting for the lock of the file: a writer replaces the file whole,
+so a reader sees the file before or after the write. The state is for reading, and save refuses it.
 */
-func (s *Server) snapshot(caDir string) (*acmeState, error) {
+func ReadState(caDir string) (*State, error) {
 	path := filepath.Join(caDir, stateFile)
 	b, err := simpleca.FS.ReadFile(path)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -228,7 +233,7 @@ func (s *Server) snapshot(caDir string) (*acmeState, error) {
 
 // save writes st, which state returned, to its acme.json, indented by two spaces, and releases the
 // lock of the file; a state is saved once.
-func (s *Server) save(st *acmeState) error {
+func (s *Server) save(st *State) error {
 	b, err := files.EncodeJSON(st)
 	if err != nil {
 		return err
@@ -672,10 +677,10 @@ func (ca *acmeCA) newOrder(w http.ResponseWriter, req *acmeRequest) error {
 			"the account has its %d orders of the last 7 days, acme.max_orders", ca.limits.MaxOrders)
 	}
 	expires := time.Now().UTC().Add(acmeOrderLifetime).Truncate(time.Second)
-	o := &acmeOrder{Account: req.account, Status: "pending", Expires: expires, Names: names}
+	o := &Order{Account: req.account, Status: "pending", Expires: expires, Names: names}
 	for _, name := range names {
 		base, wildcard := strings.CutPrefix(name, "*.")
-		a := &acmeAuthz{Account: req.account, Name: base, Wildcard: wildcard, Status: "pending", Expires: expires}
+		a := &Authz{Account: req.account, Name: base, Wildcard: wildcard, Status: "pending", Expires: expires}
 		if !wildcard {
 			a.Challenges = append(a.Challenges, acmeChallenge{Type: "http-01", Token: simpleca.RandomID(), Status: "pending"})
 		}
@@ -696,7 +701,7 @@ func (ca *acmeCA) newOrder(w http.ResponseWriter, req *acmeRequest) error {
 
 // orderObject returns the order object of the order oid, updating its status from its
 // authorizations; cert.IssueMu must be held.
-func (ca *acmeCA) orderObject(st *acmeState, oid string, o *acmeOrder) map[string]any {
+func (ca *acmeCA) orderObject(st *State, oid string, o *Order) map[string]any {
 	if o.Status == "pending" {
 		ready := true
 		for _, aid := range o.Authzs {
@@ -738,7 +743,7 @@ func (ca *acmeCA) orderObject(st *acmeState, oid string, o *acmeOrder) map[strin
 }
 
 // ownOrder returns the order oid of the account of req; cert.IssueMu must be held.
-func (ca *acmeCA) ownOrder(st *acmeState, req *acmeRequest, oid string) (*acmeOrder, error) {
+func (ca *acmeCA) ownOrder(st *State, req *acmeRequest, oid string) (*Order, error) {
 	o := st.Orders[oid]
 	if o == nil {
 		return nil, problem(http.StatusNotFound, "malformed", "no order %q", oid)
@@ -767,7 +772,7 @@ func (ca *acmeCA) order(w http.ResponseWriter, req *acmeRequest, oid string) err
 }
 
 // authzObject returns the authorization object of the authorization aid.
-func (ca *acmeCA) authzObject(aid string, a *acmeAuthz) map[string]any {
+func (ca *acmeCA) authzObject(aid string, a *Authz) map[string]any {
 	challenges := []map[string]any{}
 	for _, c := range a.Challenges {
 		challenges = append(challenges, ca.challengeObject(aid, c))
@@ -797,7 +802,7 @@ func (ca *acmeCA) challengeObject(aid string, c acmeChallenge) map[string]any {
 }
 
 // ownAuthz returns the authorization aid of the account of req; cert.IssueMu must be held.
-func (ca *acmeCA) ownAuthz(st *acmeState, req *acmeRequest, aid string) (*acmeAuthz, error) {
+func (ca *acmeCA) ownAuthz(st *State, req *acmeRequest, aid string) (*Authz, error) {
 	a := st.Authzs[aid]
 	if a == nil {
 		return nil, problem(http.StatusNotFound, "malformed", "no authorization %q", aid)
@@ -978,7 +983,7 @@ func (ca *acmeCA) record(aid, typ, name string, failure *acmeProblem) error {
 // account.
 func (ca *acmeCA) finalize(w http.ResponseWriter, req *acmeRequest, oid string) error {
 	// The CSR is parsed for an order of the account that is ready alone; the order is read again below, under the lock.
-	snap, err := ca.snapshot(ca.dir)
+	snap, err := ReadState(ca.dir)
 	if err != nil {
 		return err
 	}

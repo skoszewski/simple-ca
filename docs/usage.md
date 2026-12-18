@@ -55,6 +55,8 @@ simple-ca password     [--length N] [--output FILE]
 simple-ca audit list   [--ca-dir DIR] [--event EVENT] [--ca NAME] [--actor ACTOR]
                        [--since TIME] [--until TIME]
 
+simple-ca verify       [--ca-dir DIR] [--no-color]
+
 simple-ca serve        [--ca-dir DIR] [--address ADDRESS] [--port PORT]
                        [--tls-cert FILE --tls-key FILE [--tls-key-password-file FILE]]
                        [--site DIR|URL] [--webui]
@@ -63,8 +65,8 @@ simple-ca --version
 simple-ca
 ```
 
-The commands are in groups, `ca`, `cert`, `crl`, `token`, `secret`, `key` and `audit`; `serve`
-is a command of its own. The commands that change a CA write its [audit log](audit.md), which
+The commands are in groups, `ca`, `cert`, `crl`, `token`, `secret`, `key` and `audit`; `verify`
+and `serve` are commands of their own. The commands that change a CA write its [audit log](audit.md), which
 `audit list` reads. `simple-ca -h` lists the groups, `simple-ca GROUP -h` the commands of a
 group, and `simple-ca GROUP COMMAND -h` the options of a command. Options come before the
 arguments, and take one dash or two: `-days 30` and `--days 30` are the same.
@@ -561,6 +563,48 @@ A systemd unit gets the variable from a drop-in, made with `systemctl edit simpl
 [Service]
 Environment=SIMPLE_CA_PRIVATE_GROUP_WRITE=1
 ```
+
+## Verifying a CA tree
+
+A CA keeps its data in stores: its settings, the colours of its pages, the profiles of the OIDC
+users, the federation settings, the certificates it issued, its CRLs, its tokens, its one-time
+secrets and its ACME orders. Each store has two checks:
+
+- **compatibility**: this version reads the store, of its current format, without members it
+  does not know, and with the values its loader accepts;
+- **consistency**: the data of the store agrees with itself and with the other stores. The copy
+  of a certificate in `newcerts` has the serial, subject and expiry of its record, the
+  CRL numbers ascend and the newest is that of `crl.pem`, the JWT IDs of the tokens are unique,
+  an internal token is an ACME account, the scopes, token types and SSO providers of the tokens
+  are known, a secret shares its code with no other secret and no pending token of the tree, and
+  every ACME order and authorization names an account of the tokens of its CA.
+
+`serve` and a [session](#sessions-and-scripts) started on a CA tree run the compatibility checks
+of every store of the root CA and its issuing CAs at start, and do not start when one fails, such
+as on a tree of an earlier version that [MIGRATIONS.md](../MIGRATIONS.md) migrates.
+
+`simple-ca verify` runs both checks on every store of the root CA of `--ca-dir` and of its
+issuing CAs, with `serve` and the `crl create` timer stopped, since it reads the stores without
+their locks. It prints a line for each CA and store, the root CA as `root CA` and an issuing CA by
+its name, of the category `OK`, or a line for each problem, of the category `WARNING` for a
+problem that leaves the CA working and `ERROR` for any other:
+
+```text
+OK       root CA / tokens
+WARNING  servers / certificates: certificate 5E2B...: ... .../newcerts/5E2B....pem: no such file or directory
+ERROR    servers / crls: ...
+```
+
+A certificate whose copy in `newcerts` is missing is a warning: the CA goes on without the copy.
+A copy that does not read, or that holds another serial, subject or expiry, is an error. The
+consistency of a store is checked only when the store is compatible. `verify` exits with status 1
+when there is an error, and with 0 when there are only warnings.
+
+On a terminal, `OK` is green, `WARNING` yellow, `ERROR` bold red and the CA and store bold. As Python does, the
+colour is decided in this order: `SIMPLE_CA_COLORS=0` turns it off and `SIMPLE_CA_COLORS=1` on,
+a non-empty `NO_COLOR` off, a non-empty `FORCE_COLOR` on, and `TERM=dumb` off; otherwise the
+output gets colour when it is a terminal, on Windows a console that takes the escape codes.
+`--no-color` turns it off whatever the variables say.
 
 ## Certificate page
 

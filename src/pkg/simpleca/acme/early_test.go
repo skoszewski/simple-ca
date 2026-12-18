@@ -55,7 +55,7 @@ func earlyCA(t *testing.T, acme string) (string, *httptest.Server) {
 }
 
 // editState changes the state of acme.json in caDir with edit.
-func editState(t *testing.T, caDir string, edit func(st *acmeState)) {
+func editState(t *testing.T, caDir string, edit func(st *State)) {
 	t.Helper()
 	path := filepath.Join(caDir, stateFile)
 	b, err := os.ReadFile(path)
@@ -97,19 +97,19 @@ func timed(t *testing.T, what string, f func()) {
 	}
 }
 
-func TestSnapshot(t *testing.T) {
+func TestReadState(t *testing.T) {
 	caDir := t.TempDir()
 	s := NewServer()
-	st, err := s.snapshot(caDir)
+	st, err := ReadState(caDir)
 	if err != nil || st.Orders == nil || st.Authzs == nil || len(st.Orders) != 0 {
-		t.Fatalf("snapshot of a CA without acme.json: %+v, %v, want an empty state", st, err)
+		t.Fatalf("ReadState of a CA without acme.json: %+v, %v, want an empty state", st, err)
 	}
 	if _, err := os.Stat(filepath.Join(caDir, stateFile+".lock")); err == nil {
-		t.Error("snapshot made a lock file")
+		t.Error("ReadState made a lock file")
 	}
 	now := time.Now().UTC()
-	st.Orders["old"] = &acmeOrder{Account: "a", Expires: now.Add(-time.Hour)}
-	st.Orders["new"] = &acmeOrder{Account: "a", Expires: now.Add(time.Hour)}
+	st.Orders["old"] = &Order{Account: "a", Expires: now.Add(-time.Hour)}
+	st.Orders["new"] = &Order{Account: "a", Expires: now.Add(time.Hour)}
 	b, err := json.Marshal(st)
 	if err != nil {
 		t.Fatal(err)
@@ -117,11 +117,17 @@ func TestSnapshot(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(caDir, stateFile), b, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if st, err = s.snapshot(caDir); err != nil || st.Orders["old"] != nil || st.Orders["new"] == nil {
-		t.Errorf("snapshot of a state with an expired order: %+v, %v, want the order that did not expire", st, err)
+	if st, err = ReadState(caDir); err != nil || st.Orders["old"] != nil || st.Orders["new"] == nil {
+		t.Errorf("ReadState of a state with an expired order: %+v, %v, want the order that did not expire", st, err)
 	}
 	if err := s.save(st); err == nil {
-		t.Error("save of a snapshot succeeded, want an error")
+		t.Error("save of a state of ReadState succeeded, want an error")
+	}
+	if err := os.WriteFile(filepath.Join(caDir, stateFile), []byte(`{"accounts": {}, "orders": {}, "authzs": {}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ReadState(caDir); err == nil || !strings.Contains(err.Error(), "migrations/1.42.0/apply_migration.py") {
+		t.Errorf("ReadState of an acme.json of 1.41: %v, want a refusal naming the migration", err)
 	}
 }
 
@@ -204,7 +210,7 @@ func TestFinalizeChecksTheOrderFirst(t *testing.T) {
 		}
 	}
 
-	editState(t, caDir, func(st *acmeState) {
+	editState(t, caDir, func(st *State) {
 		for _, authz := range st.Authzs {
 			authz.Status = "valid"
 		}
@@ -242,7 +248,7 @@ func TestValidateKeepsFinalStatus(t *testing.T) {
 	newOrder(t, c, srv, "www.example.com")
 
 	statuses := func() (authz, challenge, id string) {
-		st, err := ca.snapshot(caDir)
+		st, err := ReadState(caDir)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -254,9 +260,9 @@ func TestValidateKeepsFinalStatus(t *testing.T) {
 	}
 	_, _, aid := statuses()
 	typ := ""
-	editState(t, caDir, func(st *acmeState) { typ = st.Authzs[aid].Challenges[0].Type })
+	editState(t, caDir, func(st *State) { typ = st.Authzs[aid].Challenges[0].Type })
 	set := func(authz, challenge string) {
-		editState(t, caDir, func(st *acmeState) {
+		editState(t, caDir, func(st *State) {
 			st.Authzs[aid].Status, st.Authzs[aid].Challenges[0].Status = authz, challenge
 		})
 	}

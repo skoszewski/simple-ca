@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/skoszewski/simple-ca/src/pkg/simpleca"
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca/cert"
 )
 
@@ -86,7 +87,7 @@ func TestServeSite(t *testing.T) {
 		t.Errorf("%s without theme.json: status %d, %q, %q, want an empty stylesheet", siteThemePath, resp.StatusCode,
 			resp.Header.Get("Content-Type"), body)
 	}
-	if err := os.WriteFile(filepath.Join(caDir, themeFile), []byte(`{"light": {"head": "#7c2d12"}, "dark": {"head": "#431407"}}`), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(caDir, simpleca.ThemeFile), []byte(`{"light": {"head": "#7c2d12"}, "dark": {"head": "#431407"}}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if _, body := get(server, siteThemePath); !strings.Contains(body, `:root:not([data-theme="dark"]) { --head: #7c2d12; }`) ||

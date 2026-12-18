@@ -323,6 +323,28 @@ func TestServe(t *testing.T) {
 	}
 }
 
+func TestPageTheme(t *testing.T) {
+	log.SetOutput(io.Discard)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	// theme.json of a CA directory holds the colours of that CA alone, none without it.
+	dir := t.TempDir()
+	if css := pageTheme(dir); css != "" {
+		t.Errorf("pageTheme without theme.json: %q, want none", css)
+	}
+	for _, c := range []struct{ file, want string }{
+		{`{"light": {"head": "#7f1d1d"}}`, `:root:not([data-theme="dark"]) { --head: #7f1d1d; }` + "\n"},
+		{`{"theme": {"light": {"head": "#7f1d1d"}}}`, ""},
+		{`{"light": {"head": "not a colour"}}`, ""},
+	} {
+		if err := os.WriteFile(filepath.Join(dir, simpleca.ThemeFile), []byte(c.file), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if css := pageTheme(dir); string(css) != c.want {
+			t.Errorf("pageTheme of %s: %q, want %q", c.file, css, c.want)
+		}
+	}
+}
+
 func TestServeAddress(t *testing.T) {
 	if err := run([]string{"serve", "--address", ""}); !errors.Is(err, cli.ErrUsage) {
 		t.Fatalf("serve --address \"\": %v, want a usage error", err)

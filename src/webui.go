@@ -129,11 +129,11 @@ func (s *webuiServer) auditActor() []any {
 // type and a value, whether its key is here to sign tokens, and the colours of its theme.json,
 // which the page takes while it shows the CA.
 type webuiCA struct {
-	ID      string      `json:"id"`
-	Subject [][2]string `json:"subject"`
-	HasKey  bool        `json:"has_key"`
-	SignCA  bool        `json:"sign_ca"`
-	Theme   themeConfig `json:"theme"`
+	ID      string         `json:"id"`
+	Subject [][2]string    `json:"subject"`
+	HasKey  bool           `json:"has_key"`
+	SignCA  bool           `json:"sign_ca"`
+	Theme   simpleca.Theme `json:"theme"`
 	// TokenTypes are the token types of federation-config.json of the CA, for the token page.
 	TokenTypes []map[string]any `json:"token_types,omitempty"`
 }
@@ -614,7 +614,7 @@ func (s *webuiServer) listCAs(w http.ResponseWriter) {
 			slog.Error("serve.error", "error", err.Error())
 			continue
 		}
-		theme, err := loadTheme(dir)
+		theme, err := simpleca.LoadTheme(dir)
 		if err != nil {
 			slog.Error("serve.error", "dir", dir, "error", err.Error())
 		}

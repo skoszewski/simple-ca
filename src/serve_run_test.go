@@ -569,12 +569,22 @@ func TestRunServe(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(caDir, "servers", tokens.TokensFile), []byte("not JSON"), 0o600); err != nil {
+	_, tlsDir := srvTLSFiles(t)
+	// A tree of 1.41: a tokens-db.json without version, and an acme.json of an issuing CA with its
+	// accounts.
+	oldTokens := srvMakeCA(t, "")
+	if err := os.WriteFile(filepath.Join(oldTokens, tokens.TokensFile), []byte(`{"tokens": {}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	_, tlsDir := srvTLSFiles(t)
+	oldACME := srvMakeCA(t, "")
+	if err := cert.MakeCA(oldACME, "Servers CA", 0, "servers", "", "ec"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(oldACME, "servers", "acme.json"), []byte(`{"accounts": {}, "orders": {}, "authzs": {}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	badTheme := srvMakeCA(t, "")
-	if err := os.WriteFile(filepath.Join(badTheme, themeFile), []byte("not JSON"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(badTheme, simpleca.ThemeFile), []byte("not JSON"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	badConfig := srvMakeCA(t, "")
@@ -624,7 +634,9 @@ func TestRunServe(t *testing.T) {
 		{[]string{"--ca-dir", srvMakeCA(t, `{"serve": {"site": "missing"}}`)}, "serve.site of "},
 		{[]string{"--ca-dir", t.TempDir()}, ""},
 		{[]string{"--ca-dir", badConfig}, "bogus"},
-		{[]string{"--ca-dir", badTheme}, themeFile},
+		{[]string{"--ca-dir", badTheme}, simpleca.ThemeFile},
+		{[]string{"--ca-dir", oldTokens}, "has no version"},
+		{[]string{"--ca-dir", oldACME}, "migrations/1.42.0/apply_migration.py"},
 		{[]string{"--ca-dir", badKey}, ""},
 		{[]string{"--ca-dir", caDir, "--trusted-proxy", "nope", "--tls-cert", filepath.Join(tlsDir, "localhost_cert.pem"),
 			"--tls-key", filepath.Join(tlsDir, "localhost_key.pem")}, `--trusted-proxy: "nope" is not an IP address or a prefix`},
@@ -643,7 +655,7 @@ func TestRunServe(t *testing.T) {
 	log.Print("a line of the log package")
 	srvWaitFor(t, stderr, "event=serve.start", "request_log=true", "page=index", "page=tokens", "page=certificates",
 		"page=audit", "page=help", "page=docs", "page=downloads", "page=apt", "event=serve.warning", "event=http.request",
-		"a line of the log package", "event=token.purge", "count=1", "could not remove the expired tokens")
+		"a line of the log package", "event=token.purge", "count=1")
 	if len(trustedProxies) != 1 || trustedProxies[0].String() != "10.0.0.0/8" {
 		t.Errorf("trusted proxies %v, want 10.0.0.0/8", trustedProxies)
 	}

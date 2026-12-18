@@ -130,6 +130,19 @@ func LoadCRLDatabase(dir string) (*CRLDatabase, error) {
 	return db, nil
 }
 
+// CheckCRLDatabase reads CRLDatabaseFile of the CA directory dir, refusing members it does not
+// know, and validates it as LoadCRLDatabase does; no file is no error.
+func CheckCRLDatabase(dir string) error {
+	var db CRLDatabase
+	if err := decodeStrict(filepath.Join(dir, CRLDatabaseFile), &db); err != nil {
+		return err
+	}
+	if err := db.check(); err != nil {
+		return fmt.Errorf("%q: %w", filepath.Join(dir, CRLDatabaseFile), err)
+	}
+	return nil
+}
+
 // check validates the numbers of db.
 func (db *CRLDatabase) check() error {
 	if db.CRLs == nil {

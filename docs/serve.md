@@ -13,7 +13,9 @@ certificate can be one of the CA itself. Without them, `SIMPLE_CA_TLS_CERT` and
 a CA key is [encrypted](usage.md#encrypted-private-keys), `serve` gets the password at start,
 from `SIMPLE_CA_KEY_PASSWORD`, else the file of `--key-password-file` or
 `SIMPLE_CA_KEY_PASSWORD_FILE`, else at the prompt of its terminal, and does not start without it
-(`crl create` takes `--key-password-file` too). The TLS key has a password of its own, since its
+(`crl create` takes `--key-password-file` too). Before that, it runs the
+[compatibility checks](usage.md#verifying-a-ca-tree) of every store of the CAs, and does not
+start on a store this version does not read. The TLS key has a password of its own, since its
 certificate may not be one of the CA: from `SIMPLE_CA_TLS_KEY_PASSWORD`, else the file of
 `--tls-key-password-file` or `SIMPLE_CA_TLS_KEY_PASSWORD_FILE`, else the prompt, the variable and
 a file never together; the password of the CA keys is never used for it. `serve` writes its records to the standard error, or

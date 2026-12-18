@@ -139,6 +139,7 @@ no `audit` group, no session), so a host with `simple-ca-lite` alone cannot make
 | Hand over a secret once | `simple-ca secret create` | the secret page, `POST /api/get-secret` with the code |
 | User certificate after an SSO sign-in | - | `request-cert --oidc`, the `/self-cert` page |
 | Who did what | `simple-ca audit list` | the audit page (`audit` token) |
+| Check a CA tree (serve stopped) | `simple-ca verify` | - |
 
 ## Working rules
 

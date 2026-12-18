@@ -16,6 +16,7 @@ import (
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca"
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca/cert"
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca/cli"
+	"github.com/skoszewski/simple-ca/src/pkg/simpleca/tokens"
 	"golang.org/x/term"
 )
 
@@ -561,6 +562,15 @@ func TestRunConsole(t *testing.T) {
 			t.Errorf("console %q with SIMPLE_CA_DIR %q: session %v, CA %q %q, want %q %q", c.args, c.env,
 				cli.Session, sessionRoot, sessionCA, wantRoot, c.ca)
 		}
+	}
+
+	// A session does not start on a tree whose stores this version does not read.
+	if err := os.WriteFile(filepath.Join(caDir, "servers", tokens.TokensFile), []byte(`{"tokens": {}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sessionRoot, sessionCA, sessionStart, cli.Session = "", "", "", false
+	if err := runConsole([]string{"--ca-dir", caDir}); err == nil || !strings.Contains(err.Error(), "has no version") {
+		t.Errorf("console on a tree with a tokens-db.json without version: %v, want a refusal", err)
 	}
 }
 

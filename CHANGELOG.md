@@ -1,5 +1,28 @@
 # Changelog
 
+## 1.42.1
+
+fix: serve and console do not start on a CA tree whose stores this version cannot read, such as a
+tree of 1.41 that is not migrated, and simple-ca verify checks the compatibility and the consistency
+of every store of a CA tree.
+
+- serve and a console session on a CA tree run the compatibility checks of every store of the root
+  CA and its issuing CAs at start, and do not start when one fails: the settings, theme.json,
+  oidc-users.json, federation-config.json, the certificates, the CRLs, the tokens, the secrets and
+  the ACME state.
+- simple-ca verify runs the compatibility and the consistency checks of every store of a CA tree,
+  with serve and the CRL timer stopped, prints a line of the category OK for each CA and store, or a
+  line for each problem, of the category WARNING for a problem that leaves the CA working, such as a
+  certificate without its copy in newcerts, and ERROR for any other, and exits 1 when there is an
+  error.
+- The categories of verify are coloured on a terminal, decided as Python 3.13 and later do:
+  SIMPLE_CA_COLORS=0 or 1, then NO_COLOR, FORCE_COLOR and TERM=dumb; --no-color turns the colour
+  off.
+- tokens-db.json and secrets-db.json refuse a member they do not know instead of dropping it; a
+  tokens-db.json without version is still refused for its version.
+- An oidc-users.json that does not read stops serve at start; it was read as missing.
+- MIGRATIONS.md ends the upgrade to 1.42 with simple-ca verify.
+
 ## 1.42.0
 
 feature: an ACME account is an internal token of tokens-db.json, a certificate record names the JWT

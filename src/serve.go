@@ -223,11 +223,11 @@ var pageTemplates = template.Must(template.New("").Funcs(pageFuncs).ParseFS(temp
 // pageTheme returns the CSS of the colours of theme.json of the CA in caDir for its pages, empty
 // without the file, or when it does not read, which is logged.
 func pageTheme(caDir string) template.CSS {
-	theme, err := loadTheme(caDir)
+	theme, err := simpleca.LoadTheme(caDir)
 	if err != nil {
 		slog.Error("serve.error", "dir", caDir, "error", err.Error())
 	}
-	css, _ := theme.css(filepath.Join(caDir, themeFile))
+	css, _ := theme.CSS(filepath.Join(caDir, simpleca.ThemeFile))
 	return css
 }
 

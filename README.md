@@ -59,7 +59,8 @@ simple-ca serve --ca-dir /tmp/ca
 ```
 
 The commands are in groups, `ca`, `cert`, `crl`, `token`, `secret`, `key`, `audit` and `service`,
-and `serve`, `password` and `console` are commands of their own; `simple-ca -h` lists them.
+and `serve`, `verify`, `password` and `console` are commands of their own; `simple-ca -h` lists
+them.
 
 ## Documentation
 

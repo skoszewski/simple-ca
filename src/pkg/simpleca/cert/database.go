@@ -23,11 +23,14 @@
 package cert
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"crypto/x509"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"math/big"
 	"path/filepath"
 	"slices"
@@ -199,6 +202,37 @@ func LoadDatabase(dir string) (*Database, error) {
 		return nil, fmt.Errorf("%q: %w", path, err)
 	}
 	return db, nil
+}
+
+// CheckDatabase reads DatabaseFile of the CA directory dir, refusing members it does not know, and
+// validates it as LoadDatabase does; no file is no error.
+func CheckDatabase(dir string) error {
+	var db Database
+	if err := decodeStrict(filepath.Join(dir, DatabaseFile), &db); err != nil {
+		return err
+	}
+	if err := db.check(); err != nil {
+		return fmt.Errorf("%q: %w", filepath.Join(dir, DatabaseFile), err)
+	}
+	return nil
+}
+
+// decodeStrict decodes the JSON file at path into v, refusing members v does not have; no file
+// and empty content leave v as it is.
+func decodeStrict(path string, v any) error {
+	b, err := simpleca.FS.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) || (err == nil && len(bytes.TrimSpace(b)) == 0) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(v); err != nil {
+		return fmt.Errorf("could not read %q: %w", path, err)
+	}
+	return nil
 }
 
 // check validates the serial numbers, their uniqueness, the states and the reasons of db.
