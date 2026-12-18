@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.42.3
+
+fix: build.py clean empties the directories of its scopes and keeps them.
+
+- build.py clean removes the files and subdirectories in bin/, .build/, dist/, apt/, site/ and the
+  build directories of simple-ca-trust, and no longer removes those directories themselves.
+
 ## 1.42.2
 
 fix: build.py clean removes only the build files of the scopes it is given, all for every one.
