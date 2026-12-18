@@ -199,6 +199,9 @@ func runServiceMacOSInstall(args []string) error {
 	if err := requireMacOS(); err != nil {
 		return err
 	}
+	if err := checkServeArguments(serveArguments); err != nil {
+		return err
+	}
 	var program string
 	if *executable != "" {
 		if program, err = exec.LookPath(os.ExpandEnv(*executable)); err != nil {

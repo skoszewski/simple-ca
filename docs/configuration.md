@@ -89,7 +89,9 @@ writes it, and it can be written or edited by hand. A setting not described here
     write them.
 
   An option on the command line wins over its value, and the value over the default of the
-  option, or of this file, and over its environment variable:
+  option, or of this file, and over its environment variable. `--host` and `--network` give the
+  clients of a token together, so either of them on the command line leaves out the values of
+  both:
 
   ```json
   {

@@ -112,9 +112,9 @@ CHANGELOG_SUMMARY = _summary(CHANGELOG_ENTRY)
 def _dev_version():
     """The version of a development build: the release candidate vVERSION-rc of an untagged entry, else
     what git describe names from the newest v tag, empty without git or a tag."""
-    if CHANGELOG_VERSION and not tagged(CHANGELOG_VERSION):
-        return f"v{CHANGELOG_VERSION}-rc"
     try:
+        if CHANGELOG_VERSION and not tagged(CHANGELOG_VERSION):
+            return f"v{CHANGELOG_VERSION}-rc"
         result = subprocess.run(["git", "describe", "--tags", "--match", "v[0-9]*", "--dirty"], check=False,
                                 cwd=ROOT, capture_output=True, encoding="utf-8")
     except OSError:

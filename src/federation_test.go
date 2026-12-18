@@ -449,6 +449,13 @@ func TestTokenDescribePage(t *testing.T) {
 func TestOIDCCallbackPage(t *testing.T) {
 	root := newHierarchy(t)
 	srv := tokServer(t, root)
+	if status, _ := tokDo(t, "GET", srv.URL+"/oidc-callback", "", "", ""); status != http.StatusNotFound {
+		t.Errorf("GET /oidc-callback with the sign-in off: %d, want 404", status)
+	}
+	settings := `{"oidc": {"issuer": "https://sso.example.com/realms/lab", "client_id": "simple-ca"}}`
+	if err := os.WriteFile(filepath.Join(root, simpleca.ConfigFile), []byte(settings), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	req, err := http.NewRequest("GET", srv.URL+"/oidc-callback", nil)
 	if err != nil {
 		t.Fatal(err)

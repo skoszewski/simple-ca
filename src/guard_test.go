@@ -15,6 +15,60 @@ import (
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca/tokens"
 )
 
+// A form sent by a browser from another origin is refused before the guard counts it.
+func TestCrossOrigin(t *testing.T) {
+	log.SetOutput(io.Discard)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	freshGuard(t, 100)
+	rootDir := t.TempDir()
+	if err := cert.MakeCA(rootDir, "Root CA", 3650, "", "", "ec"); err != nil {
+		t.Fatalf("makeCA: %v", err)
+	}
+	// The files that make the routes check a code.
+	if _, err := tokens.MakeToken(rootDir, "admin", time.Hour, []string{"tokens"}, nil, nil, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(newServeMux(rootDir, true))
+	defer server.Close()
+	for _, path := range []string{"/get-secret", "/token-setup", "/sign"} {
+		for _, c := range []struct {
+			header, value string
+			refused       bool
+		}{
+			{"Sec-Fetch-Site", "cross-site", true},
+			{"Sec-Fetch-Site", "same-site", true},
+			{"Origin", "http://evil.example", true},
+			{"Sec-Fetch-Site", "same-origin", false},
+			{"", "", false},
+		} {
+			req, err := http.NewRequest("POST", server.URL+path, strings.NewReader("code=AAAA-BBBB-CCCC-DDDD"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			if c.header != "" {
+				req.Header.Set(c.header, c.value)
+			}
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp.Body.Close()
+			if refused := resp.StatusCode == http.StatusForbidden; refused != c.refused {
+				t.Errorf("POST %s with %s %q: %d, refused by origin %v", path, c.header, c.value, resp.StatusCode, c.refused)
+			}
+			if c.refused {
+				guard.mu.Lock()
+				if len(guard.clients) != 0 {
+					t.Errorf("POST %s with %s %q counted a refusal", path, c.header, c.value)
+				}
+				guard.mu.Unlock()
+			}
+		}
+		guard = newAuthGuard()
+	}
+}
+
 func TestAuthGuard(t *testing.T) {
 	log.SetOutput(io.Discard)
 	t.Cleanup(func() { log.SetOutput(os.Stderr) })

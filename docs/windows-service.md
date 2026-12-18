@@ -28,19 +28,26 @@ license, which has to be accepted, then asks for the folder of the programs, `C:
 by default, and for the CA data folder, `C:\ProgramData\simple-ca` by default, each with a Change
 button. It installs the programs, adds their folder to the system `PATH`, and registers the
 service and the task as `simple-ca service windows install` does, with the CA data folder, which it
-creates empty, and the arguments `--address 127.0.0.1 --port 8080`, which serve only this host and
-without the web UI pages; `SERVEARGS` sets others. A silent installation
+creates when it is missing, and the arguments `--address 127.0.0.1 --port 8080`, which serve only
+this host and without the web UI pages; `SERVEARGS` sets others. A silent installation
 (`/qn`) takes the folders from the properties `INSTALLFOLDER` and `CADIR`, which end with a
 backslash. It does not start the service, since the CA does not
 exist yet. In an elevated PowerShell opened after the installation, create the CA in the CA data
-folder, let the service and the task use the folder, and start the service:
+folder and start the service:
 
 ```powershell
 $env:SIMPLE_CA_DIR = "$env:ProgramData\simple-ca"
 simple-ca ca create "My CA"
-icacls $env:SIMPLE_CA_DIR /grant "NT AUTHORITY\LocalService:(OI)(CI)M" "NT AUTHORITY\SYSTEM:(OI)(CI)F"
 Start-Service simple-ca
 ```
+
+The installer turns off the inheritance of rights on the CA data folder and gives it to SYSTEM and
+Administrators with full control, and to LocalService, the account of the service, with the right to
+modify; nobody else has access, and what the folder holds inherits these rights. In a folder that
+already holds files, also a CA left by an earlier installation, the rights set on those files and
+folders are replaced by the inherited ones; what a link or a junction in the folder points to is
+not changed. The installer warns before it does that, and a silent installation writes the warning
+to its log.
 
 The properties of the installer, given to `msiexec` as `NAME=value`:
 
@@ -61,8 +68,9 @@ environment, the task `simple-ca-crl`, the event source and the `PATH` entry sta
 
 A clean install is an upgrade that replaces the settings with the default ones: check Clean install
 on the Upgrade page of the installer, or give `CLEANINSTALL=1` to a silent one. It registers the
-service and the task anew, with `SERVEARGS` and `CADIR` as at a first installation, and leaves the
-service stopped.
+service and the task anew, with `SERVEARGS` and `CADIR` as at a first installation, sets the rights
+of the CA data folder and of its files as a first installation does, without the warning, and leaves
+the service stopped. Any other upgrade leaves the rights as they are.
 
 `msiexec /x` removes the programs, the `PATH` entry, the service, its event source and the task. No
 installation, upgrade, clean install or uninstallation removes the CA directory or the files in it. The installer and `simple-ca service windows install` register an equivalent service and
@@ -101,7 +109,9 @@ with `simple-ca service windows install` after `msiexec /x`.
    The arguments after `--` are those of `simple-ca serve`, and replace its default ones, as in
    `simple-ca service windows install -- --address 0.0.0.0 --port 8443 --webui --tls-cert CERT_FILE
    --tls-key KEY_FILE --tls-key-password-file PASSWORD_FILE`. The files of the certificate and of
-   the key must be readable by the account of the service.
+   the key must be readable by the account of the service. `--ca-dir` is not an argument after
+   `--`: it is given before it, or as `CADIR` of the installer, so that the CRLs of the served CA
+   are made daily.
 
 `install` stops before registering anything when `simple-ca.exe` is not found, the CA directory has
 no CA, a password file is missing, or the service exists; it removes what it registered when a step

@@ -189,6 +189,47 @@ func TestMLDSAAccountKeyRefused(t *testing.T) {
 	}
 }
 
+// The algorithm, then the kty of the key, are checked before a key is built: the AKP key here does
+// not parse.
+func TestKeyRefusedBeforeItIsBuilt(t *testing.T) {
+	caDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(caDir, simpleca.ConfigFile), []byte(`{"acme": {"domains": ["example.com"]}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := cert.MakeCA(caDir, "Test CA", 3650, "", "", "ec"); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(testMux(NewServer(), caDir))
+	defer srv.Close()
+	b64 := base64.RawURLEncoding.EncodeToString
+	for alg, problem := range map[string]string{"ML-DSA-65": "badSignatureAlgorithm", "RS256": "badPublicKey"} {
+		resp, err := http.Head(srv.URL + "/acme/new-nonce")
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		protected, err := json.Marshal(map[string]any{"alg": alg, "nonce": resp.Header.Get("Replay-Nonce"),
+			"url": srv.URL + "/acme/new-account", "jwk": map[string]string{"kty": "AKP", "alg": "ML-DSA-65", "pub": "AAAA"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		jws, err := json.Marshal(map[string]string{"protected": b64(protected), "payload": b64([]byte("{}")), "signature": "AAAA"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp, err = http.Post(srv.URL+"/acme/new-account", "application/jose+json", bytes.NewReader(jws))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var answer map[string]any
+		json.NewDecoder(resp.Body).Decode(&answer)
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusBadRequest || answer["type"] != "urn:ietf:params:acme:error:"+problem {
+			t.Errorf("new-account with %s and an AKP key: %d %v, want %s", alg, resp.StatusCode, answer, problem)
+		}
+	}
+}
+
 func TestAccountsAndOrders(t *testing.T) {
 	caDir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(caDir, simpleca.ConfigFile), []byte(`{"acme": {"domains": ["example.com"]}}`), 0o644); err != nil {

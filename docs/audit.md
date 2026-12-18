@@ -61,7 +61,7 @@ form. A record never holds a token, a setup code, an ID token, a key or a passwo
 | `secret.create` | `name`, `valid`, the validity of its code, `networks`, the clients the code is used from, empty for any (see [One-time secrets](secrets.md)) |
 | `secret.get` | `name`, the secret shown to the holder of its code; `via` is `api` or `form` |
 | `secret.revoke` | `name` |
-| `auth.refused` | `route`, `reason`: a token, setup code or ID token refused with `401`, or a request without one |
+| `auth.refused` | `route`, `reason`: a token, setup code or ID token refused with `401`, or a request without one; each cut to 256 bytes, followed by `...` |
 | `auth.held` | `wait`: the client is held back, see [Refused credentials](signing-api.md#refused-credentials) |
 
 A record is written once the change is made. A refused request writes no record, unless it is an

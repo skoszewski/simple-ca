@@ -892,9 +892,10 @@ func signingToken(db *tokens.TokensDB, caDir string, caCert *x509.Certificate, t
 	return name, tok, nil
 }
 
-// checkSigningToken refuses with the error signingToken gives a token that does not sign with the
-// scope as the CA in caDir, used from client, without the locks the signing takes.
-func checkSigningToken(caDir, token string, client netip.Addr, scope string) error {
+// checkSigningToken refuses with the error signingToken gives a token, or with setupCodes a setup
+// code, that does not sign with the scope as the CA in caDir, used from client, without the locks
+// the signing takes.
+func checkSigningToken(caDir, token string, client netip.Addr, setupCodes bool, scope string) error {
 	caCert, err := simpleca.LoadCert(filepath.Join(caDir, "ca_cert.pem"))
 	if err != nil {
 		return err
@@ -903,7 +904,7 @@ func checkSigningToken(caDir, token string, client netip.Addr, scope string) err
 	if err != nil {
 		return err
 	}
-	_, _, err = signingToken(db, caDir, caCert, token, client, false, scope)
+	_, _, err = signingToken(db, caDir, caCert, token, client, setupCodes, scope)
 	return err
 }
 
@@ -1197,7 +1198,7 @@ func apiSign(w http.ResponseWriter, r *http.Request, caDir string, signCA bool) 
 			if !ok {
 				return apiErr(http.StatusUnauthorized, "a bearer token is required")
 			}
-			if err := checkSigningToken(caDir, token, client, scope); err != nil {
+			if err := checkSigningToken(caDir, token, client, false, scope); err != nil {
 				return err
 			}
 			if err := decode(); err != nil {
@@ -1523,6 +1524,10 @@ func signPage(w http.ResponseWriter, r *http.Request, caDir, path string) {
 		err := guard.attempt(w, r, caDir, func() (err error) {
 			if token == "" {
 				return apiErr(http.StatusUnauthorized, "a token or a setup code is required")
+			}
+			// The token is checked before the locks of the signing, and again under them.
+			if err := checkSigningToken(caDir, token, client, true, "sign"); err != nil {
+				return err
 			}
 			crt, _, fileName, err = signWithToken(caDir, token, client, []byte(page.CSR), page.Type, "", 0, nil, nil, true)
 			return err

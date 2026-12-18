@@ -567,6 +567,13 @@ func (c *Client) configured(w http.ResponseWriter) ([]simpleca.OIDCConfig, bool)
 	return all, err == nil && len(all) > 0
 }
 
+// Configured reports whether the sign-in is on, and answers as the routes of the sign-in do when
+// it is not.
+func (c *Client) Configured(w http.ResponseWriter) bool {
+	_, ok := c.configured(w)
+	return ok
+}
+
 // providerSettings returns the settings of the provider oc for a client: its id, provider type,
 // vendor and label, the client and endpoints of the pages, and, of a provider with a client for
 // request-cert, the settings of that client.
@@ -671,58 +678,6 @@ func failer(w http.ResponseWriter, message string) func(error) {
 	}
 }
 
-// signedIn is the user of a checked ID token: the token, the user claim, the name the user gets
-// in a CA, the profile of the user and simple-ca.json.
-type signedIn struct {
-	token   *idToken
-	user    string
-	name    string
-	profile *oidcProfile
-	cfg     *simpleca.Config
-}
-
-// signIn checks the ID token raw for the client of r, issued for one of clientIDs and with a
-// nonce when needNonce, and returns its user with the profile of oidc-users.json the user gets.
-func (c *Client) signIn(w http.ResponseWriter, r *http.Request, oc simpleca.OIDCConfig, raw string, clientIDs []string,
-	needNonce bool) (*signedIn, error) {
-	var t *idToken
-	err := Attempt(w, r, c.rootDir, func() (err error) {
-		t, err = c.checkIDToken(oc, raw, clientIDs, needNonce)
-		return err
-	})
-	if err != nil {
-		return nil, err
-	}
-	users := claimValues(t.claims, oc.UserClaim, t.clientID)
-	if len(users) == 0 || users[0] == "" {
-		claimNames := make([]string, len(oc.UserClaim))
-		for i, p := range oc.UserClaim {
-			claimNames[i] = strconv.Quote(p)
-		}
-		return nil, StatusError(http.StatusForbidden, "the ID token has no user claim %s", strings.Join(claimNames, " or "))
-	}
-	user := users[0]
-	groups := claimValues(t.claims, oc.GroupsClaim, t.clientID)
-	if names, ok := t.claims["_claim_names"].(map[string]any); ok && names["groups"] != nil && len(groups) == 0 {
-		slog.Warn("oidc.groups", "user", user, "message", "the ID token has too many groups to hold them; "+
-			"the user is matched by none")
-	}
-	roles := claimValues(t.claims, oc.RolesClaim, t.clientID)
-	cfg, err := simpleca.LoadConfig(c.rootDir)
-	if err != nil {
-		return nil, err
-	}
-	profile := loadOIDCUsers(c.rootDir, cfg).profileFor(user, groups, roles)
-	if profile == nil {
-		return nil, StatusError(http.StatusForbidden, "no profile of %s is given to %q", UsersFile, user)
-	}
-	name := strings.Trim(oidcNameRE.ReplaceAllString(strings.ToLower(user), "-"), "-")
-	if !simpleca.KebabCaseRE.MatchString(name) {
-		return nil, StatusError(http.StatusForbidden, "the user %q makes no token name", user)
-	}
-	return &signedIn{token: t, user: user, name: name, profile: profile, cfg: cfg}, nil
-}
-
 // APIToken answers POST /api/oidc-token: it exchanges an ID token for a token of its user's
 // profile. An ID token of the client of the pages gives the token of the profile; one of the
 // client of request-cert, of a profile that gives a certificate, gives the token NAME-cli of the
@@ -764,72 +719,107 @@ func (c *Client) APIToken(w http.ResponseWriter, r *http.Request) {
 	if oc.CLIClientID != "" {
 		clientIDs = append(clientIDs, oc.CLIClientID)
 	}
-	s, err := c.signIn(w, r, oc, strings.TrimSpace(req.IDToken), clientIDs, false)
-	if err != nil {
-		fail(err)
-		return
-	}
-	user, name, profile := s.user, s.name, s.profile
-	cli := s.token.clientID == oc.CLIClientID
-	switch {
-	case !cli && !strings.HasPrefix(s.token.useKey, "nonce:"):
-		fail(StatusError(http.StatusUnauthorized, "invalid ID token: no nonce"))
-		return
-	case cli && (req.Replace || req.Reuse):
-		fail(StatusError(http.StatusBadRequest, "the token of request-cert is replaced without replace or reuse"))
-		return
-	case cli && !profile.givesCertificate():
-		fail(StatusError(http.StatusForbidden, "the profile %s of %q gives no certificate", profile.Name, user))
-		return
-	}
-	if cli {
-		name += "-cli"
-	}
-	tok, caKey, err := profile.prepare(c.rootDir, s.cfg, name, cli)
-	if err != nil {
-		fail(fmt.Errorf("profile %s: %w", profile.Name, err))
-		return
-	}
-	if !tok.ClientAllowed(client) {
-		fail(StatusError(http.StatusForbidden, "the token of %q is not used from %s", user, client))
-		return
-	}
-	sub, _ := s.token.claims["sub"].(string)
-	tok.OIDC = &tokens.TokenOIDC{Provider: oc.ID, Issuer: oc.Issuer, Subject: sub, User: user}
-	if profile.givesCertificate() {
-		tok.OIDC.Profile = profile.Name
-		tok.OIDC.Email, tok.OIDC.Name = certIdentity(oc, s.token)
-	}
-	dir := filepath.Join(c.rootDir, profile.CA)
+	var (
+		t               *idToken
+		profile         *oidcProfile
+		user, name, dir string
+		given           *tokens.APIToken
+		jwt, action     string
+		conflict        map[string]any
+	)
+	// The whole sign-in is one attempt of the guard: only a token given forgets the refusals.
+	err := Attempt(w, r, c.rootDir, func() (err error) {
+		if t, err = c.checkIDToken(oc, strings.TrimSpace(req.IDToken), clientIDs, false); err != nil {
+			return err
+		}
+		users := claimValues(t.claims, oc.UserClaim, t.clientID)
+		if len(users) == 0 || users[0] == "" {
+			claimNames := make([]string, len(oc.UserClaim))
+			for i, p := range oc.UserClaim {
+				claimNames[i] = strconv.Quote(p)
+			}
+			return StatusError(http.StatusForbidden, "the ID token has no user claim %s", strings.Join(claimNames, " or "))
+		}
+		user = users[0]
+		groups := claimValues(t.claims, oc.GroupsClaim, t.clientID)
+		if names, ok := t.claims["_claim_names"].(map[string]any); ok && names["groups"] != nil && len(groups) == 0 {
+			slog.Warn("oidc.groups", "user", user, "message", "the ID token has too many groups to hold them; "+
+				"the user is matched by none")
+		}
+		roles := claimValues(t.claims, oc.RolesClaim, t.clientID)
+		cfg, err := simpleca.LoadConfig(c.rootDir)
+		if err != nil {
+			return err
+		}
+		if profile = loadOIDCUsers(c.rootDir, cfg).profileFor(user, groups, roles); profile == nil {
+			return StatusError(http.StatusForbidden, "no profile of %s is given to %q", UsersFile, user)
+		}
+		name = strings.Trim(oidcNameRE.ReplaceAllString(strings.ToLower(user), "-"), "-")
+		if !simpleca.KebabCaseRE.MatchString(name) {
+			return StatusError(http.StatusForbidden, "the user %q makes no token name", user)
+		}
+		cli := t.clientID == oc.CLIClientID
+		switch {
+		case !cli && !strings.HasPrefix(t.useKey, "nonce:"):
+			return StatusError(http.StatusUnauthorized, "invalid ID token: no nonce")
+		case cli && (req.Replace || req.Reuse):
+			return StatusError(http.StatusBadRequest, "the token of request-cert is replaced without replace or reuse")
+		case cli && !profile.givesCertificate():
+			return StatusError(http.StatusForbidden, "the profile %s of %q gives no certificate", profile.Name, user)
+		}
+		if cli {
+			name += "-cli"
+		}
+		tok, caKey, err := profile.prepare(c.rootDir, cfg, name, cli)
+		if err != nil {
+			return fmt.Errorf("profile %s: %w", profile.Name, err)
+		}
+		if !tok.ClientAllowed(client) {
+			return StatusError(http.StatusForbidden, "the token of %q is not used from %s", user, client)
+		}
+		sub, _ := t.claims["sub"].(string)
+		tok.OIDC = &tokens.TokenOIDC{Provider: oc.ID, Issuer: oc.Issuer, Subject: sub, User: user}
+		if profile.givesCertificate() {
+			tok.OIDC.Profile = profile.Name
+			tok.OIDC.Email, tok.OIDC.Name = certIdentity(oc, t)
+		}
+		dir = filepath.Join(c.rootDir, profile.CA)
 
-	// Without replace or reuse, an active token of the user is reported instead.
-	db, err := tokens.LoadTokens(dir)
-	if err != nil {
-		fail(err)
-		return
-	}
-	if old, ok := db.Tokens[name]; !cli && ok && old.OwnedBy(tok.OIDC) && old.Active(time.Now()) && !req.Replace && !req.Reuse {
-		Reply(w, http.StatusConflict, map[string]any{"error": "the token " + name + " of this user is active",
-			"active": map[string]any{"ca": profile.CA, "name": name, "issued": old.Issued, "expires": old.Expires}})
-		return
-	}
-	if !c.use(s.token) {
-		fail(StatusError(http.StatusUnauthorized, "invalid ID token: it has been used"))
-		return
-	}
-	jwt, given, err := oidcToken(dir, name, tok, caKey, req.Replace || cli, req.Reuse)
-	if err != nil {
-		fail(err)
-		return
-	}
-	action := "made"
+		// Without replace or reuse, an active token of the user is reported instead.
+		db, err := tokens.LoadTokens(dir)
+		if err != nil {
+			return err
+		}
+		if old, ok := db.Tokens[name]; !cli && ok && old.OwnedBy(tok.OIDC) && old.Active(time.Now()) && !req.Replace && !req.Reuse {
+			conflict = map[string]any{"error": "the token " + name + " of this user is active",
+				"active": map[string]any{"ca": profile.CA, "name": name, "issued": old.Issued, "expires": old.Expires}}
+			return StatusError(http.StatusConflict, "the token %s of this user is active", name)
+		}
+		if !c.use(t) {
+			return StatusError(http.StatusUnauthorized, "invalid ID token: it has been used")
+		}
+		if jwt, given, err = oidcToken(dir, name, tok, caKey, req.Replace || cli, req.Reuse); err != nil {
+			return err
+		}
+		switch {
+		case given != tok:
+			action = "reused"
+		case req.Replace || cli:
+			action = "replaced"
+		default:
+			action = "made"
+		}
+		return nil
+	})
 	switch {
-	case given != tok:
-		action = "reused"
-	case req.Replace || cli:
-		action = "replaced"
+	case conflict != nil:
+		Reply(w, http.StatusConflict, conflict)
+		return
+	case err != nil:
+		fail(err)
+		return
 	}
-	simpleca.Audit(dir, "token.oidc", "name", name, "user", user, "provider", oc.ID, "issuer", oc.Issuer, "client_id", s.token.clientID,
+	simpleca.Audit(dir, "token.oidc", "name", name, "user", user, "provider", oc.ID, "issuer", oc.Issuer, "client_id", t.clientID,
 		"profile", profile.Name, "action", action, "via", "oidc", "actor", user, "client", client.String())
 	answer := map[string]any{"ca": profile.CA, "name": name, "token": jwt, "scopes": given.Scopes, "user": user}
 	if profile.givesCertificate() {
@@ -1031,8 +1021,12 @@ func (c *Client) APISelfCert(w http.ResponseWriter, r *http.Request) {
 	Reply(w, http.StatusOK, answer)
 }
 
-// CallbackPage serves the redirect URI page of the sign-in.
+// CallbackPage serves the redirect URI page of the sign-in, which is not found while the sign-in
+// is off.
 func (c *Client) CallbackPage(w http.ResponseWriter, r *http.Request) {
+	if _, ok := c.configured(w); !ok {
+		return
+	}
 	caCert, err := simpleca.LoadCert(filepath.Join(c.rootDir, "ca_cert.pem"))
 	if err != nil {
 		slog.Error("serve.error", "path", r.URL.Path, "error", err.Error())

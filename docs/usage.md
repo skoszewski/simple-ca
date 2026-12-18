@@ -322,8 +322,8 @@ underscores replaced by one `_`, without a leading or trailing `_`: `web.csr` is
 `web_cert.pem` and `my web.v2.csr` as `my_web_v2_cert.pem`. The newest certificate of a name
 replaces the file of the one before it, which `certificates-db.json` still lists and
 [`newcerts`](directory-layout.md#certificate-database) still holds. A request file that gives
-no name, such as `+.csr`, is an error, and so is one named `ca`, whose file would be the CA
-certificate. `--type` defaults to `server`, and `--days` to `days.cert` of `simple-ca.json`, 365
+no name, such as `+.csr`, is an error, and so is one named `ca`, in any letter case, whose file
+would be the CA certificate. `--type` defaults to `server`, and `--days` to `days.cert` of `simple-ca.json`, 365
 without it.
 
 The certificate is shown, with the fields of [cert show](#ca-show-and-cert-show), and
@@ -377,7 +377,8 @@ database converted from `openssl ca` may hold, are listed in the CRL as well.
 `crl create` writes `crl.pem` of the CA in the CA directory, listing every revoked certificate,
 with the next CRL number, and adds the CRL to `crl-db.json`. It also writes the CRL and the CA
 certificate in DER, `crl.crl` and `ca_cert.crt`. `--days` defaults to `days.crl` of
-`simple-ca.json`, 30 without it. With `--all`, it
+`simple-ca.json`, 30 without it; the value `days` of a [context](#contexts), that of
+certificates, does not apply to it. With `--all`, it
 writes the CRLs of the root CA of the CA directory and of each of its issuing CAs whose key is
 there; a CA that fails does not stop the others, and the command then fails.
 

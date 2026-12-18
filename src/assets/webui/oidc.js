@@ -90,12 +90,12 @@ async function oidcCallback() {
   };
   const query = new URLSearchParams(location.search);
   history.replaceState(null, "", location.pathname);
-  if (query.get("error")) {
-    fail("The provider refused the sign-in: " + (query.get("error_description") || query.get("error")));
+  if (!flow || query.get("state") !== flow.state || !(query.get("error") || query.get("code"))) {
+    fail("This sign-in was not started on this browser tab; start it again.");
     return;
   }
-  if (!flow || query.get("state") !== flow.state || !query.get("code")) {
-    fail("This sign-in was not started on this browser tab; start it again.");
+  if (query.get("error")) {
+    fail("The provider refused the sign-in: " + (query.get("error_description") || query.get("error")));
     return;
   }
   const settings = (await ssoProviders()).find((provider) => provider.id === flow.provider);

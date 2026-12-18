@@ -315,13 +315,14 @@ func IssueCA(caDir, cn string, days, pathLen int, pub any) (*x509.Certificate, e
 
 // CertFile returns the file of the certificate the name gives, NAME_cert.pem, each run of
 // characters besides letters, digits, - and _ in name as one _; a name that gives no file name,
-// or gives ca_cert.pem, the file of the CA certificate, is an error.
+// or gives ca_cert.pem, the file of the CA certificate, in any letter case, as a file system that
+// ignores it takes CA_cert.pem for ca_cert.pem, is an error.
 func CertFile(name string) (string, error) {
 	clean := strings.Trim(FileNameRE.ReplaceAllString(strings.TrimSpace(name), "_"), "_")
 	switch {
 	case clean == "":
 		return "", fmt.Errorf("%q gives no file name: it needs a letter or a digit", name)
-	case clean == "ca":
+	case strings.EqualFold(clean, "ca"):
 		return "", errors.New("the name ca gives ca_cert.pem, the file of the CA certificate")
 	}
 	return clean + "_cert.pem", nil

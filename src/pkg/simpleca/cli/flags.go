@@ -176,9 +176,18 @@ func applyContext(fs *flag.FlagSet) error {
 	}
 	given := map[string]bool{}
 	fs.Visit(func(f *flag.Flag) { given[f.Name] = true })
+	// --host and --network give the clients of a token together: either on the line leaves out the
+	// values of both, as it replaces hosts and networks of the tokens section.
+	if given["host"] || given["network"] {
+		given["host"], given["network"] = true, true
+	}
 	for _, key := range slices.Sorted(maps.Keys(values)) {
 		name := strings.ReplaceAll(key, "_", "-")
 		if name == "ca-dir" || given[name] || fs.Lookup(name) == nil {
+			continue
+		}
+		// The days of a context are those of certificates: a CRL is valid for --days, else days.crl.
+		if name == "days" && fs.Name() == Program+" crl create" {
 			continue
 		}
 		for _, value := range values[key] {

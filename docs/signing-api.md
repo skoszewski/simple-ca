@@ -292,8 +292,10 @@ tokens cannot be signed there.
 A signed-in token can give new tokens the scope `sign` and its own scopes, but no others: a token
 with only `tokens` can create `sign` and `tokens` tokens, but not `certs` tokens. A token with the
 scope `*` can give every scope, `*` and `sign-ca` included. It can renew, revoke and remove only tokens whose
-scopes it has, apart from `sign`; removing all expired and revoked tokens skips the others. Make
-the first token with `token create` on the CA host:
+scopes it has, apart from `sign`; removing all expired and revoked tokens skips the others. A token
+of the scope `self-cert` is renewed only by a token of the same OIDC user, whatever the scopes of
+the signed-in token, since the new JWT gets the certificates of that user. Make the first token
+with `token create` on the CA host:
 
 ```sh
 simple-ca token create --ca-dir /etc/simple-ca --valid 720h --scope tokens admin
@@ -440,7 +442,8 @@ The API takes no defaults, as `cert sign` takes them from its options:
 - `type` - the certificate type, one of the types the token allows;
 - `name` - the name of the certificate file, as `cert sign` takes the name of the request file:
   each run of characters other than letters, digits, hyphens and underscores becomes one `_`, so
-  `web` is stored as `web_cert.pem`; the name `ca`, whose file is the CA certificate, is refused;
+  `web` is stored as `web_cert.pem`; the name `ca`, in any letter case, whose file is the CA
+  certificate, is refused;
 - `days` - the validity in days, which must not end after the CA certificate;
 - `ku` and `eku` - key usages and extended key usages, each one of those of the type: a token
   adds no usages to its types; either may be left out.
@@ -473,8 +476,8 @@ certificate of the name, as the [directory layout](directory-layout.md) describe
 `{"error": "..."}` with one of these statuses:
 
 - `400 Bad Request` - a malformed body or request, a field missing, a name that gives no file
-  name or is `ca`, a key usage or extended key usage that is not one, a subject with a control
-  character, or a validity that ends after the CA certificate;
+  name or is `ca` in any letter case, a key usage or extended key usage that is not one, a
+  subject with a control character, or a validity that ends after the CA certificate;
 - `401 Unauthorized` - the token is missing, belongs to another CA, which the error names, or is
   revoked, expired or unknown (as the old JWT of a renewed token is); a request without a token is
   recorded as `auth.refused` in the [audit log](audit.md) and counted, as a refused token is;
@@ -661,7 +664,9 @@ refusal. A request whose credential is valid but refused with another status, su
 `403 Forbidden` for a scope, a client or a name the token does not allow, neither counts nor
 forgets; neither does a token that `/api/token-describe` describes as expired, revoked, renewed or
 removed. The count is kept in memory and starts again with `serve`. Behind a reverse proxy, name
-it with `--trusted-proxy`, or every client counts as the proxy.
+it with `--trusted-proxy`, or every client counts as the proxy. A browser request from another
+origin is [refused](serve.md) before its credential is looked at, so no other website can make
+refusals count for its visitors.
 
 ## Signing form
 

@@ -132,7 +132,7 @@ func runHTTPServer(ctx context.Context, handler http.Handler, address string, po
 			}
 			sw := &statusWriter{ResponseWriter: w, status: http.StatusOK}
 			handler.ServeHTTP(sw, r)
-			slog.Info("http.request", "method", r.Method, "path", r.URL.Path, "status", sw.status,
+			slog.Info("http.request", "method", r.Method, "path", clipValue(r.URL.Path), "status", sw.status,
 				"client", clientAddr(r).String())
 		})}
 	if tlsCert != "" {
@@ -542,8 +542,12 @@ func newServeMux(rootDir string, webui bool) *serveMux {
 	mux.HandleFunc("POST /api/oidc-token", oidcClient.APIToken)
 	mux.HandleFunc("POST /api/self-cert", oidcClient.APISelfCert)
 	mux.HandleFunc("GET "+oidc.CallbackPath, oidcClient.CallbackPage)
-	// The page of the user certificate of the OIDC user signed in.
+	// The page of the user certificate of the OIDC user signed in, not found while the sign-in is
+	// off.
 	mux.HandleFunc("GET /self-cert", func(w http.ResponseWriter, r *http.Request) {
+		if !oidcClient.Configured(w) {
+			return
+		}
 		caCert, err := simpleca.LoadCert(filepath.Join(rootDir, "ca_cert.pem"))
 		if err != nil {
 			slog.Error("serve.error", "path", r.URL.Path, "error", err.Error())
@@ -707,6 +711,19 @@ func newServeMux(rootDir string, webui bool) *serveMux {
 type serveMux struct {
 	*http.ServeMux
 	acme *acme.Server
+}
+
+// crossOrigin refuses the requests a browser sends from another origin, other than the safe
+// methods.
+var crossOrigin http.CrossOriginProtection
+
+// ServeHTTP serves r unless crossOrigin refuses it, before any route or the guard sees it.
+func (s *serveMux) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if err := crossOrigin.Check(r); err != nil {
+		http.Error(w, err.Error(), http.StatusForbidden)
+		return
+	}
+	s.ServeMux.ServeHTTP(w, r)
 }
 
 // init sets the hooks of the ACME server and the OIDC sign-in.

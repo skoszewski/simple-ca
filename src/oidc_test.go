@@ -19,6 +19,7 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"testing"
@@ -282,6 +283,35 @@ func TestOIDC(t *testing.T) {
 	}
 	if status, _ := signIn(idToken("k1", key1, user("henry@example.com", nil))); status != http.StatusConflict {
 		t.Errorf("sign-in of henry, whose token name is taken: %d, want 409", status)
+	}
+
+	// Only a token given forgets the refusals: a sign-in refused after its ID token passed neither
+	// counts nor forgets.
+	freshGuard(t, 100)
+	refusals := func() int {
+		guard.mu.Lock()
+		defer guard.mu.Unlock()
+		if f := guard.clients[guardKey(netip.MustParseAddr("127.0.0.1"))]; f != nil {
+			return f.count
+		}
+		return 0
+	}
+	signIn(idToken("k1", stranger, user("alice@example.com", nil)))
+	erin := idToken("k1", key1, user("erin@example.com", map[string]any{"roles": []string{"other"}}))
+	for range 2 {
+		if status, _ := signIn(erin); status != http.StatusForbidden {
+			t.Errorf("sign-in of erin without a profile: %d, want 403", status)
+		}
+	}
+	signIn(idToken("k1", key1, user("henry@example.com", nil)))
+	if n := refusals(); n != 1 {
+		t.Errorf("refusals after a forged ID token and refused sign-ins: %d, want 1", n)
+	}
+	if status, _ := signIn(idToken("k1", key1, user("ivan@example.com", map[string]any{"roles": []string{"web-signer"}}))); status != http.StatusOK {
+		t.Errorf("sign-in of ivan: %d, want 200", status)
+	}
+	if n := refusals(); n != 0 {
+		t.Errorf("refusals after a sign-in: %d, want 0", n)
 	}
 
 	// Invalid ID tokens.

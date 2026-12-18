@@ -75,8 +75,14 @@ starting with `time=` and `event=`: the start, with the version, the root CA, th
 whether requests are logged, a `serve.page` record for each page with its URL, warnings, errors,
 the audit records, the stop, `serve.stop` with the root CA and the signal as its `cause`, and, with `--request-log` or `serve.request_log` of
 [simple-ca.json](configuration.md), an `http.request` record of each request with its method,
-path, status and client. The log goes to the systemd journal when `serve` runs under systemd,
-else to the standard error; the audit records also go to the audit log.
+path, cut to 256 bytes followed by `...`, status and client. The log goes to the systemd journal
+when `serve` runs under systemd, else to the standard error; the audit records also go to the audit
+log.
+
+`serve` answers a request of a browser from another origin that is not a `GET`, `HEAD` or `OPTIONS`
+with `403 Forbidden`, before anything else: one with a `Sec-Fetch-Site` header other than
+`same-origin` or `none`, or without it, one whose `Origin` header names another host. Clients that
+are not browsers send neither header.
 
 ```text
 time=2026-11-03T21:07:02.529Z event=serve.start version=v1.9.0 root=/etc/simple-ca origin=http://127.0.0.1:8080 request_log=true

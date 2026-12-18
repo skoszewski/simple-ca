@@ -490,6 +490,14 @@ func (s *webuiServer) tokenAPI(w http.ResponseWriter, r *http.Request) {
 			fmt.Sprintf("your token cannot manage %q: it has a scope your token does not have", req.Name))
 		return
 	}
+	// A renewal hands the new JWT to the token renewing, and a token of self-cert gets certificates
+	// naming its OIDC user, so it is renewed for that user alone, also by a token of the scope *.
+	if t, ok := db.Tokens[req.Name]; ok && r.URL.Path == "/api/tokens/renew" && slices.Contains(t.Scopes, tokens.SelfCert) &&
+		(s.userToken.OIDC == nil || !t.OwnedBy(s.userToken.OIDC)) {
+		webuiFail(w, http.StatusForbidden,
+			fmt.Sprintf("your token cannot renew %q: it gets the certificates of its OIDC user, who signs in for a new one", req.Name))
+		return
+	}
 	// A token created or renewed with a setup code gets the code in place of its JWT.
 	var setupValid time.Duration
 	if req.OTC {

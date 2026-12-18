@@ -220,6 +220,16 @@ func Add(caDir, name string, value []byte, valid time.Duration, clients []string
 	return code, nil
 }
 
+// holds reports whether db has a secret of the one-time code of the SHA-256 hash.
+func (db *SecretsDB) holds(hash string) bool {
+	for _, s := range db.Secrets {
+		if s.Code == hash {
+			return true
+		}
+	}
+	return false
+}
+
 // Take finds the secret of the one-time code among those of the root CA in rootDir and its issuing
 // CAs, taken from the address client, removes it, and returns the ID of its CA, its name and its
 // value. It refuses an unknown or used code with ErrUnknown, an expired one with ErrExpired, and a
@@ -232,8 +242,17 @@ func Take(rootDir, code string, client netip.Addr) (caID, name string, value []b
 		if !simpleca.FileExists(filepath.Join(dir, SecretsFile)) {
 			continue
 		}
+		// The secrets are read before their file is locked, which the code of one of them alone
+		// needs.
+		db, err := Load(dir)
+		if err != nil {
+			return id, "", nil, err
+		}
+		if !db.holds(hash) {
+			continue
+		}
 		expired := false
-		err := Update(dir, func(db *SecretsDB) error {
+		err = Update(dir, func(db *SecretsDB) error {
 			for n, s := range db.Secrets {
 				if s.Code != hash {
 					continue

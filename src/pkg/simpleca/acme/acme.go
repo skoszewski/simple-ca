@@ -367,8 +367,9 @@ func (ca *acmeCA) json(w http.ResponseWriter, status int, v any) {
 	json.NewEncoder(w).Encode(v)
 }
 
-// acmeAlgorithms are the JWS algorithms of the requests of ACME clients.
-var acmeAlgorithms = []string{"RS256", "ES256", "ES384", "ES512", "EdDSA"}
+// acmeAlgorithms are the JWS algorithms of the requests of ACME clients, each with the kty of the
+// keys that sign it.
+var acmeAlgorithms = map[string]string{"RS256": "RSA", "ES256": "EC", "ES384": "EC", "ES512": "EC", "EdDSA": "OKP"}
 
 // verify reads and verifies the JWS of the ACME request r: its URL, its nonce, and its signature
 // of one of acmeAlgorithms by the key of an account, or by the key it carries when jwkAllowed.
@@ -407,6 +408,10 @@ func (ca *acmeCA) verify(r *http.Request, jwkAllowed bool) (*acmeRequest, error)
 	if !ca.useNonce(header.Nonce) {
 		return nil, problem(http.StatusBadRequest, "badNonce", "invalid or used nonce")
 	}
+	kty, ok := acmeAlgorithms[header.Alg]
+	if !ok {
+		return nil, problem(http.StatusBadRequest, "badSignatureAlgorithm", "%v %q", jose.ErrUnsupportedAlg, header.Alg)
+	}
 
 	req := &acmeRequest{payload: payload}
 	switch {
@@ -430,15 +435,17 @@ func (ca *acmeCA) verify(r *http.Request, jwkAllowed bool) (*acmeRequest, error)
 		}
 	case header.JWK != nil && header.Kid == "" && jwkAllowed:
 		req.jwk = header.JWK
+		// A key of another kty is refused before it is built.
+		var jwk struct{ Kty string }
+		if err := json.Unmarshal(header.JWK, &jwk); err != nil || jwk.Kty != kty {
+			return nil, problem(http.StatusBadRequest, "badPublicKey", "a key of kty %q does not sign %s", jwk.Kty, header.Alg)
+		}
 		req.key, req.thumbprint, err = jose.ParseJWK(header.JWK)
 		if err != nil {
 			return nil, problem(http.StatusBadRequest, "badPublicKey", "%v", err)
 		}
 	default:
 		return nil, problem(http.StatusBadRequest, "malformed", "the request must have either kid or, for this resource, jwk")
-	}
-	if !slices.Contains(acmeAlgorithms, header.Alg) {
-		return nil, problem(http.StatusBadRequest, "badSignatureAlgorithm", "%v %q", jose.ErrUnsupportedAlg, header.Alg)
 	}
 	if err := jose.VerifyJWS(header.Alg, req.key, []byte(jws.Protected+"."+jws.Payload), sig); err != nil {
 		if errors.Is(err, jose.ErrUnsupportedAlg) {

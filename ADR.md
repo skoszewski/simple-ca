@@ -428,6 +428,12 @@ than requests sent in turn. A request without a credential counts as a refusal, 
 audited as one and would otherwise fill the audit log unhindered; the pages ask for the token
 before they call their API, so opening one counts nothing.
 
+A browser sends a form to another origin without asking, so a page of any site could make refusals
+count against the address of the person who visits it. `serve` therefore refuses a request of
+another origin that is not a `GET`, `HEAD` or `OPTIONS` before any route or the guard, with
+`http.CrossOriginProtection`. A client that is not a browser sends neither `Origin` nor
+`Sec-Fetch-Site`, and `serve` has no route that a page of another origin should call.
+
 The routes that take a JSON body check the content type, which reads nothing, then the guard and
 the token, and read the body for an accepted token alone, inside the guarded attempt. A body that
 is too large or malformed is not a refused credential, so it takes the attempt back and counts
@@ -1248,6 +1254,15 @@ the same script. Both use the layout `2006-01-02 15:04:05` followed by the short
 Token attributes carry their time apart from their text, so token describe and the setup code page
 share one list of attributes and still format the time each for its reader.
 
+## The CA runs in production on servers that only its administrators log in to
+
+Installations on macOS and Windows desktops are not meant for production use, and as such are out
+of the scope of security analysis. A Windows Server does not let regular users log in, so a CA on
+it assumes that only the Windows administrators and the PKI administrators log in. Anyone else who
+gains administrative rights can access any secret of the machine anyway. Of the Windows programs
+only the installer sets an access list on the CA directory; `ca create` and
+`service windows install` set none.
+
 ## The services of macOS and Windows are commands of simple-ca
 
 `simple-ca service macos` and `simple-ca service windows` install `serve` and the daily CRLs, so a
@@ -1303,6 +1318,13 @@ removed last it shares the component of the service with the new one. With that 
 version rules of Windows Installer apply to the installed programs, and `REINSTALLMODE=amus` turns
 them off: `simple-ca-trust.exe` has the same file version in every release. The CA directory is a
 permanent component, as Windows Installer otherwise removes it when it is empty.
+
+A first or clean installation runs `icacls` on the CA directory, since the folder may exist and hold
+files, and Windows Installer does not document what `PermissionEx` does then. Windows Installer has
+no search that tells whether a folder is empty, so the warning comes from a JScript custom action,
+which needs no compiler, unlike a DLL; VBScript is deprecated. The rights of the files are reset by
+a second function of the script, folder by folder, since `icacls /t` follows a junction, also with
+`/l`, and would rewrite the rights outside the CA directory.
 
 The installer is built on Windows alone, by `build.py msi` from the zip of `dist/`, so that the
 installer holds the programs of the archive, and Windows Installer validates it.

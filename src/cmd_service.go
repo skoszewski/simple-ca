@@ -116,6 +116,9 @@ func parseWindowsInstall(args []string) (windowsService, error) {
 	if *logDir != "" && *logMode != "file" {
 		return s, errors.New("--log-dir is for --log file")
 	}
+	if err := checkServeArguments(serveArguments); err != nil {
+		return s, err
+	}
 	program := *executable
 	if program != "" {
 		if program, err = exec.LookPath(program); err != nil {
@@ -164,6 +167,18 @@ func parseWindowsInstall(args []string) (windowsService, error) {
 		}
 	}
 	return s, nil
+}
+
+// checkServeArguments returns an error when args, the arguments of serve after --, name a CA
+// directory: serve would take it in place of that of the service, while the daily CRLs are made for
+// the latter alone.
+func checkServeArguments(args []string) error {
+	for _, arg := range args {
+		if name, _, _ := strings.Cut(strings.TrimLeft(arg, "-"), "="); strings.HasPrefix(arg, "-") && name == "ca-dir" {
+			return fmt.Errorf("%q after --: give the CA directory with --ca-dir before --, so that its CRLs are made daily", arg)
+		}
+	}
+	return nil
 }
 
 // runServiceWindowsInstall registers the service of serve and the task of the daily CRLs.

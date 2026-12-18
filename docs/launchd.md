@@ -76,8 +76,10 @@ sudo simple-ca-uninstall
    simple-ca service macos install
    ```
 
-   The arguments after `--` are those of `simple-ca serve`, and replace its default ones. To serve
-   HTTPS, with the certificate and the key, and the file of the password of an encrypted key:
+   The arguments after `--` are those of `simple-ca serve`, and replace its default ones;
+   `--ca-dir` is not one of them, and is given before `--`, so that the CRLs of the served CA are
+   made daily. To serve HTTPS, with the certificate and the key, and the file of the password of an
+   encrypted key:
 
    ```sh
    simple-ca service macos install -- --address 0.0.0.0 --port 8443 --webui \

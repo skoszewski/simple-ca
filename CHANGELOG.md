@@ -1,5 +1,35 @@
 # Changelog
 
+## 1.42.5
+
+fix: serve, token create, the certificate names and the service installs refuse or leave out what an
+attack surface analysis found them to accept, the OIDC sign-in, the throttle and the logs no longer
+let a client abuse them, a request no longer fails while a file it reads is replaced, and the
+Windows installer protects the CA data folder.
+
+- GET /oidc-callback and GET /self-cert of serve answer 404 while the OIDC sign-in is off.
+- The signing form of serve checks the token or setup code before it takes the locks of the signing.
+- serve locks secrets-db.json only for a one-time code that matches one of its secrets.
+- The tokens page renews a token of the scope self-cert for its own OIDC user alone; token renew on
+  the CA host renews any.
+- A --host or --network of token create on the command line leaves out the context values of both.
+- service macos install and service windows install refuse --ca-dir after --.
+- A certificate name that gives ca_cert.pem in any letter case, such as CA, is refused.
+- The days of a context no longer set the validity of a CRL, which days.crl or --days does.
+- The OIDC callback page shows the error of the provider only for a sign-in that the browser tab
+  started.
+- Only a token given by the OIDC sign-in forgets the refused attempts of a client, and a missing
+  nonce or a used ID token is counted and audited.
+- ACME refuses an unsupported algorithm, or a key of another kty, before it builds the key.
+- The route and reason of auth.refused and the path of http.request are cut to 256 bytes.
+- serve refuses with 403 a browser request of another origin that is not GET, HEAD or OPTIONS.
+- With simple-storage 0.2.2, reading a file that is replaced at the same time, such as
+  tokens-db.json during setup code exchanges, no longer fails with "symbolic link".
+- The Windows installer gives the CA data folder, on a first and on a clean installation, to SYSTEM,
+  Administrators and LocalService alone, resets the rights of what it holds, and warns on a first
+  installation when it is not empty.
+- build.py runs on a computer without git, where it failed at its start.
+
 ## 1.42.4
 
 update: the OIDC sign-in of serve is tested against HashiCorp Vault as the OIDC provider by the

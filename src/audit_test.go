@@ -24,6 +24,21 @@ import (
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca/tokens"
 )
 
+// A value a client chooses is cut in the log records, never within a character.
+func TestClipValue(t *testing.T) {
+	a := strings.Repeat("a", logValueMax-1)
+	for _, c := range [][2]string{
+		{"short", "short"},
+		{a + "a", a + "a"},
+		{a + "ab", a + "a..."},
+		{a + "\u0105", a + "..."},
+	} {
+		if got := clipValue(c[0]); got != c[1] {
+			t.Errorf("clipValue of %d bytes: %q, want %q", len(c[0]), got, c[1])
+		}
+	}
+}
+
 func TestAudit(t *testing.T) {
 	log.SetOutput(io.Discard)
 	t.Cleanup(func() { log.SetOutput(os.Stderr) })

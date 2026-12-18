@@ -83,7 +83,23 @@
                   ExeCommand="&quot;[SystemFolder]schtasks.exe&quot; /create /tn simple-ca-crl /sc daily /st 03:15 /ru system /f /tr &quot;\&quot;[INSTALLFOLDER]simple-ca.exe\&quot; crl create --all --ca-dir \&quot;[CADIR].\&quot;&quot;" />
     <CustomAction Id="DeleteCrlTask" Directory="SystemFolder" Execute="deferred" Impersonate="no" Return="ignore"
                   ExeCommand="&quot;[SystemFolder]schtasks.exe&quot; /delete /tn simple-ca-crl /f" />
+    <!-- The folder of the CA gets the rights of the administrators, the system and the service alone,
+         inherited by all it holds. CADIRNOTEMPTY: the folder already holds files. -->
+    <Binary Id="CaDirScript" SourceFile="$(sys.SOURCEFILEDIR)cadir.js" />
+    <CustomAction Id="CheckCaDir" BinaryRef="CaDirScript" JScriptCall="checkCaDir" Execute="immediate" Return="check" />
+    <CustomAction Id="ResetCaDir" Directory="SystemFolder" Execute="deferred" Impersonate="no" Return="check"
+                  ExeCommand="&quot;[SystemFolder]icacls.exe&quot; &quot;[CADIR].&quot; /reset" />
+    <CustomAction Id="ProtectCaDir" Directory="SystemFolder" Execute="deferred" Impersonate="no" Return="check"
+                  ExeCommand="&quot;[SystemFolder]icacls.exe&quot; &quot;[CADIR].&quot; /inheritance:r /grant:r *S-1-5-18:(OI)(CI)F *S-1-5-32-544:(OI)(CI)F *S-1-5-19:(OI)(CI)M" />
+    <SetProperty Id="ResetCaDirFiles" Value="[CADIR]" Before="ResetCaDirFiles" Sequence="execute"
+                 Condition="CADIRNOTEMPTY AND NOT Installed AND (NOT WIX_UPGRADE_DETECTED OR CLEANINSTALL)" />
+    <CustomAction Id="ResetCaDirFiles" BinaryRef="CaDirScript" JScriptCall="resetCaDirFiles" Execute="deferred"
+                  Impersonate="no" Return="check" />
     <InstallExecuteSequence>
+      <Custom Action="CheckCaDir" After="CostFinalize" Condition="NOT Installed AND (NOT WIX_UPGRADE_DETECTED OR CLEANINSTALL)" />
+      <Custom Action="ResetCaDir" After="CreateFolders" Condition="NOT Installed AND (NOT WIX_UPGRADE_DETECTED OR CLEANINSTALL)" />
+      <Custom Action="ProtectCaDir" After="ResetCaDir" Condition="NOT Installed AND (NOT WIX_UPGRADE_DETECTED OR CLEANINSTALL)" />
+      <Custom Action="ResetCaDirFiles" After="ProtectCaDir" Condition="CADIRNOTEMPTY AND NOT Installed AND (NOT WIX_UPGRADE_DETECTED OR CLEANINSTALL)" />
       <CreateFolders Condition="NOT WIX_UPGRADE_DETECTED OR CLEANINSTALL" />
       <WriteRegistryValues Condition="NOT WIX_UPGRADE_DETECTED OR CLEANINSTALL" />
       <WriteEnvironmentStrings Condition="NOT WIX_UPGRADE_DETECTED OR CLEANINSTALL" />
@@ -135,6 +151,24 @@
         <Control Id="ChangeFolder" Type="PushButton" X="20" Y="120" Width="56" Height="17" Text="!(loc.InstallDirDlgChange)" />
       </Dialog>
 
+      <Dialog Id="CaDirFilesDlg" Width="370" Height="270" Title="!(loc.InstallDirDlg_Title)">
+        <Control Id="Next" Type="PushButton" X="236" Y="243" Width="56" Height="17" Default="yes" Text="!(loc.WixUINext)" />
+        <Control Id="Back" Type="PushButton" X="180" Y="243" Width="56" Height="17" Text="!(loc.WixUIBack)" />
+        <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Cancel="yes" Text="!(loc.WixUICancel)">
+          <Publish Event="SpawnDialog" Value="CancelDlg" />
+        </Control>
+        <Control Id="Description" Type="Text" X="25" Y="23" Width="280" Height="15" Transparent="yes" NoPrefix="yes"
+                 Text="The CA data folder is not empty." />
+        <Control Id="Title" Type="Text" X="15" Y="6" Width="200" Height="15" Transparent="yes" NoPrefix="yes"
+                 Text="{\WixUI_Font_Title}Folder Contains Files" />
+        <Control Id="BannerBitmap" Type="Bitmap" X="0" Y="0" Width="370" Height="44" TabSkip="no" Text="!(loc.InstallDirDlgBannerBitmap)" />
+        <Control Id="BannerLine" Type="Line" X="0" Y="44" Width="370" Height="0" />
+        <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="370" Height="0" />
+        <Control Id="Folder" Type="Text" X="20" Y="60" Width="330" Height="30" NoPrefix="yes" Text="[CADIR]" />
+        <Control Id="Text" Type="Text" X="20" Y="100" Width="330" Height="80" NoPrefix="yes"
+                 Text="This folder already contains files. The installer limits the access to the folder and to everything in it to administrators, the system and the service, and replaces the rights set on those files. Go back to choose another folder." />
+      </Dialog>
+
       <Dialog Id="UpgradeDlg" Width="370" Height="270" Title="!(loc.InstallDirDlg_Title)">
         <Control Id="Next" Type="PushButton" X="236" Y="243" Width="56" Height="17" Default="yes" Text="!(loc.WixUINext)" />
         <Control Id="Back" Type="PushButton" X="180" Y="243" Width="56" Height="17" Text="!(loc.WixUIBack)" />
@@ -153,7 +187,7 @@
         <Control Id="CleanInstall" Type="CheckBox" X="20" Y="110" Width="330" Height="17" Property="CLEANINSTALL" CheckBoxValue="1"
                  Text="Clean install" />
         <Control Id="CleanText" Type="Text" X="33" Y="128" Width="317" Height="50" NoPrefix="yes"
-                 Text="Replaces the configuration of the service and of its CRL task with the default one. The CA and its files are kept. The service is left stopped." />
+                 Text="Replaces the configuration of the service and of its CRL task with the default one, and resets the rights of the CA folder and its files. The files are kept. The service is left stopped." />
       </Dialog>
 
       <Publish Dialog="ExitDialog" Control="Finish" Event="EndDialog" Value="Return" Order="999" />
@@ -181,9 +215,14 @@
       <Publish Dialog="CaDirDlg" Control="Back" Event="NewDialog" Value="InstallDirDlg" Condition="NOT WIX_UPGRADE_DETECTED" />
       <Publish Dialog="CaDirDlg" Control="Back" Event="NewDialog" Value="UpgradeDlg" Condition="WIX_UPGRADE_DETECTED" />
       <Publish Dialog="CaDirDlg" Control="Next" Event="SetTargetPath" Value="[WIXUI_CADIR]" Order="1" />
-      <Publish Dialog="CaDirDlg" Control="Next" Event="NewDialog" Value="VerifyReadyDlg" Order="2" />
+      <Publish Dialog="CaDirDlg" Control="Next" Event="DoAction" Value="CheckCaDir" Order="2" />
+      <Publish Dialog="CaDirDlg" Control="Next" Event="NewDialog" Value="CaDirFilesDlg" Order="3" Condition="CADIRNOTEMPTY AND NOT WIX_UPGRADE_DETECTED" />
+      <Publish Dialog="CaDirDlg" Control="Next" Event="NewDialog" Value="VerifyReadyDlg" Order="4" Condition="NOT CADIRNOTEMPTY OR WIX_UPGRADE_DETECTED" />
       <Publish Dialog="CaDirDlg" Control="ChangeFolder" Property="_BrowseProperty" Value="[WIXUI_CADIR]" Order="1" />
       <Publish Dialog="CaDirDlg" Control="ChangeFolder" Event="SpawnDialog" Value="BrowseDlg" Order="2" />
+
+      <Publish Dialog="CaDirFilesDlg" Control="Back" Event="NewDialog" Value="CaDirDlg" />
+      <Publish Dialog="CaDirFilesDlg" Control="Next" Event="NewDialog" Value="VerifyReadyDlg" />
 
       <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="CaDirDlg" Order="1" Condition="NOT Installed AND (NOT WIX_UPGRADE_DETECTED OR CLEANINSTALL)" />
       <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="UpgradeDlg" Order="1" Condition="NOT Installed AND WIX_UPGRADE_DETECTED AND NOT CLEANINSTALL" />

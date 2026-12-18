@@ -31,6 +31,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/skoszewski/simple-ca/src/pkg/simpleca"
 )
@@ -106,11 +107,26 @@ func (g *authGuard) attempt(w http.ResponseWriter, r *http.Request, dir string, 
 	return err
 }
 
+// logValueMax is the number of bytes a value a client chooses keeps in a log record.
+const logValueMax = 256
+
+// clipValue cuts s to logValueMax bytes at the start of a character, and marks the cut with "...".
+func clipValue(s string) string {
+	if len(s) <= logValueMax {
+		return s
+	}
+	n := logValueMax
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n] + "..."
+}
+
 // auditRefused audits the refusal of a credential, or of a request without one, to the client of
 // r for the CA in dir, with the reason.
 func auditRefused(r *http.Request, dir, reason string, client netip.Addr) {
 	route, _, _ := strings.Cut(r.RequestURI, "?")
-	simpleca.Audit(dir, "auth.refused", "route", route, "reason", reason, "client", client.String())
+	simpleca.Audit(dir, "auth.refused", "route", clipValue(route), "reason", clipValue(reason), "client", client.String())
 }
 
 // check counts an attempt of client, or returns an error of status 429, setting Retry-After on w,
