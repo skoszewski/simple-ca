@@ -56,10 +56,26 @@ def check(args):
     test(args)
 
 
+#: The scopes of clean, each with its description and the directories and files it removes.
+CLEAN_SCOPES = {
+    "bin": ("bin/", (BIN_DIR,), ()),
+    "build": (".build/", (BUILD_DIR,), ()),
+    "dist": ("dist/", (ROOT / "dist",), ()),
+    "apt": ("apt/", (ROOT / "apt",), ()),
+    "site": ("site/", (ROOT / "site",), ()),
+    "trust": ("the simple-ca-trust build files",
+              (ROOT / "trust/macos/.build", ROOT / "trust/windows/bin", ROOT / "trust/windows/obj"),
+              (ROOT / "trust/windows/simple-ca-trust.csproj",)),
+}
+
+
 def clean(args):
-    """Remove the files of the builds."""
-    step("Removing bin/, .build/, dist/, apt/, site/ and the simple-ca-trust build files...")
-    for directory in (BIN_DIR, BUILD_DIR, ROOT / "dist", ROOT / "apt", ROOT / "site", ROOT / "trust/macos/.build",
-                      ROOT / "trust/windows/bin", ROOT / "trust/windows/obj"):
-        shutil.rmtree(directory, ignore_errors=True)
-    (ROOT / "trust/windows/simple-ca-trust.csproj").unlink(missing_ok=True)
+    """Remove the files of the builds of the scopes of the command line, all for every scope."""
+    scopes = list(CLEAN_SCOPES) if "all" in args.scope else list(dict.fromkeys(args.scope))
+    for scope in scopes:
+        description, directories, files = CLEAN_SCOPES[scope]
+        step(f"Removing {description}...")
+        for directory in directories:
+            shutil.rmtree(directory, ignore_errors=True)
+        for file in files:
+            file.unlink(missing_ok=True)

@@ -49,7 +49,10 @@ def _parser():
     trust.add_argument("--self-contained", action="store_true", help="the Windows version carries the .NET runtime")
     action(actions, "test", "run the tests", target, docker_tests, context)
     action(actions, "check", "check the formatting, vet and run the tests", target, docker_tests, context)
-    action(actions, "clean", "remove the build files", target)
+    clean = action(actions, "clean", "remove the build files of the scopes")
+    clean.add_argument("scope", nargs="+", choices=("bin", "build", "dist", "apt", "site", "trust", "all"),
+                       metavar="SCOPE", help="bin: bin/, build: .build/, dist: dist/, apt: apt/, site: site/, "
+                                             "trust: the build files of trust/macos and trust/windows, all: every one")
 
     docker = action(actions, "docker", "build, push or prune the container image")
     subcommands = docker.add_subparsers(dest="subcommand", metavar="build|push|prune", required=True)
@@ -100,6 +103,9 @@ def parse_arguments(argv=None):
         if not hasattr(args, name):
             setattr(args, name, default)
     action = args.action
+
+    if action == "clean" and "all" in args.scope and len(set(args.scope)) > 1:
+        parser.error("clean takes all alone")
 
     # publish has dist build the files of every platform, unless it downloads them.
     if action == "publish":

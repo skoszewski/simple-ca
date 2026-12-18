@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.42.2
+
+fix: build.py clean removes only the build files of the scopes it is given, all for every one.
+
+- build.py clean needs at least one scope: bin, build for .build/, dist, apt, site, trust for the
+  build files of simple-ca-trust, or all for every one, which takes no other scope.
+
 ## 1.42.1
 
 fix: serve and console do not start on a CA tree whose stores this version cannot read, such as a

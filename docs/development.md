@@ -149,9 +149,14 @@ export SIMPLE_CA_GPG_PASSPHRASE_FILE=$HOME/.config/simple-ca/apt-signing-key.pas
 ./build.py test --docker      # run the tests in the image of src/Dockerfile.test
 ./build.py check              # check formatting, vet and run the tests
 ./build.py check --docker     # check formatting and vet, and run the tests in Docker
-./build.py clean              # remove bin/, .build/, dist/, apt/, site/ and the build files
+./build.py clean bin dist     # remove bin/ and dist/
+./build.py clean all          # remove bin/, .build/, dist/, apt/, site/ and the build files
                                # of trust/macos and trust/windows
 ```
+
+`clean` needs at least one scope: `bin`, `build` (`.build/`), `dist`, `apt`, `site`, `trust`
+(the build files of `trust/macos` and `trust/windows`), or `all` for every one, which takes no
+other scope.
 
 The actions that take a platform refuse `darwin/amd64`; macOS is built for `darwin/arm64`.
 
