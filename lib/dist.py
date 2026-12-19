@@ -9,18 +9,15 @@ import sys
 import urllib.error
 import urllib.request
 
-from .context import (CHANGELOG_SUMMARY, CHANGELOG_VERSION, ENV, HOST, HOST_ARCH, ROOT, SRC,
+from .context import (CHANGELOG_SUMMARY, CHANGELOG_VERSION, HOST, HOST_ARCH, ROOT, SRC,
                       UPSTREAM_VERSION, fail, run, scratch_dir, step, works, written)
 from .deb import DEB_PACKAGES, build_deb
-from .go import PROGRAMS
+from .go import ARCHIVES, build_programs
+from .rpm import RPM_PACKAGES, build_rpm
 from .trust import build_trust
 
 #: The platforms of the release workflow.
 PLATFORMS = (("linux", "amd64"), ("linux", "arm64"), ("darwin", "arm64"), ("windows", "amd64"), ("windows", "arm64"))
-
-#: The archives and their programs: simple-ca-lite is in an archive of its own.
-ARCHIVES = (("simple-ca", [program for program in PROGRAMS if program[0] != "simple-ca-lite"]),
-            ("simple-ca-lite", [program for program in PROGRAMS if program[0] == "simple-ca-lite"]))
 
 
 def _archive_file(name, goos, goarch):
@@ -71,8 +68,8 @@ def _download(selector, dist_dir):
 
 
 def dist(args):
-    """Write the release archives, and with --dpkg the Debian packages, to dist/: built, or with --download
-    downloaded from a GitHub release."""
+    """Write the release archives, with --dpkg the Debian packages and with --rpm the RPM packages, to dist/:
+    built, or with --download downloaded from a GitHub release."""
     dist_dir = ROOT / "dist"
     dist_dir.mkdir(parents=True, exist_ok=True)
 
@@ -109,9 +106,7 @@ def dist(args):
             step(f"Building dist/{file_name}...")
             pack = scratch_dir(f"pack-{archive_name}")
             try:
-                for name, package in programs:
-                    run("go", "build", "-trimpath", "-ldflags", f"-X main.buildVersion={version}", "-o",
-                        pack / f"{name}{exe}", package, env={**ENV, "GOOS": goos, "GOARCH": goarch})
+                build_programs(programs, pack, goos, goarch, version)
                 if archive_name == "simple-ca":
                     if (goos == "darwin" and HOST != "darwin") or (goos == "windows" and not dotnet):
                         how = "on macOS only" if goos == "darwin" else "with dotnet"
@@ -127,5 +122,8 @@ def dist(args):
             finally:
                 shutil.rmtree(pack, ignore_errors=True)
     if args.dpkg:
-        for directory, source in DEB_PACKAGES:
-            build_deb(directory, source, internal=True)
+        for directory, source, guide in DEB_PACKAGES:
+            build_deb(directory, source, guide, internal=True)
+    if args.rpm:
+        for directory, name, guide in RPM_PACKAGES:
+            build_rpm(directory, name, guide, internal=True)

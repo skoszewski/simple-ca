@@ -11,6 +11,23 @@ PROGRAMS = (("simple-ca", "."), ("request-cert", "./cmd/request-cert"), ("token-
             ("request-token", "./cmd/request-token"), ("simple-ca-wif", "./cmd/simple-ca-wif"),
             ("simple-ca-lite", "./cmd/simple-ca-lite"))
 
+#: The release archives and their programs: simple-ca-lite is in an archive of its own.
+ARCHIVES = (("simple-ca", [program for program in PROGRAMS if program[0] != "simple-ca-lite"]),
+            ("simple-ca-lite", [program for program in PROGRAMS if program[0] == "simple-ca-lite"]))
+
+#: The Debian and RPM packages and their programs: simple-ca also holds simple-ca-trust.
+PACKAGE_PROGRAMS = {name: programs + ([("simple-ca-trust", "./cmd/simple-ca-trust")] if name == "simple-ca" else [])
+                    for name, programs in ARCHIVES}
+
+
+def build_programs(programs, out, goos, goarch, version):
+    """Compile the programs of a release for a platform to the directory out, with the modules of go.mod
+    alone, without go.work."""
+    env = {**ENV, "GOOS": goos, "GOARCH": goarch, "GOWORK": "off"}
+    for name, package in programs:
+        run("go", "build", "-trimpath", "-ldflags", f"-X main.buildVersion={version}", "-o",
+            out / f"{name}{'.exe' if goos == 'windows' else ''}", package, env=env)
+
 
 def _go_build(output, package):
     """Build the package to bin/output."""
@@ -60,18 +77,22 @@ def test(args):
 def check(args):
     """Check the formatting, vet and run the tests, with --docker in Docker, and check the guides."""
     check_guides()
+    # src/ and migrations/, a module of its own outside the workspace.
+    modules = ((SRC, ENV), (MIGRATIONS_DIR, {**ENV, "GOWORK": "off"}))
     step("Checking gofmt...")
-    unformatted = run("gofmt", "-l", ".", capture=True).strip()
+    unformatted = [f"{directory.name}/{file}" for directory, _ in modules
+                   for file in run("gofmt", "-l", ".", capture=True, cwd=directory).split()]
     if unformatted:
-        fail(f"these files are not gofmt clean:\n{unformatted}")
+        fail("these files are not gofmt clean:\n" + "\n".join(unformatted))
     step("Running go vet...")
-    run("go", "vet", "./...", env=ENV)
+    for directory, env in modules:
+        run("go", "vet", "./...", env=env, cwd=directory)
     test(args)
 
 
 #: The scopes of clean, each with its description, the directories it empties and the files it removes.
 CLEAN_SCOPES = {
-    "bin": ("the content of bin/", (BIN_DIR,), ()),
+    "bin": ("the content of bin/ and migrations/bin/", (BIN_DIR, MIGRATIONS_DIR / "bin"), ()),
     "build": ("the content of .build/", (BUILD_DIR,), ()),
     "dist": ("the content of dist/", (ROOT / "dist",), ()),
     "apt": ("the content of apt/", (ROOT / "apt",), ()),

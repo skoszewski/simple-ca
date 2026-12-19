@@ -6,8 +6,13 @@ GO_BUILD = CGO_ENABLED=0 go build -trimpath -ldflags "-X main.buildVersion=$(SIM
 %:
 	dh $@
 
+# The program, compiled here or with SIMPLE_CA_PREBUILT set taken from prebuilt/.
 override_dh_auto_build:
+ifeq ($(SIMPLE_CA_PREBUILT),)
 	$(GO_BUILD) -o debian/bin/simple-ca-lite ./cmd/simple-ca-lite
+else
+	install -D -m 0755 -t debian/bin prebuilt/*
+endif
 
 override_dh_auto_clean:
 	rm -rf debian/bin

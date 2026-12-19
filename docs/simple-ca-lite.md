@@ -44,6 +44,17 @@ DEB=simple-ca-lite_X.Y.Z-1_amd64.deb
 sudo dpkg -i "$DEB"
 ```
 
+The releases hold it as an RPM package too, for x86_64 and aarch64,
+`simple-ca-lite-X.Y.Z-1.<dist>.<arch>.rpm`, which `./build.py rpm` builds, as
+[Development](development.md#rpm-packages) describes. It is tested on Fedora, has the same files,
+is not signed, and is removed with `sudo dnf remove simple-ca-lite`:
+
+```sh
+RPM=simple-ca-lite-X.Y.Z-1.fc45.x86_64.rpm
+
+sudo dnf install "./$RPM"
+```
+
 ## Commands
 
 | Command | Does |

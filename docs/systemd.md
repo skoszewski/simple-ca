@@ -63,6 +63,33 @@ sudo systemctl enable --now simple-ca.service simple-ca-crl.timer
 `dpkg --purge simple-ca` removes the user and group `simple-ca` but leaves `/etc/simple-ca`, with
 the keys and certificates of the CA.
 
+## RPM package
+
+The package that `./build.py rpm` writes to `dist/`, described in
+[Development](development.md#rpm-packages), installs on Fedora as follows; the
+[releases](https://github.com/skoszewski/simple-ca/releases) hold it for x86_64 and aarch64,
+`simple-ca-X.Y.Z-1.<dist>.<arch>.rpm`:
+
+- the programs and the units of the [Debian package](#debian-package), the units neither enabled
+  nor started;
+- the system user and group `simple-ca`, from `/usr/lib/sysusers.d/simple-ca.conf`;
+- `/etc/simple-ca`, owned by `simple-ca` with mode 750, when it does not exist.
+
+The packages are not signed. The CA is created as above, and then the units are enabled:
+
+```sh
+RPM=dist/simple-ca-X.Y.Z-1.fc45.x86_64.rpm
+CA_URL=http://ca.example.com:8080
+sudo dnf install "./$RPM"
+sudo -u simple-ca simple-ca ca create --ca-dir /etc/simple-ca --ca-url "$CA_URL" "My Root CA"
+sudo -u simple-ca simple-ca ca create --ca-dir /etc/simple-ca --issuing-ca servers "My Servers CA"
+sudo systemctl enable --now simple-ca.service simple-ca-crl.timer
+```
+
+`sudo dnf upgrade ./NEW.rpm` installs a newer package and restarts `simple-ca.service` when it
+runs. `sudo dnf remove simple-ca` stops and disables the units, and leaves the user and group
+`simple-ca` and `/etc/simple-ca`, with the keys and certificates of the CA.
+
 ## Encrypted keys
 
 With [encrypted private keys](usage.md#encrypted-private-keys), both services need the

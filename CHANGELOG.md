@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.42.8
+
+update: the releases hold simple-ca and simple-ca-lite as RPM packages for x86_64 and aarch64,
+tested on Fedora, and build.py builds both kinds of packages with Apple container too.
+
+- build.py rpm builds the RPM packages with rpmbuild on Fedora, with Docker, or with Apple container
+  for aarch64 with --apple.
+- The packages hold the files and units of the Debian packages. The simple-ca package creates the
+  user simple-ca and /etc/simple-ca, restarts a running server on upgrade and stops its units on
+  removal.
+- build.py dist --rpm and publish --binaries build the RPM packages, and the release workflow adds
+  them to the release.
+- build.py deb takes --apple, which builds the arm64 Debian packages with Apple container.
+  With --apple, deb and rpm compile the programs on the Mac and the container only packs them.
+- build.py dist, deb, rpm and publish compile with the module versions of go.mod alone, without
+  go.work.
+- build.py check and the release workflow check the formatting of migrations/ and vet it, and
+  build.py clean bin also empties migrations/bin/.
+
 ## 1.42.7
 
 update: the code the migration programs share is the package migrations/lib, and

@@ -781,6 +781,12 @@ same form is read everywhere: the options, the pages and the configuration files
 
 The package is built by `dpkg-buildpackage` in the Go image, which compiles the programs, so the
 host needs Docker and Python only, and the package is for the architecture the Docker host runs.
+`deb --apple` and `rpm --apple` build for the architecture of a Mac with Apple `container`, which
+shares the Mac's memory: the programs are cross-compiled on the Mac, and the image only packs
+them. A release build, of packages or archives, takes the module versions of `go.mod` alone, so
+that it does not depend on the checkouts a `go.work` of the machine names. Apple `container` takes
+no named build context, so the build context of the packages is one directory that `build.py`
+prepares.
 Its `debian/changelog` is written from the newest `CHANGELOG.md` entry, which stays the one
 history, and its units are those of `src/systemd/` with `/usr/bin` in place of `/usr/local/bin`, so
 the units are kept in one place. The units are neither enabled nor started on install, since
@@ -792,6 +798,20 @@ Where the files of the site come from is named on the command line, not inferred
 not pushed, as an interim release for a local instance has, would otherwise send the build to a
 release that does not exist. The archives of every platform are cross-compiled on the host, so
 only the packages and the image follow the Docker engine.
+
+## The RPM packages are built with rpmbuild on Fedora, apart from the Debian ones
+
+`rpmbuild` packs the compiled programs, with a spec file for each package, as the
+upstream tool of the format, so no third-party packager is needed. The packages are built and
+tested on Fedora alone, follow its packaging guidelines for scriptlets and users, and are release
+files without a signature or a dnf repository. The programs are built from the module, not as
+Fedora builds its Go packages, which vendors dependencies for the distribution.
+
+The user comes from a `sysusers.d` file, which rpm reads itself. `/etc/simple-ca` is made by
+`%post` only when it is missing, and is not a file of the package, so an existing directory keeps
+its owner and mode and a removal leaves it, with the user that owns it. A running server restarts
+on upgrade and the units stop on removal, as Fedora requires of a package with units; the Debian
+package does neither.
 
 ## A tag vX.Y.Z-N adds to the release vX.Y.Z, and every tag adds only what its release lacks
 
@@ -1161,9 +1181,9 @@ build without running its `finally`.
 
 ## The Go module is src/, the build context of the images
 
-The images and the Debian packages build from `src/`, which holds the Go module with what it
-embeds, the systemd units and the Debian package sources, and nothing else, so no ignore file
-picks their files and every build reads the same directory. A module in a subdirectory has the
+The images build from `src/`, and the packages from a copy of it, which holds the Go module with
+what it embeds, the systemd units and the package sources, and nothing else, so no ignore file
+picks their files. A module in a subdirectory has the
 path `github.com/skoszewski/simple-ca/src`.
 
 ## The CAs of another PKI are signed by an issuing CA of path length 1 with the scope sign-ca

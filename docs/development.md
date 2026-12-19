@@ -5,8 +5,13 @@ title: Development
 ## Layout
 
 The Go module, `github.com/skoszewski/simple-ca/src`, is `src/`, with everything the programs
-embed, the systemd units and the Debian package sources; it is the build context of the images
-and the Debian packages, which need no ignore file.
+embed, the systemd units and the Debian and RPM package sources; it is the build context of the
+images, and its copy that of the Debian and RPM packages, which need no ignore file.
+
+With a `go.work` in the root of the checkout, which `.gitignore` leaves out, the development builds,
+`build`, `trust`, `test` and `check`, use its modules, such as a checkout of `simple-storage` beside
+this one. The release builds, `dist`, `deb`, `rpm` and `publish`, use the versions of `go.mod`
+alone.
 
 `./build.py` needs Python 3.9 or later and Go; the tests need `openssl` on the `PATH`. It parses
 the command line and runs the action, a module of `lib/`. It writes the executables to `bin/`, and
@@ -16,7 +21,8 @@ of `src/Dockerfile.test`, keep their temporary files in a tmpfs on `/tmp`, and t
 workflow packs the archives in the temporary directory of its runner, `$RUNNER_TEMP`; only local
 builds of `build.py` use `.build/`.
 
-The actions that run Docker, `setup`, `deb`, `apt`, `docker`, `dist --dpkg` and `publish`, use the
+The actions that run Docker, `setup`, `deb` and `rpm` without `--apple`, `apt`, `docker`,
+`dist --dpkg`, `dist --rpm` and `publish`, use the
 Docker context that `docker` selects, and `--context CONTEXT` forces another one: `build.py` sets
 `DOCKER_CONTEXT` for its `docker` and `docker buildx` commands, which overrides `DOCKER_HOST` and
 the context of `docker context use`.
@@ -27,6 +33,7 @@ The actions have a section each:
 - [Programs](#programs): `build`, `test`, `check` and `clean`;
 - [simple-ca-trust](#simple-ca-trust): `trust`;
 - [Debian packages](#debian-packages): `deb`;
+- [RPM packages](#rpm-packages): `rpm`;
 - [apt repository](#apt-repository): `apt`;
 - [Container image](#container-image): `docker build` and `docker push`;
 - [Internal releases](#internal-releases): `dist`;
@@ -53,7 +60,7 @@ The commands that build the image and the site of a release, in order. An intern
 committed by `./release.py --no-tag` and has no tag, so the workflow builds nothing and the
 archives and packages come from the local `./build.py dist`. A public release is made by
 `./release.py --push`: its tag `vX.Y.Z` makes the GitHub workflow build the archives and the
-Debian packages and publish them as a release (see [Release workflow](#release-workflow) and
+Debian and RPM packages and publish them as a release (see [Release workflow](#release-workflow) and
 [Releasing](#releasing)). `./build.py docker build` builds the image, `./build.py docker push`
 puts it in a registry, and `./build.py site` writes the site.
 
@@ -73,8 +80,8 @@ REGISTRY=registry.example.com
 
 ### Internal release of the site
 
-`dist` builds the archives of every platform and the Debian packages, `apt` the repository of
-the packages, and `site --binaries` takes both from `dist/` and `apt/` and writes the site to
+`dist` builds the archives of every platform and the Debian and RPM packages, `apt` the repository
+of the Debian packages, and `site --binaries` takes both from `dist/` and `apt/` and writes the site to
 `site/`, with `--serve` for `simple-ca serve --site`; `site` alone writes the guides alone and
 needs neither. On macOS `dist` builds every platform; on another host it
 skips the `simple-ca-trust` it cannot build (see [Internal releases](#internal-releases)).
@@ -84,14 +91,14 @@ export SIMPLE_CA_GPG_KEY_FILE=$HOME/.config/simple-ca/apt-signing-key.asc
 export SIMPLE_CA_GPG_PASSPHRASE_FILE=$HOME/.config/simple-ca/apt-signing-key.pass
 
 ./release.py --no-tag
-./build.py dist --all --dpkg
+./build.py dist --all --dpkg --rpm
 ./build.py apt --key "$SIMPLE_CA_GPG_KEY_FILE" --passphrase-file "$SIMPLE_CA_GPG_PASSPHRASE_FILE"
 ./build.py site --binaries
 ```
 
 `./build.py publish` runs `site` and `docker build` in turn, with their options: `--serve` and
 `--binaries` of `site`, and `--registry` and the platforms of `docker build`. With
-`--binaries` it runs `dist --all --dpkg` and `apt` before them, with `--key` and
+`--binaries` it runs `dist --all --dpkg --rpm` and `apt` before them, with `--key` and
 `--passphrase-file` of `apt`, which also come from `SIMPLE_CA_GPG_KEY_FILE` and
 `SIMPLE_CA_GPG_PASSPHRASE_FILE`; without it, it needs no signing key. `--download`, which needs
 `--binaries`, takes `latest`, `current` or a version and has `dist` download every file of that
@@ -106,7 +113,7 @@ REGISTRY=registry.example.com
 ./build.py publish --registry "$REGISTRY" --push --binaries
 ```
 
-The archives of every platform are built on the host, and the Debian packages for the
+The archives of every platform are built on the host, and the Debian and RPM packages for the
 architecture of the Docker engine.
 
 ### Public release of simple-ca
@@ -151,7 +158,7 @@ export SIMPLE_CA_GPG_PASSPHRASE_FILE=$HOME/.config/simple-ca/apt-signing-key.pas
 ./build.py test --docker      # run the tests in the image of src/Dockerfile.test
 ./build.py check              # check formatting, vet and run the tests
 ./build.py check --docker     # check formatting and vet, and run the tests in Docker
-./build.py clean bin dist     # empty bin/ and dist/
+./build.py clean bin dist     # empty bin/, migrations/bin/ and dist/
 ./build.py clean all          # empty bin/, .build/, dist/, apt/, site/ and the build
                                # directories of trust/macos and trust/windows
 ```
@@ -159,9 +166,10 @@ export SIMPLE_CA_GPG_PASSPHRASE_FILE=$HOME/.config/simple-ca/apt-signing-key.pas
 `migrations` builds `migrations/VERSION/main.go`, a program of the module of `migrations/`, outside
 that of `src/`, on the Go standard library and `migrations/lib`, which holds what the programs
 share, to `migrations/bin/simple-ca-migration-VERSION`, for the host or the
-platform of `GOOS` and `GOARCH`; `check` and `test` leave the migrations out.
+platform of `GOOS` and `GOARCH`; `check` checks the formatting of the migrations and vets them,
+and `test` leaves them out.
 
-`clean` needs at least one scope: `bin`, `build` (`.build/`), `dist`, `apt`, `site`, `trust`
+`clean` needs at least one scope: `bin` (`bin/` and `migrations/bin/`), `build` (`.build/`), `dist`, `apt`, `site`, `trust`
 (the build directories of `trust/macos` and `trust/windows` and the generated
 `trust/windows/simple-ca-trust.csproj`), or `all` for every one, which takes no other scope. It
 removes everything in the directories of a scope and keeps the directories.
@@ -213,10 +221,15 @@ commands for building it by hand.
 
 ```sh
 ./build.py deb                # build the Debian packages for the architecture of the Docker engine
+./build.py deb --apple        # the same with Apple container, for the architecture of the Mac
 ```
 
 `./build.py deb` builds two packages with `docker buildx`, for the architecture of the Docker
-engine, which may be a remote host of the docker context:
+engine, which may be a remote host of the docker context. With `--apple` it compiles the programs
+on the Mac, which needs Go, and packs them with the
+[`container`](https://github.com/apple/container) CLI, whose builder has to be running
+(`container builder start`), for the architecture of the Mac, `arm64`; the image of the same
+`Dockerfile`, on Debian, then only runs `dpkg-buildpackage`. The packages of Docker are:
 
 - `simple-ca`, of `src/debian-package/`: the image of `src/debian-package/Dockerfile` compiles
   `simple-ca`, `request-cert`, `token-setup`, `request-token`, `simple-ca-wif` and
@@ -228,14 +241,42 @@ engine, which may be a remote host of the docker context:
   `simple-ca-lite_<version>_<arch>.deb`, which installs `/usr/bin/simple-ca-lite` and its guide,
   and has no units and no system user.
 
-Each image takes its guide, `docs/systemd.md` or `docs/simple-ca-lite.md`, from the build context
-`guides`, the `docs/` of the repository, as `src/`, the build context of the programs, does not
-hold it.
+`build.py` puts `src/`, the guide, `docs/systemd.md` or `docs/simple-ca-lite.md`, and the
+`debian/changelog` of the package into one directory of `.build/`, the build context.
 
 The version of both is `X.Y.Z-1` for the newest `CHANGELOG.md` entry `X.Y.Z`, and `X.Y.Z-N` for
 an entry `X.Y.Z-N`, whose programs are those of `vX.Y.Z`; while `vX.Y.Z` is not tagged it is
-`X.Y.Z~rc-N`, which dpkg orders before `X.Y.Z-N`. The `debian/changelog` of each directory, which
-`.gitignore` leaves out, is written from that entry for each build. [systemd](systemd.md#debian-package) describes the installed `simple-ca` package, and
+`X.Y.Z~rc-N`, which dpkg orders before `X.Y.Z-N`. The `debian/changelog` is written from that
+entry for each build. [systemd](systemd.md#debian-package) describes the installed `simple-ca` package, and
+[Simple CA Lite](simple-ca-lite.md#installation) the `simple-ca-lite` package.
+
+## RPM packages
+
+```sh
+./build.py rpm                # build the RPM packages for the architecture of the Docker engine
+./build.py rpm --apple        # the same with Apple container, for the architecture of the Mac
+```
+
+`./build.py rpm` builds two packages with `rpmbuild` on Fedora, with `docker buildx` for the
+architecture of the Docker engine, or with `--apple` with the
+[`container`](https://github.com/apple/container) CLI, whose builder has to be running
+(`container builder start`), for that of the Mac, `aarch64`. With Docker the image compiles the
+programs; with `--apple` they are compiled on the Mac, which needs Go, and the image only packs
+them:
+
+- `simple-ca`, of `src/rpm-package/`: its `Dockerfile` takes the programs of the Debian package
+  `simple-ca` and runs `rpmbuild` with `simple-ca.spec`, which writes
+  `simple-ca-<version>.<dist>.<arch>.rpm`, with the units of `src/systemd/` with `/usr/bin` paths,
+  the user of `simple-ca.sysusers` and the guide `docs/systemd.md`;
+- `simple-ca-lite`, of `src/rpm-package-lite/`: `simple-ca-lite` alone and its guide,
+  `docs/simple-ca-lite.md`.
+
+`build.py` puts `src/`, the guide, `LICENSE` and the `%changelog` section, written from the newest
+`CHANGELOG.md` entry, into one directory of `.build/`, the build context. The version is that of
+the [Debian packages](#debian-packages), `X.Y.Z-1` or `X.Y.Z-N`, and `X.Y.Z~rc-N` while `vX.Y.Z`
+is not tagged, followed by the distribution tag, such as `.fc45`. The packages are built and tested
+on Fedora, x86_64 and aarch64, and are not signed.
+[systemd](systemd.md#rpm-package) describes the installed `simple-ca` package, and
 [Simple CA Lite](simple-ca-lite.md#installation) the `simple-ca-lite` package.
 
 ## apt repository
@@ -341,10 +382,10 @@ PLATFORMS=linux/amd64,linux/arm64
 ## Internal releases
 
 ```sh
-./build.py dist [--all] [--dpkg]
+./build.py dist [--all] [--dpkg] [--rpm]
                                # write the archives of an internal release for the host, or with
-                               # --all for every platform, to dist/, and with --dpkg the Debian
-                               # packages
+                               # --all for every platform, to dist/, with --dpkg the Debian
+                               # packages and with --rpm the RPM packages
 ./build.py dist --download current   # download every file of a GitHub release to dist/:
                                # latest, current or a version such as 1.41.0
 ```
@@ -407,27 +448,28 @@ offered under the [Open Source Maintenance Fee EULA](https://github.com/wixtools
   your organization is for you to determine. The license of simple-ca, MIT, does not cover or waive
   it.
 - Only building the installer uses WiX. Building and testing the programs, the archives and the
-  Debian packages does not, and neither does installing a released MSI.
+  Debian and RPM packages does not, and neither does installing a released MSI.
 
 The terms are those of the EULA and of the [WiX project](https://docs.firegiant.com/wix/osmf/); this
 section is a summary.
 
 `--all` writes the archives of every platform of the workflow, `linux` and `windows` for `amd64`
 and `arm64`, and `darwin` for `arm64`, and `--dpkg` the Debian packages `X.Y.Z-1`, or `X.Y.Z-N`
-for an entry `X.Y.Z-N`, whether the entry is tagged or not. How they are built depends on the host:
+for an entry `X.Y.Z-N`, and `--rpm` the RPM packages of the same versions, whether the entry is
+tagged or not. How they are built depends on the host:
 
 - **On macOS:** a full build. The Go programs are cross-compiled, and each `simple-ca-trust` is
   built by its own toolchain, so `--all` needs Swift and the .NET SDK, and is refused, before
-  anything is built, without them. `--dpkg` builds the packages with `docker buildx`, for the
-  architecture of the Docker engine.
+  anything is built, without them. `--dpkg` and `--rpm` build the packages with `docker buildx`,
+  for the architecture of the Docker engine.
 - **On another host:** a partial build. The archives are built as on macOS, but the `darwin`
   `simple-ca-trust`, which only macOS builds, is skipped with a note, and so is the `windows` one
-  without the .NET SDK; those `simple-ca` archives are packed without it. `--dpkg` builds the
-  packages as on macOS.
+  without the .NET SDK; those `simple-ca` archives are packed without it. `--dpkg` and `--rpm`
+  build the packages as on macOS.
 
 `--download RELEASE` builds nothing: it downloads every file attached to a GitHub release, listed
 by the GitHub API, where the release workflow published the archives, the installers and the Debian
-packages, so any host does it. `RELEASE` is `latest`, the newest release of GitHub;
+and RPM packages, so any host does it. `RELEASE` is `latest`, the newest release of GitHub;
 `current`, the release of the newest `v` tag of the repository reachable from `HEAD`, where a tag
 `vX.Y.Z-N` belongs to the release `vX.Y.Z`; or a version such as `1.41.0` or `v1.41.0`. It fails
 when the release does not exist or has no file.
@@ -446,7 +488,7 @@ always writes the guides. With `--binaries` it also needs the files of the relea
 the newest `CHANGELOG.md` entry in `dist/`, from
 [`./build.py dist --all` or `dist --download`](#internal-releases), and the apt repository in
 `apt/`, from [`./build.py apt`](#apt-repository); it copies every file of
-that version, the archives, the installers and the Debian packages, to `DEST/downloads/`
+that version, the archives, the installers and the Debian and RPM packages, to `DEST/downloads/`
 with a sum file for each, `NAME.sha256` holding the line `sha256sum` writes for it, and the
 repository to `DEST/apt/`. Then it writes the pages. Without `--serve`, every link of the pages is relative, the
 landing page is `DEST/index.html`, and the scripts the pages load, Tailwind CSS and those of
@@ -487,7 +529,7 @@ A pushed tag `vX.Y.Z`, `vX.Y.Z-N` or `vX.Y.Z-PRE` builds its files with the work
 `vX.Y.Z-N`, whose programs are those of `vX.Y.Z` and report that version, else the release of the
 tag. The workflow:
 
-- checks the formatting and runs `go vet`, but does not run the tests; they are run with
+- checks the formatting and runs `go vet`, in `src/` and in `migrations/`, but does not run the tests; they are run with
   `./build.py test` or `./build.py check`;
 - builds `simple-ca-trust` with `build.py trust`: the Go version for `linux/amd64` and
   `linux/arm64`, the macOS version for `darwin/arm64` on GitHub's Xcode 27 image, and the
@@ -500,6 +542,8 @@ tag. The workflow:
 - builds the Debian packages with `./build.py deb` for amd64 and arm64, each on a runner of its
   architecture with a `docker-container` builder of buildx, `simple-ca_X.Y.Z-N_<arch>.deb` and
   `simple-ca-lite_X.Y.Z-N_<arch>.deb`, `N` being 1 for a tag `vX.Y.Z`;
+- builds the RPM packages with `./build.py rpm` for x86_64 and aarch64 in the same way,
+  `simple-ca-X.Y.Z-N.<dist>.<arch>.rpm` and `simple-ca-lite-X.Y.Z-N.<dist>.<arch>.rpm`;
 - refuses a tag that is not on `main` or is not the version of the newest `CHANGELOG.md` entry;
 - creates the release when it does not exist, with the archives and the packages and the message
   of its tag as notes, a prerelease for `-PRE`, and else adds each archive and package the release
@@ -569,5 +613,5 @@ whose tag is on `origin`; the next change needs a new entry. Only a tag is built
 An entry `x.y.z-rc.1`, or with another pre-release, is released as `x.y.z` is, and the workflow
 publishes it as a prerelease. An entry `x.y.z-N`, `N` from 2, is a later release of the same code
 with changes to the documentation or the packaging alone, released and tagged `vx.y.z-N` as
-`x.y.z` is; the workflow adds its Debian packages `x.y.z-N` to the release `vx.y.z`, which it
+`x.y.z` is; the workflow adds its Debian and RPM packages `x.y.z-N` to the release `vx.y.z`, which it
 creates, with the archives, when `vx.y.z` has none.

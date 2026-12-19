@@ -5,6 +5,9 @@
 *.so
 *.dylib
 
+# Claude
+CLAUDE.local.md
+
 # Test binary, built with `go test -c`
 *.test
 !/src/Dockerfile.test
@@ -53,8 +56,6 @@ DerivedData/
 /site/
 /tmp/
 /ca/
-/src/debian-package/debian/changelog
-/src/debian-package-lite/debian/changelog
 
 # secrets
 *.env

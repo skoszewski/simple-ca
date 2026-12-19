@@ -38,6 +38,10 @@ go install github.com/skoszewski/simple-ca/src@latest
 [systemd](docs/systemd.md#debian-package) describes it.
 It also builds `simple-ca-lite`, the package of `simple-ca-lite` alone.
 
+The releases also hold both as RPM packages for x86_64 and aarch64, built by `./build.py rpm`,
+tested on Fedora and installed with `dnf install`;
+[systemd](docs/systemd.md#rpm-package) describes them.
+
 ### Claude Code plugin
 
 The `claude/` directory holds a Claude Code plugin with the `simple-ca` skill, which gets, issues,

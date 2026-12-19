@@ -31,6 +31,13 @@ def _parser():
     passphrase = options("--passphrase-file", metavar="FILE",
                          help="the passphrase of the key (default: SIMPLE_CA_GPG_PASSPHRASE_FILE)")
     dpkg = options("--dpkg", action="store_true", help="also the Debian packages")
+    rpm = options("--rpm", action="store_true", help="also the RPM packages")
+    engine = argparse.ArgumentParser(add_help=False)
+    engines = engine.add_mutually_exclusive_group()
+    engines.add_argument("--context", help="the Docker context of every docker and buildx command")
+    engines.add_argument("--apple", action="store_true",
+                         help="compile the programs on the Mac and pack them with Apple container, for the "
+                              "architecture of the Mac, in place of Docker")
     every = options("--all", action="store_true", dest="all_platforms", help="every platform of the release workflow")
     target = options("platform", nargs="?", metavar="GOOS/GOARCH", help="the platform (default: the host)")
     platforms = options("platform", nargs="?", metavar="OS/ARCH[,...]", help="the platforms of the images")
@@ -54,7 +61,7 @@ def _parser():
     action(actions, "check", "check the formatting, vet and run the tests", target, docker_tests, context)
     clean = action(actions, "clean", "remove the build files of the scopes")
     clean.add_argument("scope", nargs="+", choices=("bin", "build", "dist", "apt", "site", "trust", "all"),
-                       metavar="SCOPE", help="bin: bin/, build: .build/, dist: dist/, apt: apt/, site: site/, "
+                       metavar="SCOPE", help="bin: bin/ and migrations/bin/, build: .build/, dist: dist/, apt: apt/, site: site/, "
                                              "trust: the build files of trust/macos and trust/windows, all: every one")
 
     docker = action(actions, "docker", "build, push or prune the container image")
@@ -64,8 +71,9 @@ def _parser():
     prune.add_argument("--dry-run", action="store_true", help="only list the tags to remove")
     action(subcommands, "push", "push the built image", context, registry)
 
-    action(actions, "deb", "build the Debian packages with docker", context)
-    dist = action(actions, "dist", "write the release archives to dist/", every, dpkg, context)
+    action(actions, "deb", "build the Debian packages", engine)
+    action(actions, "rpm", "build the RPM packages", engine)
+    dist = action(actions, "dist", "write the release archives to dist/", every, dpkg, rpm, context)
     dist.add_argument("--download", metavar="RELEASE",
                       help="download every file of a release from GitHub instead of building: latest, the newest "
                            "release of GitHub, current, the release of the newest tag of the repository, or a "
@@ -100,7 +108,7 @@ def parse_arguments(argv=None):
     args = parser.parse_args(argv or ["build"])
     # Every attribute an action reads, for the actions that do not take its option.
     for name, default in (("subcommand", ""), ("platform", None), ("self_contained", False), ("push", False),
-                          ("image", "simple-ca"), ("dry_run", False), ("dpkg", False), ("all_platforms", False), ("registry", None),
+                          ("image", "simple-ca"), ("dry_run", False), ("dpkg", False), ("rpm", False), ("apple", False), ("all_platforms", False), ("registry", None),
                           ("context", None), ("docker", False), ("key", None), ("passphrase_file", None), ("serve", False), ("binaries", False),
                           ("download", None), ("source", None), ("dest", None), ("directory", None)):
         if not hasattr(args, name):
@@ -130,9 +138,10 @@ def parse_arguments(argv=None):
     if args.passphrase_file is None and apt_build:
         args.passphrase_file = os.environ.get("SIMPLE_CA_GPG_PASSPHRASE_FILE") or None
 
-    # publish builds the Debian packages that its apt step signs.
+    # publish builds the Debian packages that its apt step signs, and the RPM packages of the downloads.
     if action == "publish":
         args.dpkg = True
+        args.rpm = True
 
     for value, message in ((args.key, "--key needs a file"),
                            (args.passphrase_file, "--passphrase-file needs a file"),
