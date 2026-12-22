@@ -1183,7 +1183,8 @@ and one channel, with the sources line `deb URL/apt ./`. The packages and the si
 copied into the container with `docker cp`, and the repository out of it, in place of bind mounts,
 which a remote Docker engine cannot make of the host's directories; the key stays out of the image
 layers, and its copy is removed on every exit of `apt`, since a failed docker command ends the
-build without running its `finally`.
+build without running its `finally`. With `--apple` the directories are mounted, since Apple
+`container` is always local and copies files into running containers only.
 
 ## The Go module is src/, the build context of the images
 

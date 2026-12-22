@@ -27,6 +27,13 @@ The Debian and RPM packages, of `deb`, `rpm`, `dist --dpkg`, `dist --rpm` and `p
 be running (`container builder start`), else Docker. `--context CONTEXT` builds them with Docker in
 that context.
 
+`--apple` makes every action that uses Docker use Apple `container` in its place: `docker build`,
+`docker push`, `docker prune`, `apt`, `setup`, `publish`, and `test` and `check`, whose tests it runs
+in the image of `src/Dockerfile.test`. `deb`, `rpm` and `dist` take it too and then never use Docker.
+The two engines have separate image stores, so `docker push --apple` pushes what `docker build
+--apple` built. The actions that build an image need the running builder. `--apple` and `--context`
+exclude each other.
+
 The actions that run Docker, `setup`, `apt`, `docker`, `test --docker` and the packages built with
 it, use the Docker context that `docker` selects, and `--context CONTEXT` forces another one:
 `build.py` sets `DOCKER_CONTEXT` for its `docker` and `docker buildx` commands, which overrides
@@ -58,9 +65,9 @@ internal and of a public release, [Release workflow](#release-workflow) describe
 `apt`, `deb`, `rpm`, `dist` and `publish` build a builder image that the image store lacks.
 `./build.py setup` builds all of them, anew each time it runs:
 
-- `simple-ca-builder`, of `simple-ca-builder/Dockerfile`, built with `docker`: an Ubuntu 26.04
-  image with `apt-ftparchive`, gpg and `simple-ca-builder/build-repo.sh`, which
-  [apt](#apt-repository) runs;
+- `simple-ca-builder`, of `simple-ca-builder/Dockerfile`, built with `docker`, or with
+  `--apple` with Apple `container`: an Ubuntu 26.04 image with `apt-ftparchive`, gpg and
+  `simple-ca-builder/build-repo.sh`, which [apt](#apt-repository) runs;
 - `simple-ca-deb-builder`, of `deb-builder/Dockerfile`: an Ubuntu 26.04 image with
   `dpkg-buildpackage`, `debhelper` and the binutils of amd64 and arm64, in which the
   [Debian packages](#debian-packages) are packed;
@@ -183,6 +190,7 @@ export SIMPLE_CA_GPG_PASSPHRASE_FILE=$HOME/.config/simple-ca/apt-signing-key.pas
                                # build migrations/bin/simple-ca-migration-1.42.0-linux-amd64
 ./build.py test               # run the tests
 ./build.py test --docker      # run the tests in the image of src/Dockerfile.test
+./build.py test --apple       # the same with Apple container
 ./build.py check              # check formatting, vet and run the tests
 ./build.py check --docker     # check formatting and vet, and run the tests in Docker
 ./build.py clean bin dist     # empty bin/, migrations/bin/ and dist/
@@ -206,9 +214,10 @@ The actions that take a platform refuse `darwin/amd64`; macOS is built for `darw
 `test` and `check` run the Go commands without any variable whose name starts with `SIMPLE_CA_`,
 so that the variables of the shell, such as `SIMPLE_CA_DIR` or `SIMPLE_CA_KEY_PASSWORD_FILE`,
 never reach a test. With `--docker`, the tests run on Linux in the image of `src/Dockerfile.test`
-as the user 1000, in the Docker context that `docker` selects or that `--context CONTEXT` names;
-they take no platform, and nothing of the environment of the shell reaches them. `check --docker`
-still checks the guides, the formatting and `go vet` on the host.
+as the user 1000, in the Docker context that `docker` selects or that `--context CONTEXT` names, and
+with `--apple` in the same image with Apple `container`;
+they take no platform, and nothing of the environment of the shell reaches them. `check` with either
+option still checks the guides, the formatting and `go vet` on the host.
 
 Every action of `./build.py` prints each step it takes on stderr, such as
 `Building dist/simple-ca-1.7.0-linux-amd64.tar.gz...`, and the files it writes on stdout. A
@@ -331,7 +340,8 @@ The packages and both files are copied into a container of the image with `docke
 packages to `/repo` and the files to `/run/secrets`, as `gpg_key` and `gpg_passphrase`, so that a
 remote Docker engine builds the repository too. The files are in no layer of the image, and the
 repository is copied back from `/repo`, owned by the user running `apt`. The container and the
-copies of the files in `.build/` are removed when `apt` ends, also when it fails.
+copies of the files in `.build/` are removed when `apt` ends, also when it fails. With `--apple`, the
+copies in `.build/` are mounted into a container of Apple `container` instead, the files read-only.
 
 `apt` replaces `DEST` with the repository: the `.deb` files and those six files. `DEST` is `apt/`
 in the root of the checkout by default, which `.gitignore` leaves out. A `DEST` that is `SOURCE`,
@@ -398,6 +408,7 @@ PLATFORMS=linux/amd64,linux/arm64
 - `./build.py docker prune` removes the local tags of the older versions of the image, all but the
   image tagged `latest`, from the image store of the Docker engine (see [Docker](docker.md)).
 - A comma-separated list of platforms builds for them instead of the platform of the engine.
+- `--apple` has all three use Apple `container` and its image store.
 
 [Docker](docker.md) describes the image and how to run it.
 

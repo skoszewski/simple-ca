@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.42.12
+
+fix: the Development and Docker guides describe the option --apple of build.py.
+
+- The Development guide lists the actions that take --apple, says which of them need the running
+  builder of Apple container, and describes how apt builds the repository with it.
+- The Docker guide describes docker build, docker push and docker prune with --apple.
+
 ## 1.42.11
 
 fix: build.py runs every action that uses Docker with Apple container when given --apple.

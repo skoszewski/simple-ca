@@ -56,6 +56,10 @@ the local image store lacks it. It tags it as `REGISTRY/simple-ca:X.Y.Z` and
 `REGISTRY/simple-ca:latest` and pushes both, for each `REGISTRY` of `--registry`, else
 `SIMPLE_CA_REGISTRY`, such as a host name or a Docker Hub user.
 
+With `--apple`, `docker build`, `docker push` and `docker prune` use Apple
+[`container`](https://github.com/apple/container) and its image store on a Mac in place of Docker.
+Its builder has to be running (`container builder start`) for `docker build`.
+
 ```sh
 IMAGE=${SIMPLE_CA_REGISTRY:+$SIMPLE_CA_REGISTRY/}simple-ca
 
