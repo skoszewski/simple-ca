@@ -33,7 +33,7 @@ HOST = {"darwin": "darwin", "linux": "linux", "win32": "windows"}.get(sys.platfo
 HOST_ARCH = {"x86_64": "amd64", "AMD64": "amd64", "arm64": "arm64", "aarch64": "arm64",
              "ARM64": "arm64"}.get(platform.machine(), platform.machine())
 
-#: The architectures of the Debian and RPM packages, as Go names them.
+#: The architectures of the Debian and RPM packages and of the image simple-ca, as Go names them.
 PACKAGE_ARCHES = ("amd64", "arm64")
 
 

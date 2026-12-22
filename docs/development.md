@@ -82,8 +82,8 @@ Each of the two images of the packages is one image of `linux/amd64` and `linux/
 the [engine of the packages](#layout) and tagged with the version of its base image,
 `simple-ca-deb-builder:26.04` and `simple-ca-rpm-builder:45`, which its `Dockerfile` takes as
 `IMAGE_VERSION`. With an architecture named as `linux/ARCH` it is built for that one and that of the
-engine alone. The variable `SIMPLE_CA_BUILD_NATIVE_ONLY`, set to any value, limits `setup` and the packages of
-`deb`, `rpm`, `dist` and `publish` to the architecture of the engine, so that nothing is emulated;
+engine alone. The variable `SIMPLE_CA_BUILD_NATIVE_ONLY`, set to any value, limits `setup`, the packages of
+`deb`, `rpm`, `dist` and `publish` and the image of `docker build` and `publish` to the architecture of the engine, so that nothing is emulated;
 another architecture named on the command line is then refused. Docker holds an image of two platforms in the containerd image store. A registry, of `--registry` or else the
 variable `REGISTRY`, is an optional cache of these two, the first one when there are several:
 `setup --push` pushes them to it, and `deb`, `rpm` and `dist` pull from it an image that the image
@@ -398,20 +398,19 @@ repository.
 
 ```sh
 SIMPLE_CA_REGISTRY=registry.example.com
-PLATFORMS=linux/amd64,linux/arm64
 
-./build.py docker build "$PLATFORMS"
+./build.py docker build
 ./build.py docker push --registry "$SIMPLE_CA_REGISTRY"
 ```
 
 - `./build.py docker build` builds `simple-ca:X.Y.Z` and `simple-ca:latest` for the version of the
-  newest `CHANGELOG.md` entry into the local image store.
+  newest `CHANGELOG.md` entry, for `linux/amd64` and `linux/arm64`, into the local image store.
 - `./build.py docker push` pushes them to the registry of `--registry`, `SIMPLE_CA_REGISTRY` by
   default, without building (see [Docker](docker.md)).
 - `--registry` of `docker build` names the image below a registry.
 - `./build.py docker prune` removes the local tags of the older versions of the image, all but the
   image tagged `latest`, from the image store of the Docker engine (see [Docker](docker.md)).
-- A comma-separated list of platforms builds for them instead of the platform of the engine.
+- A platform, or a comma-separated list of them, given to `docker build` builds for them alone.
 - `--apple` has all three use Apple `container` and its image store.
 
 [Docker](docker.md) describes the image and how to run it.

@@ -91,7 +91,7 @@ def _build_apt_image(apple):
     build_image(apple, BUILDER_IMAGE, "-t", BUILDER_IMAGE, "-f", directory / "Dockerfile", directory)
 
 
-def _engine_arch(apple):
+def engine_arch(apple):
     """The architecture of the engine of the packages, as Go names it."""
     return HOST_ARCH if apple else run("docker", "version", "--format", "{{.Server.Arch}}", capture=True).strip()
 
@@ -123,7 +123,7 @@ def package_arches(args, apple):
     alone."""
     if not args.native_only:
         return args.arches
-    native = _engine_arch(apple)
+    native = engine_arch(apple)
     if native not in args.arches:
         fail(f"build.py: SIMPLE_CA_BUILD_NATIVE_ONLY builds for {native} alone, not for {', '.join(args.arches)}")
     return (native,)
@@ -133,7 +133,7 @@ def package_image(name, arches, registries, apple):
     """Return the image of the packages of the directory name for the architectures and that of the engine:
     the one of the image store, else the one the first registry caches, else one built now."""
     image = f"simple-ca-{name}:{PACKAGE_BUILDERS[name]}"
-    needed = sorted({*arches, _engine_arch(apple)})
+    needed = sorted({*arches, engine_arch(apple)})
     if _has_platforms(image, needed, apple):
         return image
     if registries:
@@ -156,7 +156,7 @@ def setup(args):
     apple = apple_engine(args)
     _build_apt_image(args.apple)
     images = ("container" if apple else "docker", "image")
-    needed = sorted({*package_arches(args, apple), _engine_arch(apple)})
+    needed = sorted({*package_arches(args, apple), engine_arch(apple)})
     for name in PACKAGE_BUILDERS:
         image = _build_package_image(name, needed, apple)
         if args.push:

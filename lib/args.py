@@ -43,7 +43,7 @@ def _parser():
                                help=f"one architecture, {' or '.join(PACKAGE_ARCHES)} (default: both)")
     every = options("--all", action="store_true", dest="all_platforms", help="every platform of the release workflow")
     target = options("platform", nargs="?", metavar="GOOS/GOARCH", help="the platform (default: the host)")
-    platforms = options("platform", nargs="?", metavar="OS/ARCH[,...]", help="the platforms of the images")
+    platforms = options("platform", nargs="?", metavar="OS/ARCH[,...]", help="the platforms of the image (default: linux/amd64,linux/arm64)")
 
     parser = argparse.ArgumentParser(prog="build.py", allow_abbrev=False,
                                      description="Build, test, check and package simple-ca. Without an action: build.")
@@ -145,7 +145,7 @@ def parse_arguments(argv=None):
     if args.registry is None and (image_build or image_push or image_prune):
         args.registry = os.environ.get("SIMPLE_CA_REGISTRY", "").split() or None
     args.builder_registries = (packages and args.registry) or os.environ.get("REGISTRY", "").split()
-    # SIMPLE_CA_BUILD_NATIVE_ONLY limits the packages and their builder images to the architecture of the engine.
+    # SIMPLE_CA_BUILD_NATIVE_ONLY limits the image, the packages and their builder images to the architecture of the engine.
     args.native_only = bool(os.environ.get("SIMPLE_CA_BUILD_NATIVE_ONLY"))
     if args.key is None and apt_build:
         args.key = os.environ.get("SIMPLE_CA_GPG_KEY_FILE") or None

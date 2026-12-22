@@ -787,7 +787,8 @@ on the host and the images only pack them, in builder images made once from `ubu
 tag, the version of its base image, so that a name serves every architecture. A build makes a builder image it lacks, so
 that a clean checkout builds with no registry; `REGISTRY` names an optional cache of them, which
 only saves that time, since such a registry need not be reachable from where the build runs. The
-image `simple-ca` of a release has its own, `SIMPLE_CA_REGISTRY`. The Debian packages are packed by
+image `simple-ca` of a release has its own, `SIMPLE_CA_REGISTRY`, and is built for both architectures
+too, so that what is pushed runs on either, whichever engine built it. The Debian packages are packed by
 the image of the architecture of the engine for both architectures, since `tar` of Ubuntu 26.04
 fails when emulated on the Mac. A release build, of packages or archives, takes the module versions of `go.mod` alone, so
 that it does not depend on the checkouts a `go.work` of the machine names. Apple `container` takes

@@ -17,8 +17,8 @@ of the newest `CHANGELOG.md` entry, and `simple-ca:latest`, with `VERSION` set t
 for an entry `X.Y.Z-N`, whose image is `simple-ca:X.Y.Z-N`;
 `--registry REGISTRY`, or else `SIMPLE_CA_REGISTRY` when it is set, puts both below the registry,
 as `REGISTRY/simple-ca:X.Y.Z`; a repeated `--registry`, or white-space separated registries in `SIMPLE_CA_REGISTRY`, tag the
-image, both versions, below each of them. The image is for the platform of the Docker engine, which may be
-a remote host of the docker context, and a platform such as `linux/arm64` builds for it instead.
+image, both versions, below each of them. The image is for `linux/amd64` and `linux/arm64`, whichever
+the engine is, and a platform such as `linux/arm64` builds for it alone.
 The build stage runs on the platform of the engine and cross-compiles the programs, so a platform
 of another architecture needs no emulation on the engine. The image is loaded into the local image
 store, and `docker push` below puts it in a registry.
@@ -46,18 +46,19 @@ host of the docker context, every tag of `simple-ca` whose image is not the one 
 `--image NAME` names another image, and `--registry REGISTRY`, or else `SIMPLE_CA_REGISTRY`, the
 registries below which the tags are looked for, each in turn. `--dry-run` only lists them. The registry keeps them.
 
-`./build.py docker build` takes a comma-separated list of platforms for a multi-platform image, one
-image index with an image of each platform:
+The image is one image index with an image of each platform. `./build.py docker build` takes a
+platform, or a comma-separated list of them, to build for in place of both, and the variable
+`SIMPLE_CA_BUILD_NATIVE_ONLY`, set to any value, limits it to the platform of the engine:
 
 ```sh
-PLATFORMS=linux/amd64,linux/arm64
-
-./build.py docker build "$PLATFORMS"
+./build.py docker build
+./build.py docker build linux/amd64
 ```
 
 The build stage of each platform runs on the platform of the builder and cross-compiles. A
 multi-platform image needs a host that supports it: a buildx builder of multi-platform builds, and
-an image store that holds them, such as the containerd image store.
+an image store that holds them, such as the containerd image store. On an engine without them, name
+one platform.
 
 `./build.py docker push` pushes a built image without building it, so one build goes to several
 registries:

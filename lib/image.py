@@ -3,8 +3,9 @@
 import json
 import os
 
-from .context import (CHANGELOG_VERSION, SRC, UPSTREAM_VERSION, build_image, check_apple_builder, fail, run, step,
-                      works)
+from .builder import engine_arch
+from .context import (CHANGELOG_VERSION, PACKAGE_ARCHES, SRC, UPSTREAM_VERSION, build_image, check_apple_builder, fail,
+                      run, step, works)
 
 
 def docker(args):
@@ -59,9 +60,14 @@ def build_images(args):
     version = _image_version()
     tags = [tag for registry in args.registries or [None] for tag in _tags_of(_prefix_of(registry), "simple-ca", version)]
     step(f"Building the image {', '.join(tags[::2])} with {'Apple container' if args.apple else 'docker'}...")
-    platforms = ["--platform", args.platform] if args.platform else []
+    platforms = args.platforms or [f"linux/{arch}" for arch in PACKAGE_ARCHES]
+    if args.native_only:
+        native = f"linux/{engine_arch(args.apple)}"
+        if args.platforms and args.platforms != [native]:
+            fail(f"build.py: SIMPLE_CA_BUILD_NATIVE_ONLY builds for {native} alone, not for {', '.join(platforms)}")
+        platforms = [native]
     names = [word for tag in tags for word in ("-t", tag)]
-    build_image(args.apple, "simple-ca", *platforms, "-f", SRC / "Dockerfile", "--build-arg",
+    build_image(args.apple, "simple-ca", "--platform", ",".join(platforms), "-f", SRC / "Dockerfile", "--build-arg",
                 f"VERSION=v{UPSTREAM_VERSION}", *names, SRC)
 
 

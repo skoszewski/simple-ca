@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.42.14
+
+fix: build.py docker build and publish build the image for amd64 and arm64.
+
+- build.py docker build and publish build the image for linux/amd64 and linux/arm64 when no platform
+  is given, with Docker and with Apple container, where they built it for the architecture of the
+  engine alone. A platform given on the command line builds for it alone, as before.
+- The variable SIMPLE_CA_BUILD_NATIVE_ONLY limits the image to the architecture of the engine too,
+  and refuses another platform.
+
 ## 1.42.13
 
 fix: the container images name their version in a label, and build.py builds them with docker buildx
