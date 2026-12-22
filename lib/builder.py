@@ -88,7 +88,7 @@ def _build_apt_image(apple):
         check_apple_builder()
     directory = ROOT / BUILDER_IMAGE
     step(f"Building the image {BUILDER_IMAGE} with {'Apple container' if apple else 'docker'}...")
-    build_image(apple, "-t", BUILDER_IMAGE, "-f", directory / "Dockerfile", directory)
+    build_image(apple, BUILDER_IMAGE, "-t", BUILDER_IMAGE, "-f", directory / "Dockerfile", directory)
 
 
 def _engine_arch(apple):
@@ -113,8 +113,8 @@ def _build_package_image(name, arches, apple):
     image = f"simple-ca-{name}:{version}"
     platforms = ",".join(f"linux/{arch}" for arch in arches)
     step(f"Building the image {image} for {platforms} with {'Apple container' if apple else 'docker'}...")
-    build_image(apple, "--build-arg", f"IMAGE_VERSION={version}", "--platform", platforms, "-t", image,
-                "-f", ROOT / name / "Dockerfile", ROOT / name)
+    build_image(apple, f"simple-ca-{name}", "--build-arg", f"IMAGE_VERSION={version}", "--platform", platforms,
+                "-t", image, "-f", ROOT / name / "Dockerfile", ROOT / name)
     return image
 
 

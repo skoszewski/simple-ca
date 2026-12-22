@@ -87,9 +87,12 @@ def check_apple_builder():
         fail("build.py: the builder of Apple container is not running; start it with: container builder start")
 
 
-def build_image(apple, *options):
-    """Build an image with the options into the image store of docker, or with apple of Apple container."""
-    run(*(("container", "build") if apple else ("docker", "buildx", "build", "--load")), *options)
+def build_image(apple, title, *options):
+    """Build an image with the options into the image store of docker, or with apple of Apple container. Its
+    labels name the title and the version of CHANGELOG.md, in place of those of the base image."""
+    run(*(("container", "build") if apple else ("docker", "buildx", "build")),
+        "--label", f"org.opencontainers.image.title={title}",
+        "--label", f"org.opencontainers.image.version={CHANGELOG_VERSION}", *options)
 
 
 def step(message):

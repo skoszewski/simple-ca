@@ -61,8 +61,8 @@ def build_images(args):
     step(f"Building the image {', '.join(tags[::2])} with {'Apple container' if args.apple else 'docker'}...")
     platforms = ["--platform", args.platform] if args.platform else []
     names = [word for tag in tags for word in ("-t", tag)]
-    build_image(args.apple, *platforms, "-f", SRC / "Dockerfile", "--build-arg", f"VERSION=v{UPSTREAM_VERSION}",
-                *names, SRC)
+    build_image(args.apple, "simple-ca", *platforms, "-f", SRC / "Dockerfile", "--build-arg",
+                f"VERSION=v{UPSTREAM_VERSION}", *names, SRC)
 
 
 def prune_images(args):

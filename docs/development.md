@@ -74,6 +74,10 @@ internal and of a public release, [Release workflow](#release-workflow) describe
 - `simple-ca-rpm-builder`, of `rpm-builder/Dockerfile`: a Fedora 45 image with `rpmbuild`, in which
   the [RPM packages](#rpm-packages) are packed.
 
+The label `org.opencontainers.image.version` of each names the version of the newest `CHANGELOG.md`
+entry it was built at, and `org.opencontainers.image.title` the image, as those of the
+[image of simple-ca](docker.md) do.
+
 Each of the two images of the packages is one image of `linux/amd64` and `linux/arm64`, built with
 the [engine of the packages](#layout) and tagged with the version of its base image,
 `simple-ca-deb-builder:26.04` and `simple-ca-rpm-builder:45`, which its `Dockerfile` takes as

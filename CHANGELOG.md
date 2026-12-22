@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.42.13
+
+fix: the container images name their version in a label, and build.py builds them with docker buildx
+build without --load.
+
+- The images that build.py builds have the label org.opencontainers.image.version with the version
+  of the newest entry of CHANGELOG.md, and org.opencontainers.image.title with the name of the
+  image, so that the version of simple-ca:latest can be read from the image and, without pulling it,
+  from the registry.
+- The builder images have both labels too, in place of those of their base images.
+- build.py runs docker buildx build without --load. The images reach the image store of Docker with
+  a builder of the docker driver, the default one.
+
 ## 1.42.12
 
 fix: the Development and Docker guides describe the option --apple of build.py.

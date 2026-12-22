@@ -23,6 +23,24 @@ The build stage runs on the platform of the engine and cross-compiles the progra
 of another architecture needs no emulation on the engine. The image is loaded into the local image
 store, and `docker push` below puts it in a registry.
 
+The label `org.opencontainers.image.version` of the image holds its version, `X.Y.Z` or `X.Y.Z-N` as
+in its tag, and `org.opencontainers.image.title` its name, `simple-ca`, so that `latest` tells which
+version it is, in a registry without pulling it, and in the image store of Docker or of Apple
+`container`:
+
+```sh
+IMAGE=registry.example.com/simple-ca:latest
+
+docker buildx imagetools inspect "$IMAGE" --format '{{json .Image}}' \
+  | grep '"org.opencontainers.image.version"'
+docker image inspect "$IMAGE" \
+  --format '{{index .Config.Labels "org.opencontainers.image.version"}}'
+container image inspect "$IMAGE" \
+  | jq -r '.[].variants[].config.config.Labels["org.opencontainers.image.version"]'
+```
+
+The first and the last print a line for each platform of the image.
+
 `./build.py docker prune` removes from the image store of the Docker engine, which may be a remote
 host of the docker context, every tag of `simple-ca` whose image is not the one tagged `latest`;
 `--image NAME` names another image, and `--registry REGISTRY`, or else `SIMPLE_CA_REGISTRY`, the
