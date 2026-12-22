@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.42.10
+
+fix: build.py migrations takes the platform to build the migration programs for.
+
+- build.py migrations all|VERSION GOOS/GOARCH builds the programs for the platform, as
+  migrations/bin/simple-ca-migration-VERSION-<goos>-<goarch>, with .exe on Windows. Without a
+  platform it builds for the host, as before.
+
 ## 1.42.9
 
 fix: deb, rpm and dist build the packages of amd64 and arm64 with the local container engine, in

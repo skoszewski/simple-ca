@@ -57,6 +57,7 @@ def _parser():
     migrations = action(actions, "migrations", "build the migration programs to migrations/bin/")
     migrations.add_argument("version", choices=("all", *MIGRATIONS), metavar="all|VERSION",
                             help=f"all, or one of {', '.join(MIGRATIONS)}")
+    migrations.add_argument("platform", nargs="?", metavar="GOOS/GOARCH", help="the platform (default: the host)")
     action(actions, "test", "run the tests", target, docker_tests, context)
     action(actions, "check", "check the formatting, vet and run the tests", target, docker_tests, context)
     clean = action(actions, "clean", "remove the build files of the scopes")

@@ -13,11 +13,12 @@ it runs.
 
 `./build.py migrations VERSION` of a checkout, or of the source of the release, builds it to
 `migrations/bin/simple-ca-migration-VERSION`, and `./build.py migrations all` builds every one. It
-needs Python 3 and Go, and builds for the host; set `GOOS` and `GOARCH` to build for a CA host of
-another platform, and copy the program there:
+needs Python 3 and Go, and builds for the host. For a CA host of another platform, name the platform
+after the version, and copy the program there; this builds
+`migrations/bin/simple-ca-migration-1.42.0-linux-amd64`:
 
 ```sh
-GOOS=linux GOARCH=amd64 ./build.py migrations 1.42.0
+./build.py migrations 1.42.0 linux/amd64
 ```
 
 ## Upgrade to 1.42

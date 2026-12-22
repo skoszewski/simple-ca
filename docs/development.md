@@ -179,6 +179,8 @@ export SIMPLE_CA_GPG_PASSPHRASE_FILE=$HOME/.config/simple-ca/apt-signing-key.pas
                                # and simple-ca-trust-linux-arm64
 ./build.py migrations all     # build the programs of migrations/ to migrations/bin/
 ./build.py migrations 1.42.0  # build migrations/bin/simple-ca-migration-1.42.0
+./build.py migrations 1.42.0 linux/amd64
+                               # build migrations/bin/simple-ca-migration-1.42.0-linux-amd64
 ./build.py test               # run the tests
 ./build.py test --docker      # run the tests in the image of src/Dockerfile.test
 ./build.py check              # check formatting, vet and run the tests
@@ -190,9 +192,9 @@ export SIMPLE_CA_GPG_PASSPHRASE_FILE=$HOME/.config/simple-ca/apt-signing-key.pas
 
 `migrations` builds `migrations/VERSION/main.go`, a program of the module of `migrations/`, outside
 that of `src/`, on the Go standard library and `migrations/lib`, which holds what the programs
-share, to `migrations/bin/simple-ca-migration-VERSION`, for the host or the
-platform of `GOOS` and `GOARCH`; `check` checks the formatting of the migrations and vets them,
-and `test` leaves them out.
+share, to `migrations/bin/simple-ca-migration-VERSION` for the host, or for a platform named after
+the version to `migrations/bin/simple-ca-migration-VERSION-<goos>-<goarch>`, with `.exe` on Windows;
+`check` checks the formatting of the migrations and vets them, and `test` leaves them out.
 
 `clean` needs at least one scope: `bin` (`bin/` and `migrations/bin/`), `build` (`.build/`), `dist`, `apt`, `site`, `trust`
 (the build directories of `trust/macos` and `trust/windows` and the generated

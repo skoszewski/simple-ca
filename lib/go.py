@@ -37,13 +37,16 @@ def _go_build(output, package):
     run("go", "build", *flags, "-o", BIN_DIR / output, package, env=ENV)
 
 
+def _executable_suffix(args):
+    """The suffix of the executables: -<goos>-<goarch> for a platform named, and .exe on Windows."""
+    if args.platform:
+        return f"-{ENV['GOOS']}-{ENV['GOARCH']}{'.exe' if ENV['GOOS'] == 'windows' else ''}"
+    return run("go", "env", "GOEXE", env=ENV, capture=True).strip()
+
+
 def build(args):
     """Build the programs, for the host or the platform of the command line."""
-    # The suffix of the executables: -<goos>-<goarch> for a platform named, and .exe on Windows.
-    if args.platform:
-        suffix = f"-{ENV['GOOS']}-{ENV['GOARCH']}{'.exe' if ENV['GOOS'] == 'windows' else ''}"
-    else:
-        suffix = run("go", "env", "GOEXE", env=ENV, capture=True).strip()
+    suffix = _executable_suffix(args)
     for name, package in PROGRAMS:
         _go_build(f"{name}{suffix}", package)
     goos = ENV["GOOS"] if args.platform else HOST
@@ -52,9 +55,10 @@ def build(args):
 
 
 def migrations(args):
-    """Build the migration programs, of every version or the one of the command line, to migrations/bin/."""
+    """Build the migration programs, of every version or the one of the command line, for the host or the
+    platform of the command line, to migrations/bin/."""
     versions = MIGRATIONS if args.version == "all" else (args.version,)
-    suffix = run("go", "env", "GOEXE", env=ENV, capture=True).strip()
+    suffix = _executable_suffix(args)
     for version in versions:
         name = f"simple-ca-migration-{version}{suffix}"
         step(f"Building migrations/bin/{name}...")
