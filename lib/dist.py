@@ -90,7 +90,7 @@ def dist(args):
         fail(f"dist: {CHANGELOG_VERSION} is not released; release it first with ./release.py --no-tag")
     version = f"v{UPSTREAM_VERSION}"
     # The engine of the packages, checked before anything is built.
-    apple = (args.dpkg or args.rpm) and apple_engine(args.context)
+    apple = (args.dpkg or args.rpm) and apple_engine(args)
 
     # The platform of the host, or with --all every platform of the release workflow.
     targets = list(PLATFORMS) if args.all_platforms else [(HOST, HOST_ARCH)]

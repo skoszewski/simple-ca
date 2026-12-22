@@ -2,8 +2,8 @@
 
 import shutil
 
-from .context import (BIN_DIR, BUILD_DIR, DEV_VERSION, ENV, HOST, MIGRATIONS, MIGRATIONS_DIR, ROOT, SRC, fail, run,
-                      step)
+from .context import (BIN_DIR, BUILD_DIR, DEV_VERSION, ENV, HOST, MIGRATIONS, MIGRATIONS_DIR, ROOT, SRC,
+                      check_apple_builder, fail, run, scratch_dir, step)
 from .site import check_guides
 
 #: The programs of build and their packages in src/.
@@ -68,7 +68,18 @@ def migrations(args):
 
 
 def test(args):
-    """Run the tests, with --docker in the image of src/Dockerfile.test."""
+    """Run the tests, with --docker or --apple in the image of src/Dockerfile.test."""
+    if args.apple:
+        check_apple_builder()
+        step("Running go test in Apple container...")
+        # Apple container writes the result of every build, here a directory.
+        out = scratch_dir("test")
+        try:
+            run("container", "build", "-f", SRC / "Dockerfile.test", "--progress", "plain", "--output",
+                f"type=local,dest={out}", SRC)
+        finally:
+            shutil.rmtree(out, ignore_errors=True)
+        return
     if args.docker:
         step("Running go test in Docker...")
         run("docker", "buildx", "build", "-f", SRC / "Dockerfile.test", "--progress", "plain", "--output",
@@ -79,7 +90,8 @@ def test(args):
 
 
 def check(args):
-    """Check the formatting, vet and run the tests, with --docker in Docker, and check the guides."""
+    """Check the formatting, vet and run the tests, with --docker in Docker and with --apple in Apple container, and
+    check the guides."""
     check_guides()
     # src/ and migrations/, a module of its own outside the workspace.
     modules = ((SRC, ENV), (MIGRATIONS_DIR, {**ENV, "GOWORK": "off"}))

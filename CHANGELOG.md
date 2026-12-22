@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.42.11
+
+fix: build.py runs every action that uses Docker with Apple container when given --apple.
+
+- build.py docker build, docker push, docker prune, apt, setup, test, check and publish take --apple
+  and then use Apple container in place of Docker. With it, test and check run the tests in the
+  image of src/Dockerfile.test, as --docker does with Docker.
+- build.py deb, rpm and dist take --apple too, and with it never fall back to Docker. Without it
+  they still use Apple container on a Mac that has it, else Docker.
+- The options --apple and --context are refused together.
+
 ## 1.42.10
 
 fix: build.py migrations takes the platform to build the migration programs for.

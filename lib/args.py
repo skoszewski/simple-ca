@@ -18,6 +18,9 @@ def _parser():
         return parent
 
     context = options("--context", help="the Docker context of every docker and buildx command")
+    apple = options("--apple", action="store_true", help="use Apple container in place of Docker")
+    apple_tests = options("--apple", action="store_true",
+                          help="run the tests in the image of src/Dockerfile.test, as --docker, with Apple container")
     docker_tests = options("--docker", action="store_true",
                            help="run the tests in the image of src/Dockerfile.test, on Linux, as the user 1000")
     registry = options("--registry", action="append", metavar="REGISTRY",
@@ -58,8 +61,8 @@ def _parser():
     migrations.add_argument("version", choices=("all", *MIGRATIONS), metavar="all|VERSION",
                             help=f"all, or one of {', '.join(MIGRATIONS)}")
     migrations.add_argument("platform", nargs="?", metavar="GOOS/GOARCH", help="the platform (default: the host)")
-    action(actions, "test", "run the tests", target, docker_tests, context)
-    action(actions, "check", "check the formatting, vet and run the tests", target, docker_tests, context)
+    action(actions, "test", "run the tests", target, docker_tests, apple_tests, context)
+    action(actions, "check", "check the formatting, vet and run the tests", target, docker_tests, apple_tests, context)
     clean = action(actions, "clean", "remove the build files of the scopes")
     clean.add_argument("scope", nargs="+", choices=("bin", "build", "dist", "apt", "site", "trust", "all"),
                        metavar="SCOPE", help="bin: bin/ and migrations/bin/, build: .build/, dist: dist/, apt: apt/, site: site/, "
@@ -67,14 +70,15 @@ def _parser():
 
     docker = action(actions, "docker", "build, push or prune the container image")
     subcommands = docker.add_subparsers(dest="subcommand", metavar="build|push|prune", required=True)
-    action(subcommands, "build", "build the image", context, registry, platforms)
-    prune = action(subcommands, "prune", "remove the older versions of the image", context, registry, image)
+    action(subcommands, "build", "build the image", context, apple, registry, platforms)
+    prune = action(subcommands, "prune", "remove the older versions of the image", context, apple, registry, image)
     prune.add_argument("--dry-run", action="store_true", help="only list the tags to remove")
-    action(subcommands, "push", "push the built image", context, registry)
+    action(subcommands, "push", "push the built image", context, apple, registry)
 
-    action(actions, "deb", "build the Debian packages", package_platform, package_context, builder_registry)
-    action(actions, "rpm", "build the RPM packages", package_platform, package_context, builder_registry)
-    dist = action(actions, "dist", "write the release archives to dist/", every, dpkg, rpm, context, builder_registry)
+    action(actions, "deb", "build the Debian packages", package_platform, package_context, apple, builder_registry)
+    action(actions, "rpm", "build the RPM packages", package_platform, package_context, apple, builder_registry)
+    dist = action(actions, "dist", "write the release archives to dist/", every, dpkg, rpm, context, apple,
+                  builder_registry)
     dist.add_argument("--download", metavar="RELEASE",
                       help="download every file of a release from GitHub instead of building: latest, the newest "
                            "release of GitHub, current, the release of the newest tag of the repository, or a "
@@ -85,17 +89,17 @@ def _parser():
     action(actions, "pkg", "write the macOS installer of the archive of dist/ to dist/, on macOS")
     install = action(actions, "install", "unpack the newest archives of dist/ over bin/ or another directory")
     install.add_argument("directory", nargs="?", metavar="DIR", help="the directory of the programs (default: bin/)")
-    apt = action(actions, "apt", "build the signed apt repository with docker", context, key, passphrase)
+    apt = action(actions, "apt", "build the signed apt repository in a container", context, apple, key, passphrase)
     apt.add_argument("source", nargs="?", metavar="SOURCE", help="the directory of the packages (default: dist/)")
     apt.add_argument("dest", nargs="?", metavar="DEST", help="the directory of the repository (default: apt/)")
     setup = action(actions, "setup", "build the images of apt and of the packages", package_platform, package_context,
-                   builder_registry)
+                   apple, builder_registry)
     setup.add_argument("--push", action="store_true", help="also push the images of the packages")
     site = action(actions, "site", "write the guides, and with --binaries the release archives and the apt "
                                    "repository, as a web site", serve, binaries)
     site.add_argument("dest", nargs="?", metavar="DEST", help="the directory of the site (default: site/)")
     publish = action(actions, "publish", "run site and docker build in turn, with --binaries dist and apt first",
-                     key, passphrase, context, registry, serve, binaries, platforms)
+                     key, passphrase, context, apple, registry, serve, binaries, platforms)
     publish.add_argument("--download", metavar="RELEASE",
                          help="with --binaries, dist downloads every file of the release from GitHub "
                               "instead of building them for every platform: latest, current or a version")
@@ -112,7 +116,7 @@ def parse_arguments(argv=None):
     # Every attribute an action reads, for the actions that do not take its option.
     for name, default in (("subcommand", ""), ("platform", None), ("self_contained", False), ("push", False),
                           ("image", "simple-ca"), ("dry_run", False), ("dpkg", False), ("rpm", False), ("package_platform", None),("all_platforms", False), ("registry", None),
-                          ("context", None), ("docker", False), ("key", None), ("passphrase_file", None), ("serve", False), ("binaries", False),
+                          ("context", None), ("docker", False), ("apple", False), ("key", None), ("passphrase_file", None), ("serve", False), ("binaries", False),
                           ("download", None), ("source", None), ("dest", None), ("directory", None)):
         if not hasattr(args, name):
             setattr(args, name, default)
@@ -170,6 +174,8 @@ def parse_arguments(argv=None):
     # The registries of the image names, none for the bare name.
     args.registries = args.registry or []
 
+    if args.apple and args.context is not None:
+        parser.error("--apple uses Apple container and takes no Docker context")
     # --context forces the Docker context of every docker and buildx command.
     if args.context is not None:
         os.environ["DOCKER_CONTEXT"] = args.context
@@ -178,8 +184,8 @@ def parse_arguments(argv=None):
     args.platforms = args.platform.split(",") if args.platform else []
     if image_build and any(not re.fullmatch(r"[a-z0-9]+/[a-z0-9]+(/[a-z0-9]+)?", item) for item in args.platforms):
         parser.error("platforms must be given as <os>/<arch>[,<os>/<arch>...], e.g. linux/amd64,linux/arm64")
-    if args.docker and args.platform:
-        parser.error("--docker runs the tests on Linux and takes no platform")
+    if action in ("test", "check") and (args.docker or args.apple) and args.platform:
+        parser.error("--docker and --apple run the tests on Linux and take no platform")
     if args.platform and not image_build:
         parts = args.platform.split("/")
         if len(parts) != 2 or not all(parts):

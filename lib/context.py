@@ -66,11 +66,18 @@ def works(*command):
         return False
 
 
-def apple_engine(docker_context):
-    """Whether the packages are built with Apple container, the local engine of a Mac that has it,
-    unless a Docker context is named; the build ends when its builder is not running."""
-    if docker_context is not None or HOST != "darwin" or not shutil.which("container"):
+def apple_engine(args):
+    """Whether the packages are built with Apple container: with --apple, and without it on a Mac that has
+    it, as its local engine, unless a Docker context is named; the build ends when its builder is not
+    running."""
+    if not args.apple and (args.context is not None or HOST != "darwin" or not shutil.which("container")):
         return False
+    check_apple_builder()
+    return True
+
+
+def check_apple_builder():
+    """End the build when the builder of Apple container is not running."""
     status = run("container", "builder", "status", "--format", "json", capture=True)
     try:
         running = any(builder["status"]["state"] == "running" for builder in json.loads(status))
@@ -78,7 +85,11 @@ def apple_engine(docker_context):
         running = False
     if not running:
         fail("build.py: the builder of Apple container is not running; start it with: container builder start")
-    return True
+
+
+def build_image(apple, *options):
+    """Build an image with the options into the image store of docker, or with apple of Apple container."""
+    run(*(("container", "build") if apple else ("docker", "buildx", "build", "--load")), *options)
 
 
 def step(message):

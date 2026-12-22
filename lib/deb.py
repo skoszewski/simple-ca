@@ -60,7 +60,7 @@ def build_deb(directory, source, guide, arch, builder, internal=False, apple=Fal
 
 def deb(args):
     """Build the Debian packages."""
-    apple = apple_engine(args.context)
+    apple = apple_engine(args)
     arches = package_arches(args, apple)
     builder = package_image("deb-builder", arches, args.builder_registries, apple)
     for arch in arches:

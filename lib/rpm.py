@@ -60,7 +60,7 @@ def build_rpm(directory, name, guide, arch, builder, internal=False, apple=False
 
 def rpm(args):
     """Build the RPM packages."""
-    apple = apple_engine(args.context)
+    apple = apple_engine(args)
     arches = package_arches(args, apple)
     builder = package_image("rpm-builder", arches, args.builder_registries, apple)
     for arch in arches:

@@ -1,8 +1,10 @@
 """The container image simple-ca."""
 
+import json
 import os
 
-from .context import CHANGELOG_VERSION, SRC, UPSTREAM_VERSION, fail, run, step, works
+from .context import (CHANGELOG_VERSION, SRC, UPSTREAM_VERSION, build_image, check_apple_builder, fail, run, step,
+                      works)
 
 
 def docker(args):
@@ -36,35 +38,45 @@ def _image_version():
 def push_images(args, source):
     """Push the local image of the version, the one below the first of the registries source, to each of the
     registries of args."""
+    images = ("container" if args.apple else "docker", "image")
     version = _image_version()
     local = f"{_prefix_of(source[0] if source else None)}simple-ca:{version}"
-    if not works("docker", "image", "inspect", local):
+    if not works(*images, "inspect", local):
         fail(f"build.py: no local image {local}; see ./build.py docker build")
     for registry in args.registries:
         for tag in _tags_of(_prefix_of(registry), "simple-ca", version):
             if tag != local:
-                run("docker", "image", "tag", local, tag)
+                run(*images, "tag", local, tag)
             step(f"Pushing the image {tag}...")
-            run("docker", "image", "push", tag)
+            run(*images, "push", tag)
 
 
 def build_images(args):
-    """Build the image with docker buildx, as the options of the command line say."""
+    """Build the image with docker buildx, or with --apple with Apple container, as the options of the command
+    line say."""
+    if args.apple:
+        check_apple_builder()
     version = _image_version()
     tags = [tag for registry in args.registries or [None] for tag in _tags_of(_prefix_of(registry), "simple-ca", version)]
-    step(f"Building the image {', '.join(tags[::2])} with docker...")
+    step(f"Building the image {', '.join(tags[::2])} with {'Apple container' if args.apple else 'docker'}...")
     platforms = ["--platform", args.platform] if args.platform else []
     names = [word for tag in tags for word in ("-t", tag)]
-    run("docker", "buildx", "build", "--load", *platforms, "-f", SRC / "Dockerfile", "--build-arg",
-        f"VERSION=v{UPSTREAM_VERSION}", *names, SRC)
+    build_image(args.apple, *platforms, "-f", SRC / "Dockerfile", "--build-arg", f"VERSION=v{UPSTREAM_VERSION}",
+                *names, SRC)
 
 
 def prune_images(args):
     """Remove the tags of the image below each of the registries whose image is not the one tagged latest from
-    the image store of the Docker engine; the registries keep them."""
+    the image store of the Docker engine, or with --apple of Apple container; the registries keep them."""
     # The tags of the images of the engine as [repository, tag, id].
-    listing = run("docker", "image", "ls", "--format", "{{.Repository}} {{.Tag}} {{.ID}}", capture=True)
-    images = [line.split(" ") for line in listing.splitlines()]
+    if args.apple:
+        # Apple container lists the names of Docker Hub in full.
+        listing = json.loads(run("container", "image", "list", "--format", "json", capture=True))
+        images = [[*image["configuration"]["name"].removeprefix("docker.io/").removeprefix("library/").rsplit(":", 1),
+                   image["id"]] for image in listing]
+    else:
+        listing = run("docker", "image", "ls", "--format", "{{.Repository}} {{.Tag}} {{.ID}}", capture=True)
+        images = [line.split(" ") for line in listing.splitlines()]
     for registry in args.registries or [None]:
         repo = f"{_prefix_of(registry)}{args.image}"
         own = [image for image in images if image[0] == repo]
@@ -75,4 +87,4 @@ def prune_images(args):
         old = [f"{repo}:{tag}" for _, tag, image in own if image != latest[2] and tag != "<none>"]
         step(f"Pruning {repo}: {'removing ' + ', '.join(old) if old else 'no older versions'}")
         if old and not args.dry_run:
-            run("docker", "image", "rm", *old)
+            run("container" if args.apple else "docker", "image", "rm", *old)

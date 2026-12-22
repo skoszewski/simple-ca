@@ -7,8 +7,8 @@ import re
 import shutil
 import subprocess
 
-from .context import (CHANGELOG_VERSION, DEB_REVISION, HOST_ARCH, ROOT, UPSTREAM_VERSION, apple_engine, fail, run,
-                      scratch_dir, step, works, written)
+from .context import (CHANGELOG_VERSION, DEB_REVISION, HOST_ARCH, ROOT, UPSTREAM_VERSION, apple_engine, build_image,
+                      check_apple_builder, fail, run, scratch_dir, step, works, written)
 
 #: The image of setup that apt runs, built from its directory.
 BUILDER_IMAGE = "simple-ca-builder"
@@ -39,8 +39,8 @@ def build_repository(args, deb_dir, apt_dir):
     for file in (key_file, passphrase_file):
         if file is not None and not file.exists():
             fail(f"apt: {file} does not exist")
-    if not works("docker", "image", "inspect", BUILDER_IMAGE):
-        _build_apt_image()
+    if not works("container" if args.apple else "docker", "image", "inspect", BUILDER_IMAGE):
+        _build_apt_image(args.apple)
     scratch = scratch_dir("apt")
     repo = scratch / "repo"
     secrets = scratch / "secrets"
@@ -57,14 +57,21 @@ def build_repository(args, deb_dir, apt_dir):
             if file is not None:
                 shutil.copyfile(file, secrets / name)
                 (secrets / name).chmod(0o600)
-        # The files are copied into a container and out of it.
-        step(f"Signing the apt repository of {len(debs)} packages with docker...")
-        container = run("docker", "create", "--tmpfs", "/tmp", BUILDER_IMAGE,
-                        "sh", "-c", "cd /repo && exec sh /usr/local/bin/build-repo.sh", capture=True).strip()
-        run("docker", "cp", repo, f"{container}:/repo")
-        run("docker", "cp", secrets, f"{container}:/run/secrets")
-        run("docker", "start", "-a", container)
-        run("docker", "cp", f"{container}:/repo", out)
+        command = ("sh", "-c", "cd /repo && exec sh /usr/local/bin/build-repo.sh")
+        step(f"Signing the apt repository of {len(debs)} packages with "
+             f"{'Apple container' if args.apple else 'docker'}...")
+        if args.apple:
+            # Apple container is local and copies into running containers only, so the directories are mounted.
+            run("container", "run", "--rm", "--tmpfs", "/tmp", "--volume", f"{repo}:/repo",
+                "--mount", f"type=bind,source={secrets},target=/run/secrets,readonly", BUILDER_IMAGE, *command)
+            out = repo
+        else:
+            # The files are copied into a container and out of it.
+            container = run("docker", "create", "--tmpfs", "/tmp", BUILDER_IMAGE, *command, capture=True).strip()
+            run("docker", "cp", repo, f"{container}:/repo")
+            run("docker", "cp", secrets, f"{container}:/run/secrets")
+            run("docker", "start", "-a", container)
+            run("docker", "cp", f"{container}:/repo", out)
         shutil.rmtree(apt_dir, ignore_errors=True)
         shutil.copytree(out, apt_dir)
         written(apt_dir)
@@ -75,11 +82,13 @@ def build_repository(args, deb_dir, apt_dir):
         shutil.rmtree(scratch, ignore_errors=True)
 
 
-def _build_apt_image():
-    """Build the image simple-ca-builder with docker."""
+def _build_apt_image(apple):
+    """Build the image simple-ca-builder with docker, or with apple with Apple container."""
+    if apple:
+        check_apple_builder()
     directory = ROOT / BUILDER_IMAGE
-    step(f"Building the image {BUILDER_IMAGE} with docker...")
-    run("docker", "buildx", "build", "--load", "-t", BUILDER_IMAGE, "-f", directory / "Dockerfile", directory)
+    step(f"Building the image {BUILDER_IMAGE} with {'Apple container' if apple else 'docker'}...")
+    build_image(apple, "-t", BUILDER_IMAGE, "-f", directory / "Dockerfile", directory)
 
 
 def _engine_arch(apple):
@@ -104,9 +113,8 @@ def _build_package_image(name, arches, apple):
     image = f"simple-ca-{name}:{version}"
     platforms = ",".join(f"linux/{arch}" for arch in arches)
     step(f"Building the image {image} for {platforms} with {'Apple container' if apple else 'docker'}...")
-    run(*(("container", "build") if apple else ("docker", "buildx", "build", "--load")),
-        "--build-arg", f"IMAGE_VERSION={version}", "--platform", platforms, "-t", image,
-        "-f", ROOT / name / "Dockerfile", ROOT / name)
+    build_image(apple, "--build-arg", f"IMAGE_VERSION={version}", "--platform", platforms, "-t", image,
+                "-f", ROOT / name / "Dockerfile", ROOT / name)
     return image
 
 
@@ -143,10 +151,10 @@ def package_image(name, arches, registries, apple):
 
 
 def setup(args):
-    """Build the image simple-ca-builder with docker, and the images of the packages with the engine of the
-    packages, with --push also pushing those to the registry."""
-    apple = apple_engine(args.context)
-    _build_apt_image()
+    """Build the image simple-ca-builder with docker, or with --apple with Apple container, and the images of
+    the packages with the engine of the packages, with --push also pushing those to the registry."""
+    apple = apple_engine(args)
+    _build_apt_image(args.apple)
     images = ("container" if apple else "docker", "image")
     needed = sorted({*package_arches(args, apple), _engine_arch(apple)})
     for name in PACKAGE_BUILDERS:
