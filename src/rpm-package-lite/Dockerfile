@@ -1,29 +1,15 @@
-# The builder of the RPM package of simple-ca-lite, for the platform the image is built for. The
-# program is compiled in the Go image, or with PROGRAMS=prebuilt taken compiled from prebuilt/, and
-# packed by rpmbuild in the Fedora image, and the out stage holds the .rpm. The build context is the
-# directory ./build.py rpm prepares: the content of src/, the guide in guides/, LICENSE and the
-# %changelog section in changelog.
+# The builder of the RPM package of simple-ca-lite, for the platform the image is built for. It packs
+# by rpmbuild in the Fedora image the program that ./build.py rpm compiles into prebuilt/, and the
+# out stage holds the .rpm. The build context is the directory ./build.py rpm prepares: the content
+# of src/, the guide in guides/, the program in prebuilt/, LICENSE and the %changelog section in
+# changelog.
 
-# The stage of the program: compiled or prebuilt.
-ARG PROGRAMS=compiled
+# The builder image, of every architecture of the build.
+ARG BUILDER
 
-FROM golang:1.27 AS compiled
-WORKDIR /build/src
-COPY go.mod go.sum ./
-RUN go mod download
-COPY . ./
-ARG VERSION=""
-RUN CGO_ENABLED=0 go build -trimpath -ldflags "-X main.buildVersion=$VERSION" -o /out/bin/simple-ca-lite ./cmd/simple-ca-lite
-
-FROM scratch AS prebuilt
-COPY prebuilt/ /out/bin/
-
-FROM ${PROGRAMS} AS programs
-
-FROM fedora:45 AS rpm
-RUN dnf install -y rpm-build && dnf clean all
+FROM ${BUILDER} AS rpm
 WORKDIR /build
-COPY --from=programs /out/ ./
+COPY prebuilt/ bin/
 COPY rpm-package-lite/simple-ca-lite.spec LICENSE guides/simple-ca-lite.md changelog ./
 ARG RPM_VERSION
 ARG RPM_RELEASE

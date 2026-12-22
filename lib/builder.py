@@ -1,16 +1,21 @@
-"""The apt repository and the image simple-ca-builder that builds it."""
+"""The apt repository, and the images of setup: that of the repository and those of the packages."""
 
+import json
 import os
 import pathlib
 import re
 import shutil
 import subprocess
 
-from .context import (CHANGELOG_VERSION, DEB_REVISION, ROOT, UPSTREAM_VERSION, fail, run, scratch_dir, step, works,
-                      written)
+from .context import (CHANGELOG_VERSION, DEB_REVISION, HOST_ARCH, ROOT, UPSTREAM_VERSION, apple_engine, fail, run,
+                      scratch_dir, step, works, written)
 
 #: The image of setup that apt runs, built from its directory.
 BUILDER_IMAGE = "simple-ca-builder"
+
+#: The directories of the images that the packages are built in, which simple-ca- names, and the versions
+#: of their base images, which tag them.
+PACKAGE_BUILDERS = {"deb-builder": "26.04", "rpm-builder": "45"}
 
 
 def apt(args):
@@ -35,7 +40,7 @@ def build_repository(args, deb_dir, apt_dir):
         if file is not None and not file.exists():
             fail(f"apt: {file} does not exist")
     if not works("docker", "image", "inspect", BUILDER_IMAGE):
-        fail(f"apt: docker has no image {BUILDER_IMAGE}; see ./build.py setup")
+        _build_apt_image()
     scratch = scratch_dir("apt")
     repo = scratch / "repo"
     secrets = scratch / "secrets"
@@ -70,8 +75,84 @@ def build_repository(args, deb_dir, apt_dir):
         shutil.rmtree(scratch, ignore_errors=True)
 
 
-def setup(args):
-    """Build the image simple-ca-builder."""
+def _build_apt_image():
+    """Build the image simple-ca-builder with docker."""
     directory = ROOT / BUILDER_IMAGE
     step(f"Building the image {BUILDER_IMAGE} with docker...")
     run("docker", "buildx", "build", "--load", "-t", BUILDER_IMAGE, "-f", directory / "Dockerfile", directory)
+
+
+def _engine_arch(apple):
+    """The architecture of the engine of the packages, as Go names it."""
+    return HOST_ARCH if apple else run("docker", "version", "--format", "{{.Server.Arch}}", capture=True).strip()
+
+
+def _has_platforms(image, arches, apple):
+    """Whether the image store holds the image for every one of the architectures."""
+    if not apple:
+        return all(works("docker", "image", "inspect", "--platform", f"linux/{arch}", image) for arch in arches)
+    if not works("container", "image", "inspect", image):
+        return False
+    variants = json.loads(run("container", "image", "inspect", image, capture=True))[0]["variants"]
+    return set(arches) <= {variant["platform"]["architecture"] for variant in variants}
+
+
+def _build_package_image(name, arches, apple):
+    """Build the image of the packages of the directory name, one image for the architectures, and return
+    it."""
+    version = PACKAGE_BUILDERS[name]
+    image = f"simple-ca-{name}:{version}"
+    platforms = ",".join(f"linux/{arch}" for arch in arches)
+    step(f"Building the image {image} for {platforms} with {'Apple container' if apple else 'docker'}...")
+    run(*(("container", "build") if apple else ("docker", "buildx", "build", "--load")),
+        "--build-arg", f"IMAGE_VERSION={version}", "--platform", platforms, "-t", image,
+        "-f", ROOT / name / "Dockerfile", ROOT / name)
+    return image
+
+
+def package_arches(args, apple):
+    """The architectures of the packages: those of the command line, or with SIMPLE_CA_BUILD_NATIVE_ONLY that of the engine
+    alone."""
+    if not args.native_only:
+        return args.arches
+    native = _engine_arch(apple)
+    if native not in args.arches:
+        fail(f"build.py: SIMPLE_CA_BUILD_NATIVE_ONLY builds for {native} alone, not for {', '.join(args.arches)}")
+    return (native,)
+
+
+def package_image(name, arches, registries, apple):
+    """Return the image of the packages of the directory name for the architectures and that of the engine:
+    the one of the image store, else the one the first registry caches, else one built now."""
+    image = f"simple-ca-{name}:{PACKAGE_BUILDERS[name]}"
+    needed = sorted({*arches, _engine_arch(apple)})
+    if _has_platforms(image, needed, apple):
+        return image
+    if registries:
+        cached = f"{registries[0]}/{image}"
+        step(f"Pulling the image {cached}...")
+        # Apple container pulls every platform of an image at once, Docker one at a time.
+        pulls = [("container", "image", "pull", cached)] if apple else [
+            ("docker", "image", "pull", "--platform", f"linux/{arch}", cached) for arch in needed]
+        if all(works(*pull) for pull in pulls):
+            run("container" if apple else "docker", "image", "tag", cached, image)
+            if _has_platforms(image, needed, apple):
+                return image
+        step(f"{cached} cannot be pulled")
+    return _build_package_image(name, needed, apple)
+
+
+def setup(args):
+    """Build the image simple-ca-builder with docker, and the images of the packages with the engine of the
+    packages, with --push also pushing those to the registry."""
+    apple = apple_engine(args.context)
+    _build_apt_image()
+    images = ("container" if apple else "docker", "image")
+    needed = sorted({*package_arches(args, apple), _engine_arch(apple)})
+    for name in PACKAGE_BUILDERS:
+        image = _build_package_image(name, needed, apple)
+        if args.push:
+            cached = f"{args.builder_registries[0]}/{image}"
+            step(f"Pushing the image {cached}...")
+            run(*images, "tag", image, cached)
+            run(*images, "push", cached)

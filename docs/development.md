@@ -21,11 +21,16 @@ of `src/Dockerfile.test`, keep their temporary files in a tmpfs on `/tmp`, and t
 workflow packs the archives in the temporary directory of its runner, `$RUNNER_TEMP`; only local
 builds of `build.py` use `.build/`.
 
-The actions that run Docker, `setup`, `deb` and `rpm` without `--apple`, `apt`, `docker`,
-`dist --dpkg`, `dist --rpm` and `publish`, use the
-Docker context that `docker` selects, and `--context CONTEXT` forces another one: `build.py` sets
-`DOCKER_CONTEXT` for its `docker` and `docker buildx` commands, which overrides `DOCKER_HOST` and
-the context of `docker context use`.
+The Debian and RPM packages, of `deb`, `rpm`, `dist --dpkg`, `dist --rpm` and `publish
+--binaries`, are built with the local engine: Apple
+[`container`](https://github.com/apple/container) on a Mac that has its CLI, whose builder has to
+be running (`container builder start`), else Docker. `--context CONTEXT` builds them with Docker in
+that context.
+
+The actions that run Docker, `setup`, `apt`, `docker`, `test --docker` and the packages built with
+it, use the Docker context that `docker` selects, and `--context CONTEXT` forces another one:
+`build.py` sets `DOCKER_CONTEXT` for its `docker` and `docker buildx` commands, which overrides
+`DOCKER_HOST` and the context of `docker context use`.
 
 The actions have a section each:
 
@@ -46,13 +51,34 @@ internal and of a public release, [Release workflow](#release-workflow) describe
 ## Builder image
 
 ```sh
-./build.py setup              # build the image simple-ca-builder of ./build.py apt
+./build.py setup              # build the builder images
+./build.py setup --push --registry "$REGISTRY"   # the same, pushing those of the packages
 ```
 
-`simple-ca-builder` is an Ubuntu 26.04 image with `apt-ftparchive`, gpg and
-`simple-ca-builder/build-repo.sh`, which [apt](#apt-repository) runs. `./build.py setup` builds
-the image from `simple-ca-builder/Dockerfile` with `docker`, anew each time it runs.
-`./build.py apt` fails while the image is missing.
+`apt`, `deb`, `rpm`, `dist` and `publish` build a builder image that the image store lacks.
+`./build.py setup` builds all of them, anew each time it runs:
+
+- `simple-ca-builder`, of `simple-ca-builder/Dockerfile`, built with `docker`: an Ubuntu 26.04
+  image with `apt-ftparchive`, gpg and `simple-ca-builder/build-repo.sh`, which
+  [apt](#apt-repository) runs;
+- `simple-ca-deb-builder`, of `deb-builder/Dockerfile`: an Ubuntu 26.04 image with
+  `dpkg-buildpackage`, `debhelper` and the binutils of amd64 and arm64, in which the
+  [Debian packages](#debian-packages) are packed;
+- `simple-ca-rpm-builder`, of `rpm-builder/Dockerfile`: a Fedora 45 image with `rpmbuild`, in which
+  the [RPM packages](#rpm-packages) are packed.
+
+Each of the two images of the packages is one image of `linux/amd64` and `linux/arm64`, built with
+the [engine of the packages](#layout) and tagged with the version of its base image,
+`simple-ca-deb-builder:26.04` and `simple-ca-rpm-builder:45`, which its `Dockerfile` takes as
+`IMAGE_VERSION`. With an architecture named as `linux/ARCH` it is built for that one and that of the
+engine alone. The variable `SIMPLE_CA_BUILD_NATIVE_ONLY`, set to any value, limits `setup` and the packages of
+`deb`, `rpm`, `dist` and `publish` to the architecture of the engine, so that nothing is emulated;
+another architecture named on the command line is then refused. Docker holds an image of two platforms in the containerd image store. A registry, of `--registry` or else the
+variable `REGISTRY`, is an optional cache of these two, the first one when there are several:
+`setup --push` pushes them to it, and `deb`, `rpm` and `dist` pull from it an image that the image
+store lacks, building it when the pull fails. Without a registry nothing of them is pulled or
+pushed. `publish`, whose `--registry` is that of the image `simple-ca`, takes the cache from
+`REGISTRY` alone.
 
 ## Image workflows
 
@@ -64,18 +90,17 @@ Debian and RPM packages and publish them as a release (see [Release workflow](#r
 [Releasing](#releasing)). `./build.py docker build` builds the image, `./build.py docker push`
 puts it in a registry, and `./build.py site` writes the site.
 
-The site with the binaries also needs the [builder image](#builder-image), built once with
-`./build.py setup`, and a [signing key](#signing-key) for its apt repository; a key without a
-passphrase omits `--passphrase-file`.
+The site with the binaries also needs a [signing key](#signing-key) for its apt repository; a key
+without a passphrase omits `--passphrase-file`.
 
 ### Internal release of simple-ca
 
 ```sh
-REGISTRY=registry.example.com
+SIMPLE_CA_REGISTRY=registry.example.com
 
 ./release.py --no-tag
 ./build.py docker build
-./build.py docker push --registry "$REGISTRY"
+./build.py docker push --registry "$SIMPLE_CA_REGISTRY"
 ```
 
 ### Internal release of the site
@@ -107,23 +132,23 @@ GitHub release instead of building (see
 `docker push`:
 
 ```sh
-REGISTRY=registry.example.com
+SIMPLE_CA_REGISTRY=registry.example.com
 
 ./release.py --no-tag
-./build.py publish --registry "$REGISTRY" --push --binaries
+./build.py publish --registry "$SIMPLE_CA_REGISTRY" --push --binaries
 ```
 
-The archives of every platform are built on the host, and the Debian and RPM packages for the
-architecture of the Docker engine.
+The archives of every platform are built on the host, and the Debian and RPM packages for amd64
+and arm64 with the [engine of the packages](#layout).
 
 ### Public release of simple-ca
 
 ```sh
-REGISTRY=registry.example.com
+SIMPLE_CA_REGISTRY=registry.example.com
 
 ./release.py --push
 ./build.py docker build
-./build.py docker push --registry "$REGISTRY"
+./build.py docker push --registry "$SIMPLE_CA_REGISTRY"
 ```
 
 ### Public release of the site
@@ -133,13 +158,13 @@ downloads the archives, the installers and the packages of every platform from t
 so any host does it.
 
 ```sh
-REGISTRY=registry.example.com
+SIMPLE_CA_REGISTRY=registry.example.com
 export SIMPLE_CA_GPG_KEY_FILE=$HOME/.config/simple-ca/apt-signing-key.asc
 export SIMPLE_CA_GPG_PASSPHRASE_FILE=$HOME/.config/simple-ca/apt-signing-key.pass
 
 ./release.py --push
 # wait until the release workflow has published the release on GitHub
-./build.py publish --registry "$REGISTRY" --push --binaries --download current
+./build.py publish --registry "$SIMPLE_CA_REGISTRY" --push --binaries --download current
 ```
 
 ## Programs
@@ -220,29 +245,25 @@ commands for building it by hand.
 ## Debian packages
 
 ```sh
-./build.py deb                # build the Debian packages for the architecture of the Docker engine
-./build.py deb --apple        # the same with Apple container, for the architecture of the Mac
+./build.py deb                # build the Debian packages for amd64 and arm64
+./build.py deb linux/arm64    # the same for one architecture, linux/amd64 or linux/arm64
+./build.py deb --context CONTEXT   # with Docker in this context
 ```
 
-`./build.py deb` builds two packages with `docker buildx`, for the architecture of the Docker
-engine, which may be a remote host of the docker context. With `--apple` it compiles the programs
-on the Mac, which needs Go, and packs them with the
-[`container`](https://github.com/apple/container) CLI, whose builder has to be running
-(`container builder start`), for the architecture of the Mac, `arm64`; the image of the same
-`Dockerfile`, on Debian, then only runs `dpkg-buildpackage`. The packages of Docker are:
+`./build.py deb` compiles the programs on the host, which needs Go, and packs them with the
+[engine of the packages](#layout) by `dpkg-buildpackage` in the
+[builder image](#builder-image) `simple-ca-deb-builder` of the architecture of the engine, so that
+no architecture is emulated. It writes two packages for each architecture to `dist/`:
 
-- `simple-ca`, of `src/debian-package/`: the image of `src/debian-package/Dockerfile` compiles
-  `simple-ca`, `request-cert`, `token-setup`, `request-token`, `simple-ca-wif` and
-  `simple-ca-trust` and runs `dpkg-buildpackage`, and buildx writes
-  `simple-ca_<version>_<arch>.deb` to `dist/`; its units are those of `src/systemd/` with
-  `/usr/bin` paths;
-- `simple-ca-lite`, of `src/debian-package-lite/`: the image of
-  `src/debian-package-lite/Dockerfile` compiles `simple-ca-lite` alone, and buildx writes
-  `simple-ca-lite_<version>_<arch>.deb`, which installs `/usr/bin/simple-ca-lite` and its guide,
-  and has no units and no system user.
+- `simple-ca`, of `src/debian-package/`: `simple-ca_<version>_<arch>.deb` with `simple-ca`,
+  `request-cert`, `token-setup`, `request-token`, `simple-ca-wif` and `simple-ca-trust`; its units
+  are those of `src/systemd/` with `/usr/bin` paths;
+- `simple-ca-lite`, of `src/debian-package-lite/`: `simple-ca-lite_<version>_<arch>.deb`, which
+  installs `/usr/bin/simple-ca-lite` and its guide, and has no units and no system user.
 
-`build.py` puts `src/`, the guide, `docs/systemd.md` or `docs/simple-ca-lite.md`, and the
-`debian/changelog` of the package into one directory of `.build/`, the build context.
+`build.py` puts `src/`, the guide, `docs/systemd.md` or `docs/simple-ca-lite.md`, the compiled
+programs and the `debian/changelog` of the package into one directory of `.build/`, the build
+context.
 
 The version of both is `X.Y.Z-1` for the newest `CHANGELOG.md` entry `X.Y.Z`, and `X.Y.Z-N` for
 an entry `X.Y.Z-N`, whose programs are those of `vX.Y.Z`; while `vX.Y.Z` is not tagged it is
@@ -253,16 +274,15 @@ entry for each build. [systemd](systemd.md#debian-package) describes the install
 ## RPM packages
 
 ```sh
-./build.py rpm                # build the RPM packages for the architecture of the Docker engine
-./build.py rpm --apple        # the same with Apple container, for the architecture of the Mac
+./build.py rpm                # build the RPM packages for x86_64 and aarch64
+./build.py rpm linux/arm64    # the same for one architecture, linux/amd64 or linux/arm64
+./build.py rpm --context CONTEXT   # with Docker in this context
 ```
 
-`./build.py rpm` builds two packages with `rpmbuild` on Fedora, with `docker buildx` for the
-architecture of the Docker engine, or with `--apple` with the
-[`container`](https://github.com/apple/container) CLI, whose builder has to be running
-(`container builder start`), for that of the Mac, `aarch64`. With Docker the image compiles the
-programs; with `--apple` they are compiled on the Mac, which needs Go, and the image only packs
-them:
+`./build.py rpm` compiles the programs on the host, which needs Go, and packs them with the
+[engine of the packages](#layout), by `rpmbuild` in the [builder image](#builder-image)
+`simple-ca-rpm-builder`, on the platform of each architecture. It writes two packages for each architecture to
+`dist/`:
 
 - `simple-ca`, of `src/rpm-package/`: its `Dockerfile` takes the programs of the Debian package
   `simple-ca` and runs `rpmbuild` with `simple-ca.spec`, which writes
@@ -295,10 +315,10 @@ DEST=apt
 `SOURCE`, `dist/` by default, named as [`./build.py deb`](#debian-packages) names them,
 `X.Y.Z-N` or `X.Y.Z~rc-N`; packages of other versions in `SOURCE` are left out.
 
-A container of `simple-ca-builder`, built by [`./build.py setup`](#builder-image), builds it:
+A container of the [builder image](#builder-image) `simple-ca-builder` builds it:
 `simple-ca-builder/build-repo.sh` runs `apt-ftparchive` for `Packages`, `Packages.gz` and
 `Release`, signs `Release` with gpg as `InRelease` and `Release.gpg`, and exports the public key
-as `key.asc`. `./build.py apt` fails while the image is missing. `--key` names the armored
+as `key.asc`. `--key` names the armored
 secret key, as `gpg --export-secret-keys --armor` writes it, `SIMPLE_CA_GPG_KEY_FILE` by
 default, and `--passphrase-file` a file holding its passphrase, when it has one,
 `SIMPLE_CA_GPG_PASSPHRASE_FILE` by default. The variables are read from the environment, so the
@@ -361,11 +381,11 @@ repository.
 ## Container image
 
 ```sh
-REGISTRY=registry.example.com
+SIMPLE_CA_REGISTRY=registry.example.com
 PLATFORMS=linux/amd64,linux/arm64
 
 ./build.py docker build "$PLATFORMS"
-./build.py docker push --registry "$REGISTRY"
+./build.py docker push --registry "$SIMPLE_CA_REGISTRY"
 ```
 
 - `./build.py docker build` builds `simple-ca:X.Y.Z` and `simple-ca:latest` for the version of the
@@ -460,8 +480,8 @@ tagged or not. How they are built depends on the host:
 
 - **On macOS:** a full build. The Go programs are cross-compiled, and each `simple-ca-trust` is
   built by its own toolchain, so `--all` needs Swift and the .NET SDK, and is refused, before
-  anything is built, without them. `--dpkg` and `--rpm` build the packages with `docker buildx`,
-  for the architecture of the Docker engine.
+  anything is built, without them. `--dpkg` and `--rpm` build the packages for amd64 and arm64
+  with the [engine of the packages](#layout).
 - **On another host:** a partial build. The archives are built as on macOS, but the `darwin`
   `simple-ca-trust`, which only macOS builds, is skipped with a note, and so is the `windows` one
   without the .NET SDK; those `simple-ca` archives are packed without it. `--dpkg` and `--rpm`
@@ -539,10 +559,10 @@ tag. The workflow:
   for Windows, with `simple-ca`, `request-cert`, `token-setup`, `request-token`, `simple-ca-wif`
   and `simple-ca-trust`, and beside it the archive of `simple-ca-lite` alone,
   `simple-ca-lite-X.Y.Z-<goos>-<goarch>.tar.gz`, a `.zip` for Windows;
-- builds the Debian packages with `./build.py deb` for amd64 and arm64, each on a runner of its
-  architecture with a `docker-container` builder of buildx, `simple-ca_X.Y.Z-N_<arch>.deb` and
+- builds the Debian packages with `./build.py deb linux/<arch>` for amd64 and arm64, each on a
+  runner of its architecture, `simple-ca_X.Y.Z-N_<arch>.deb` and
   `simple-ca-lite_X.Y.Z-N_<arch>.deb`, `N` being 1 for a tag `vX.Y.Z`;
-- builds the RPM packages with `./build.py rpm` for x86_64 and aarch64 in the same way,
+- builds the RPM packages with `./build.py rpm linux/<arch>` for x86_64 and aarch64 in the same way,
   `simple-ca-X.Y.Z-N.<dist>.<arch>.rpm` and `simple-ca-lite-X.Y.Z-N.<dist>.<arch>.rpm`;
 - refuses a tag that is not on `main` or is not the version of the newest `CHANGELOG.md` entry;
 - creates the release when it does not exist, with the archives and the packages and the message

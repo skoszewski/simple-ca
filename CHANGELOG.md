@@ -1,5 +1,30 @@
 # Changelog
 
+## 1.42.9
+
+fix: deb, rpm and dist build the packages of amd64 and arm64 with the local container engine, in
+builder images built when missing, publish --push without a registry is refused, and a type checker
+reports no errors in build.py and its modules outside lib/changelog and lib/release.
+
+- build.py deb, rpm and dist --dpkg and --rpm build for amd64 and arm64, deb and rpm for one of them
+  given as linux/ARCH. They use Apple container on a Mac that has it, else Docker; --context selects
+  Docker, and the option --apple is gone.
+- The packages are built in the images simple-ca-deb-builder:26.04 and simple-ca-rpm-builder:45,
+  each one image of linux/amd64 and linux/arm64. apt, deb, rpm, dist and publish build a builder
+  image that is missing, and setup builds all of them anew.
+- The variable SIMPLE_CA_BUILD_NATIVE_ONLY limits the packages and their builder images to the architecture of the
+  engine.
+- deb, rpm, dist and setup take an optional cache of the builder images of the packages
+  from --registry or REGISTRY: a missing image is pulled from it, and setup --push fills it. Without
+  it nothing of them is pulled or pushed. SIMPLE_CA_REGISTRY is the registry of the image simple-ca
+  alone.
+- The programs of the packages are compiled on the host with both engines, which needs Go.
+- fail() of build.py is declared as never returning, and the version of the newest entry and the
+  module line of src/go.mod are checked where they are read.
+- build.py dist --download fails with a message on a src/go.mod without a module line.
+- build.py publish --push without --registry or SIMPLE_CA_REGISTRY is refused, where it pushed
+  nothing and succeeded.
+
 ## 1.42.8
 
 update: the releases hold simple-ca and simple-ca-lite as RPM packages for x86_64 and aarch64,

@@ -1,34 +1,15 @@
-# The builder of the RPM package of simple-ca, for the platform the image is built for. The programs
-# are compiled in the Go image, or with PROGRAMS=prebuilt taken compiled from prebuilt/, and packed
-# by rpmbuild in the Fedora image, and the out stage holds the .rpm. The build context is the
-# directory ./build.py rpm prepares: the content of src/, the guide in guides/, LICENSE and the
-# %changelog section in changelog.
+# The builder of the RPM package of simple-ca, for the platform the image is built for. It packs by
+# rpmbuild in the Fedora image the programs that ./build.py rpm compiles into prebuilt/, and the out
+# stage holds the .rpm. The build context is the directory ./build.py rpm prepares: the content of
+# src/, the guide in guides/, the programs in prebuilt/, LICENSE and the %changelog section in
+# changelog.
 
-# The stage of the programs: compiled or prebuilt.
-ARG PROGRAMS=compiled
+# The builder image, of every architecture of the build.
+ARG BUILDER
 
-FROM golang:1.27 AS compiled
-WORKDIR /build/src
-COPY go.mod go.sum ./
-RUN go mod download
-COPY . ./
-ARG VERSION=""
-ENV CGO_ENABLED=0
-RUN mkdir -p /out/bin \
- && for program in .:simple-ca ./cmd/request-cert:request-cert ./cmd/token-setup:token-setup \
-        ./cmd/request-token:request-token ./cmd/simple-ca-wif:simple-ca-wif ./cmd/simple-ca-trust:simple-ca-trust; do \
-      go build -trimpath -ldflags "-X main.buildVersion=$VERSION" -o "/out/bin/${program#*:}" "${program%:*}" || exit 1; \
-    done
-
-FROM scratch AS prebuilt
-COPY prebuilt/ /out/bin/
-
-FROM ${PROGRAMS} AS programs
-
-FROM fedora:45 AS rpm
-RUN dnf install -y rpm-build systemd-rpm-macros && dnf clean all
+FROM ${BUILDER} AS rpm
 WORKDIR /build
-COPY --from=programs /out/ ./
+COPY prebuilt/ bin/
 COPY rpm-package/simple-ca.spec rpm-package/simple-ca.sysusers LICENSE guides/systemd.md changelog ./
 COPY systemd/ systemd/
 ARG RPM_VERSION

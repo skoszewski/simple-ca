@@ -1,12 +1,13 @@
-"""The Debian packages, built in Docker or with Apple container."""
+"""The Debian packages, packed in Apple container or Docker."""
 
 import datetime
 import email.utils
 import re
 import shutil
 
-from .context import (CHANGELOG_ENTRY, CHANGELOG_SUMMARY, CHANGELOG_VERSION, DEB_REVISION, HOST_ARCH, ROOT, SRC,
-                      UPSTREAM_VERSION, fail, run, scratch_dir, step, tagged, written)
+from .builder import package_arches, package_image
+from .context import (CHANGELOG_ENTRY, CHANGELOG_SUMMARY, CHANGELOG_VERSION, DEB_REVISION, ROOT, SRC,
+                      UPSTREAM_VERSION, apple_engine, fail, run, scratch_dir, step, tagged, written)
 from .go import PACKAGE_PROGRAMS, build_programs
 
 #: The Debian package directories of src/, the source package names and their guides in docs/.
@@ -14,10 +15,10 @@ DEB_PACKAGES = (("debian-package", "simple-ca", "systemd.md"),
                 ("debian-package-lite", "simple-ca-lite", "simple-ca-lite.md"))
 
 
-def build_deb(directory, source, guide, internal=False, apple=False):
-    """Build the Debian package of directory, the source package source with the guide, to dist/: with
-    docker, for the architecture of the Docker engine, or with apple with Apple container, of programs
-    compiled here, for that of the Mac."""
+def build_deb(directory, source, guide, arch, builder, internal=False, apple=False):
+    """Build the Debian package of directory, the source package source with the guide, for the
+    architecture arch, to dist/: the programs are compiled here and packed in the image builder with
+    docker, or with apple with Apple container."""
     if not CHANGELOG_VERSION:
         fail('CHANGELOG.md has no "## x.y.z" entry')
     # debian/changelog from the newest CHANGELOG.md entry.
@@ -29,9 +30,9 @@ def build_deb(directory, source, guide, internal=False, apple=False):
     date = email.utils.format_datetime(datetime.datetime.now(datetime.timezone.utc))
     changelog = "\n".join(items)
     engine = "Apple container" if apple else "docker"
-    step(f"Building the Debian package {source} {deb_version} with {engine}...")
-    # A directory of each engine, so that a build with each can run at the same time.
-    scratch = f"deb-{source}-{'apple' if apple else 'docker'}"
+    step(f"Building the Debian package {source} {deb_version} for {arch} with {engine}...")
+    # A directory of each engine and architecture, so that such builds can run at the same time.
+    scratch = f"deb-{source}-{'apple' if apple else 'docker'}-{arch}"
     context = scratch_dir(scratch)
     out = scratch_dir(f"{scratch}-out")
     try:
@@ -42,13 +43,9 @@ def build_deb(directory, source, guide, internal=False, apple=False):
         (context / directory / "debian" / "changelog").write_text(
             f"{source} ({deb_version}) unstable; urgency=medium\n\n  {CHANGELOG_SUMMARY}\n\n{changelog}\n\n"
             f" -- Slawomir Koszewski <slawek@koszewscy.waw.pl>  {date}\n", encoding="utf-8")
-        command = ("docker", "buildx", "build")
-        if apple:
-            build_programs(PACKAGE_PROGRAMS[source], context / "prebuilt", "linux", HOST_ARCH, version)
-            command = ("container", "build", "--platform", f"linux/{HOST_ARCH}",
-                       "--build-arg", "BASE=debian:stable-slim", "--build-arg", "PREBUILT=1")
-        run(*command, "--file", context / directory / "Dockerfile", "--build-arg", f"VERSION={version}",
-            "--output", f"type=local,dest={out}", context)
+        build_programs(PACKAGE_PROGRAMS[source], context / "prebuilt", "linux", arch, version)
+        run(*(("container", "build") if apple else ("docker", "buildx", "build")), "--platform", f"linux/{arch}",
+            "--build-arg", f"BUILDER={builder}", "--file", context / directory / "Dockerfile", "--output", f"type=local,dest={out}", context)
         (ROOT / "dist").mkdir(parents=True, exist_ok=True)
         files = sorted(out.rglob("*.deb"))
         if not files:
@@ -63,5 +60,9 @@ def build_deb(directory, source, guide, internal=False, apple=False):
 
 def deb(args):
     """Build the Debian packages."""
-    for directory, source, guide in DEB_PACKAGES:
-        build_deb(directory, source, guide, apple=args.apple)
+    apple = apple_engine(args.context)
+    arches = package_arches(args, apple)
+    builder = package_image("deb-builder", arches, args.builder_registries, apple)
+    for arch in arches:
+        for directory, source, guide in DEB_PACKAGES:
+            build_deb(directory, source, guide, arch, builder, apple=apple)

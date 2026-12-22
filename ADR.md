@@ -777,13 +777,19 @@ as `8760h`. A duration is a whole number of minutes, or a whole number with one 
 on the date it starts. One unit and no fractions keep each value readable at a glance, and the
 same form is read everywhere: the options, the pages and the configuration files.
 
-## The Debian package is built in Docker for the host's architecture
+## The packages are built for every architecture with the local engine
 
-The package is built by `dpkg-buildpackage` in the Go image, which compiles the programs, so the
-host needs Docker and Python only, and the package is for the architecture the Docker host runs.
-`deb --apple` and `rpm --apple` build for the architecture of a Mac with Apple `container`, which
-shares the Mac's memory: the programs are cross-compiled on the Mac, and the image only packs
-them. A release build, of packages or archives, takes the module versions of `go.mod` alone, so
+A local build makes the Debian and RPM packages of amd64 and arm64, so that it holds what a release
+holds, and uses one engine for all of them: Apple `container` on a Mac, which is local, else
+Docker; a Docker context is used on a Mac only when it is named. The programs are cross-compiled
+on the host and the images only pack them, in builder images made once from `ubuntu:26.04` and
+`fedora:45`, so that no package build installs tools. Each is one image of both platforms under one
+tag, the version of its base image, so that a name serves every architecture. A build makes a builder image it lacks, so
+that a clean checkout builds with no registry; `REGISTRY` names an optional cache of them, which
+only saves that time, since such a registry need not be reachable from where the build runs. The
+image `simple-ca` of a release has its own, `SIMPLE_CA_REGISTRY`. The Debian packages are packed by
+the image of the architecture of the engine for both architectures, since `tar` of Ubuntu 26.04
+fails when emulated on the Mac. A release build, of packages or archives, takes the module versions of `go.mod` alone, so
 that it does not depend on the checkouts a `go.work` of the machine names. Apple `container` takes
 no named build context, so the build context of the packages is one directory that `build.py`
 prepares.

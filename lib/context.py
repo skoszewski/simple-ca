@@ -1,5 +1,6 @@
 """The paths of the repository, the version of CHANGELOG.md, and the running of commands."""
 
+import json
 import os
 import pathlib
 import platform
@@ -7,6 +8,7 @@ import re
 import shutil
 import subprocess
 import sys
+from typing import NoReturn
 
 #: The root of the repository.
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -31,8 +33,11 @@ HOST = {"darwin": "darwin", "linux": "linux", "win32": "windows"}.get(sys.platfo
 HOST_ARCH = {"x86_64": "amd64", "AMD64": "amd64", "arm64": "arm64", "aarch64": "arm64",
              "ARM64": "arm64"}.get(platform.machine(), platform.machine())
 
+#: The architectures of the Debian and RPM packages, as Go names them.
+PACKAGE_ARCHES = ("amd64", "arm64")
 
-def fail(message, status=1):
+
+def fail(message, status=1) -> NoReturn:
     """Print the message on standard error and end the build with the exit status."""
     print(message, file=sys.stderr)
     sys.exit(status)
@@ -59,6 +64,21 @@ def works(*command):
                               stderr=subprocess.DEVNULL).returncode == 0
     except OSError:
         return False
+
+
+def apple_engine(docker_context):
+    """Whether the packages are built with Apple container, the local engine of a Mac that has it,
+    unless a Docker context is named; the build ends when its builder is not running."""
+    if docker_context is not None or HOST != "darwin" or not shutil.which("container"):
+        return False
+    status = run("container", "builder", "status", "--format", "json", capture=True)
+    try:
+        running = any(builder["status"]["state"] == "running" for builder in json.loads(status))
+    except ValueError:
+        running = False
+    if not running:
+        fail("build.py: the builder of Apple container is not running; start it with: container builder start")
+    return True
 
 
 def step(message):
@@ -97,7 +117,9 @@ CHANGELOG_ENTRY = _newest_entry()
 CHANGELOG_VERSION = CHANGELOG_ENTRY[0].split()[0] if CHANGELOG_ENTRY else ""
 #: The version of the programs of the newest entry, x.y.z of an entry x.y.z-N, and its Debian revision,
 #: N, or 1 for an entry without one.
-UPSTREAM_VERSION, DEB_REVISION = re.fullmatch(r"(.*?)(?:-([0-9]+))?", CHANGELOG_VERSION).groups("1")
+_VERSION_PARTS = re.fullmatch(r"(.*?)(?:-([0-9]+))?", CHANGELOG_VERSION)
+assert _VERSION_PARTS
+UPSTREAM_VERSION, DEB_REVISION = _VERSION_PARTS.groups("1")
 
 
 def _summary(lines):

@@ -9,8 +9,9 @@ import sys
 import urllib.error
 import urllib.request
 
+from .builder import package_arches, package_image
 from .context import (CHANGELOG_SUMMARY, CHANGELOG_VERSION, HOST, HOST_ARCH, ROOT, SRC,
-                      UPSTREAM_VERSION, fail, run, scratch_dir, step, works, written)
+                      UPSTREAM_VERSION, apple_engine, fail, run, scratch_dir, step, works, written)
 from .deb import DEB_PACKAGES, build_deb
 from .go import ARCHIVES, build_programs
 from .rpm import RPM_PACKAGES, build_rpm
@@ -30,8 +31,10 @@ def _download(selector, dist_dir):
     for the newest release of GitHub, current for the release of the newest tag of the repository reachable
     from HEAD, else a version."""
     # The repository of the module src/.
-    module = re.search(r"^module (\S+)", (SRC / "go.mod").read_text(encoding="utf-8"), re.M)[1]
-    repository = posixpath.dirname(module)
+    module = re.search(r"^module (\S+)", (SRC / "go.mod").read_text(encoding="utf-8"), re.M)
+    if not module:
+        fail("dist: src/go.mod names no module")
+    repository = posixpath.dirname(module[1])
     owner_repo = repository.removeprefix("github.com/")
     if selector == "latest":
         url = f"https://api.github.com/repos/{owner_repo}/releases/latest"
@@ -86,6 +89,8 @@ def dist(args):
     if not CHANGELOG_SUMMARY or CHANGELOG_SUMMARY not in run("git", "log", "--format=%s", capture=True).split("\n"):
         fail(f"dist: {CHANGELOG_VERSION} is not released; release it first with ./release.py --no-tag")
     version = f"v{UPSTREAM_VERSION}"
+    # The engine of the packages, checked before anything is built.
+    apple = (args.dpkg or args.rpm) and apple_engine(args.context)
 
     # The platform of the host, or with --all every platform of the release workflow.
     targets = list(PLATFORMS) if args.all_platforms else [(HOST, HOST_ARCH)]
@@ -122,8 +127,14 @@ def dist(args):
             finally:
                 shutil.rmtree(pack, ignore_errors=True)
     if args.dpkg:
-        for directory, source, guide in DEB_PACKAGES:
-            build_deb(directory, source, guide, internal=True)
+        arches = package_arches(args, apple)
+        builder = package_image("deb-builder", arches, args.builder_registries, apple)
+        for arch in arches:
+            for directory, source, guide in DEB_PACKAGES:
+                build_deb(directory, source, guide, arch, builder, internal=True, apple=apple)
     if args.rpm:
-        for directory, name, guide in RPM_PACKAGES:
-            build_rpm(directory, name, guide, internal=True)
+        arches = package_arches(args, apple)
+        builder = package_image("rpm-builder", arches, args.builder_registries, apple)
+        for arch in arches:
+            for directory, name, guide in RPM_PACKAGES:
+                build_rpm(directory, name, guide, arch, builder, internal=True, apple=apple)
