@@ -4,8 +4,12 @@ import json
 import os
 
 from .builder import engine_arch
-from .context import (CHANGELOG_VERSION, PACKAGE_ARCHES, SRC, UPSTREAM_VERSION, build_image, check_apple_builder, fail,
-                      run, step, works)
+from .context import (BUILD_DIR, CHANGELOG_VERSION, PACKAGE_ARCHES, SRC, UPSTREAM_VERSION, build_image,
+                      check_apple_builder, fail, run, scratch_dir, step, works)
+from .go import ARCHIVES, build_programs
+
+#: The programs of the image, those of the release archive simple-ca.
+IMAGE_PROGRAMS = dict(ARCHIVES)["simple-ca"]
 
 
 def docker(args):
@@ -52,23 +56,27 @@ def push_images(args, source):
             run(*images, "push", tag)
 
 
-def build_images(args):
-    """Build the image with docker buildx, or with --apple with Apple container, as the options of the command
-    line say."""
+def build_images(args, programs=IMAGE_PROGRAMS):
+    """Compile the programs for each platform with the Go of the host, to .build/linux-ARCH/, and pack the image
+    from them with docker buildx, or with --apple with Apple container, as the options of the command line
+    say."""
     if args.apple:
         check_apple_builder()
     version = _image_version()
     tags = [tag for registry in args.registries or [None] for tag in _tags_of(_prefix_of(registry), "simple-ca", version)]
-    step(f"Building the image {', '.join(tags[::2])} with {'Apple container' if args.apple else 'docker'}...")
     platforms = args.platforms or [f"linux/{arch}" for arch in PACKAGE_ARCHES]
     if args.native_only:
         native = f"linux/{engine_arch(args.apple)}"
         if args.platforms and args.platforms != [native]:
             fail(f"build.py: SIMPLE_CA_BUILD_NATIVE_ONLY builds for {native} alone, not for {', '.join(platforms)}")
         platforms = [native]
+    for arch in dict.fromkeys(platform.split("/")[1] for platform in platforms):
+        step(f"Building the programs of .build/linux-{arch}/...")
+        build_programs(programs, scratch_dir(f"linux-{arch}"), "linux", arch, f"v{UPSTREAM_VERSION}")
+    step(f"Building the image {', '.join(tags[::2])} with {'Apple container' if args.apple else 'docker'}...")
     names = [word for tag in tags for word in ("-t", tag)]
-    build_image(args.apple, "simple-ca", "--platform", ",".join(platforms), "-f", SRC / "Dockerfile", "--build-arg",
-                f"VERSION=v{UPSTREAM_VERSION}", *names, SRC)
+    build_image(args.apple, "simple-ca", "--platform", ",".join(platforms), "-f", SRC / "Dockerfile", *names,
+                BUILD_DIR)
 
 
 def prune_images(args):

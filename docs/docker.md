@@ -10,17 +10,18 @@ federation and the access tokens of the clouds, and `simple-ca-wif`, which sets 
 workload identity federation, beside it. The CA
 directory is `/data`, a volume, and `SIMPLE_CA_DIR` points at it, so every command works with the
 CA there. Without arguments the container runs `serve` on all interfaces, port 8080; with
-arguments it runs them as a command. `VERSION` sets the version `--version` prints.
+arguments it runs them as a command.
 
-`./build.py docker build` builds it with `docker buildx build`, as `simple-ca:X.Y.Z`, the version
-of the newest `CHANGELOG.md` entry, and `simple-ca:latest`, with `VERSION` set to `vX.Y.Z`, also
-for an entry `X.Y.Z-N`, whose image is `simple-ca:X.Y.Z-N`;
+`./build.py docker build` compiles the programs with the Go of the host, to `.build/linux-<arch>/`,
+and packs them into the image with `docker buildx build`; nothing is compiled in a container. The
+image is `simple-ca:X.Y.Z`, the version of the newest `CHANGELOG.md` entry, and `simple-ca:latest`,
+and its programs report `vX.Y.Z`, also for an entry `X.Y.Z-N`, whose image is `simple-ca:X.Y.Z-N`;
 `--registry REGISTRY`, or else `SIMPLE_CA_REGISTRY` when it is set, puts both below the registry,
 as `REGISTRY/simple-ca:X.Y.Z`; a repeated `--registry`, or white-space separated registries in `SIMPLE_CA_REGISTRY`, tag the
 image, both versions, below each of them. The image is for `linux/amd64` and `linux/arm64`, whichever
 the engine is, and a platform such as `linux/arm64` builds for it alone.
-The build stage runs on the platform of the engine and cross-compiles the programs, so a platform
-of another architecture needs no emulation on the engine. The image is loaded into the local image
+The image build only copies files, so a platform of another architecture needs no emulation on the
+engine. The image is loaded into the local image
 store, and `docker push` below puts it in a registry.
 
 The label `org.opencontainers.image.version` of the image holds its version, `X.Y.Z` or `X.Y.Z-N` as
@@ -55,10 +56,12 @@ platform, or a comma-separated list of them, to build for in place of both, and 
 ./build.py docker build linux/amd64
 ```
 
-The build stage of each platform runs on the platform of the builder and cross-compiles. A
-multi-platform image needs a host that supports it: a buildx builder of multi-platform builds, and
+A multi-platform image needs a host that supports it: a buildx builder of multi-platform builds, and
 an image store that holds them, such as the containerd image store. On an engine without them, name
 one platform.
+
+`./build.py quick` builds the same image, and compiles `simple-ca-lite` and `simple-ca-trust`, which
+are not in the image, to `.build/linux-<arch>/` too.
 
 `./build.py docker push` pushes a built image without building it, so one build goes to several
 registries:

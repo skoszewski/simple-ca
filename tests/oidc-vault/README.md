@@ -28,7 +28,7 @@ request-cert.
   releases.hashicorp.com; the programs of `./build.py build linux/ARCH` in `bin/`, ARCH the
   architecture of the container.
 - For `docker`: `docker compose` and an engine, local or remote, that can pull
-  `hashicorp/vault:2.2.2`, `golang:1.27` and `python:3-slim`.
+  `hashicorp/vault:2.2.2` and `python:3-slim`; the programs of `./build.py quick` in `.build/`.
 
 ## Running
 
@@ -45,6 +45,7 @@ python3 -B tests/oidc-vault/run.py lxd --container simple-ca-test
 ```
 
 ```sh
+./build.py quick
 python3 -B tests/oidc-vault/run.py docker
 ```
 
@@ -61,8 +62,8 @@ The modes:
   default. Vault stays installed for the next run.
 - `docker` runs `compose.yaml` under a project name of its own: `vault` (the
   `hashicorp/vault:2.2.2` image in dev mode), `simple-ca` (serve of the two CA trees) and `tests`
-  (the checks), the last two of an image built from `Dockerfile` with the Go module `src/`. The
-  CA trees are on a volume the two share. Afterwards `docker compose down --volumes --rmi all`
+  (the checks), the last two of an image that `Dockerfile` packs with the programs of
+  `.build/linux-ARCH/`, ARCH the architecture of the engine. The CA trees are on a volume the two share. Afterwards `docker compose down --volumes --rmi all`
   removes the containers, the volume, the network and both images; the build cache of the
   engine is left as it is.
 

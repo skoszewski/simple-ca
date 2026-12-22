@@ -61,6 +61,8 @@ def _parser():
     migrations.add_argument("version", choices=("all", *MIGRATIONS), metavar="all|VERSION",
                             help=f"all, or one of {', '.join(MIGRATIONS)}")
     migrations.add_argument("platform", nargs="?", metavar="GOOS/GOARCH", help="the platform (default: the host)")
+    action(actions, "quick", "build the programs for Linux on amd64 and arm64 to .build/, and the container image from them",
+           context, apple, registry)
     action(actions, "test", "run the tests", target, docker_tests, apple_tests, context)
     action(actions, "check", "check the formatting, vet and run the tests", target, docker_tests, apple_tests, context)
     clean = action(actions, "clean", "remove the build files of the scopes")
@@ -136,7 +138,7 @@ def parse_arguments(argv=None):
         parser.error("--download takes latest, current or a version such as 1.41.0")
     if action == "publish" and args.download and not args.binaries:
         parser.error("--download needs --binaries")
-    image_build = action == "publish" or args.subcommand == "build"
+    image_build = action in ("publish", "quick") or args.subcommand == "build"
     apt_build = action == "apt" or (action == "publish" and args.binaries)
     image_push = args.subcommand == "push"
     image_prune = args.subcommand == "prune"

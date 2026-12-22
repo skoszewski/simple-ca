@@ -15,6 +15,7 @@ from lib.install import install
 from lib.msi import msi
 from lib.pkg import pkg
 from lib.publish import publish
+from lib.quick import quick
 from lib.rpm import rpm
 from lib.site import site
 from lib.trust import trust
@@ -22,7 +23,7 @@ from lib.trust import trust
 ACTIONS = {
     "build": build, "trust": trust, "docker": docker, "deb": deb, "rpm": rpm, "dist": dist, "msi": msi, "pkg": pkg, "install": install, "apt": apt,
     "setup": setup, "site": site, "publish": publish, "test": test, "check": check, "clean": clean,
-    "migrations": migrations,
+    "migrations": migrations, "quick": quick,
 }
 
 

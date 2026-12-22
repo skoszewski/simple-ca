@@ -220,7 +220,14 @@ def install_vault(args):
 
 
 def docker(args):
-    """Run the three containers of compose.yaml and remove everything of the run afterwards."""
+    """Run the three containers of compose.yaml, with the programs of .build/linux-ARCH/ for the
+    architecture of the engine, and remove everything of the run afterwards."""
+    arch = subprocess.run(["docker", "version", "--format", "{{.Server.Arch}}"], stdout=subprocess.PIPE, text=True,
+                          check=True).stdout.strip()
+    for program in ("simple-ca", "request-cert"):
+        path = REPO / ".build" / f"linux-{arch}" / program
+        if not path.is_file():
+            sys.exit(f"{path} is missing: build it with ./build.py quick")
     project = "oidc-vault-" + secrets.token_hex(4)
     env = dict(os.environ, VAULT_ROOT_TOKEN=secrets.token_hex(16), SUITE_TAG=project)
     compose = ["docker", "compose", "-p", project, "-f", str(SUITE / "compose.yaml")]

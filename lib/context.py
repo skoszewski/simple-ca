@@ -13,7 +13,7 @@ from typing import NoReturn
 #: The root of the repository.
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
-#: The Go module, the build context of the images and Debian packages.
+#: The Go module, the build context of the tests; the packages are built from a copy of it.
 SRC = ROOT / "src"
 
 BIN_DIR = ROOT / "bin"

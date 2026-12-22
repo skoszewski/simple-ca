@@ -16,7 +16,7 @@ services:
     build:
       context: .
       additional_contexts:
-        src: ../../src
+        programs: ../../.build
     image: oidc-vault-suite:${SUITE_TAG:?run.py sets SUITE_TAG}
     command: ["python3", "-B", "/suite/run.py", "node", "--work", "/work", "--bin", "/usr/local/bin"]
     volumes:
@@ -26,7 +26,7 @@ services:
     build:
       context: .
       additional_contexts:
-        src: ../../src
+        programs: ../../.build
     image: oidc-vault-suite:${SUITE_TAG:?run.py sets SUITE_TAG}
     environment:
       VAULT_ROOT_TOKEN: ${VAULT_ROOT_TOKEN:?run.py sets VAULT_ROOT_TOKEN}

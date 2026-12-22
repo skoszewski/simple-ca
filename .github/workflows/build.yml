@@ -49,6 +49,7 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: src/go.mod
+          cache: false
       # Fails when a Go file is not gofmt clean.
       - name: Formatting
         working-directory: src
@@ -93,6 +94,7 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: src/go.mod
+          cache: false
       - uses: actions/setup-python@v7
         with:
           python-version: "3.x"
@@ -250,6 +252,7 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: src/go.mod
+          cache: false
       # Compiles the programs of the architecture of the runner and packs them in Docker.
       - name: Debian packages
         id: deb
@@ -292,6 +295,7 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: src/go.mod
+          cache: false
       # Compiles the programs of the architecture of the runner and packs them in Docker.
       - name: RPM packages
         id: rpm

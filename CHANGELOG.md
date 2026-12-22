@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.42.15
+
+update: build.py compiles the programs of the container image with the Go of the host, and build.py
+quick builds the Linux programs and the image for amd64 and arm64.
+
+- build.py docker build and publish compile the programs of the image simple-ca with the Go of the
+  host, to .build/linux-amd64/ and .build/linux-arm64/, and src/Dockerfile only packs them, so that
+  nothing is compiled in a container. Both need Go on the host.
+- build.py quick compiles all seven programs for linux/amd64 and linux/arm64 to the same directories
+  and packs the image for both, with Docker or with --apple with Apple container. It takes --context
+  and --registry of docker build.
+- The Docker mode of tests/oidc-vault packs its image with the programs of .build/, which build.py
+  quick builds.
+- The release workflow sets up Go without its cache, so its jobs no longer warn that the cache
+  cannot be restored.
+
 ## 1.42.14
 
 fix: build.py docker build and publish build the image for amd64 and arm64.

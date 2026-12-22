@@ -806,6 +806,10 @@ not pushed, as an interim release for a local instance has, would otherwise send
 release that does not exist. The archives of every platform are cross-compiled on the host, so
 only the packages and the image follow the Docker engine.
 
+The programs of the image are compiled on the host too, where the caches of Go are warm and
+cross-compiling needs no emulation, and `src/Dockerfile` only packs them. They go to `.build/`, since
+`bin/` is for the programs of the host.
+
 ## The RPM packages are built with rpmbuild on Fedora, apart from the Debian ones
 
 `rpmbuild` packs the compiled programs, with a spec file for each package, as the
@@ -1064,8 +1068,8 @@ redirect.
 
 The suite is Python with the standard library alone, as the control scripts are, so it runs
 wherever simple-ca is built, without a Go test binary that would need Vault beside it. It tests
-the programs `./build.py` builds, and never compiles them itself, except in its Docker image,
-whose build context is the only way a remote engine gets the sources. It runs on this machine, in
+the programs `./build.py` builds, and never compiles them itself; a remote Docker engine gets them
+in the build context of the image of the suite. It runs on this machine, in
 an LXD container, or in three containers, Vault, serve and the checks, so that serve and the
 checks reach Vault by a host name that is not a loopback address. It is not part of `build.py
 check`, since it needs Vault, LXD or Docker, which the build of the programs does not.
@@ -1187,10 +1191,10 @@ layers, and its copy is removed on every exit of `apt`, since a failed docker co
 build without running its `finally`. With `--apple` the directories are mounted, since Apple
 `container` is always local and copies files into running containers only.
 
-## The Go module is src/, the build context of the images
+## The Go module is src/, the build context of the tests and the packages
 
-The images build from `src/`, and the packages from a copy of it, which holds the Go module with
-what it embeds, the systemd units and the package sources, and nothing else, so no ignore file
+The image of the tests builds from `src/`, and the packages from a copy of it, which holds the Go
+module with what it embeds, the systemd units and the package sources, and nothing else, so no ignore file
 picks their files. A module in a subdirectory has the
 path `github.com/skoszewski/simple-ca/src`.
 

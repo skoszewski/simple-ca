@@ -5,8 +5,9 @@ title: Development
 ## Layout
 
 The Go module, `github.com/skoszewski/simple-ca/src`, is `src/`, with everything the programs
-embed, the systemd units and the Debian and RPM package sources; it is the build context of the
-images, and its copy that of the Debian and RPM packages, which need no ignore file.
+embed, the systemd units and the Debian and RPM package sources; it is the build context of
+`src/Dockerfile.test`, and its copy that of the Debian and RPM packages, which need no ignore file.
+The build context of the image `simple-ca` is `.build/`, with the compiled programs.
 
 With a `go.work` in the root of the checkout, which `.gitignore` leaves out, the development builds,
 `build`, `trust`, `test` and `check`, use its modules, such as a checkout of `simple-storage` beside
@@ -16,8 +17,8 @@ alone.
 `./build.py` needs Python 3.9 or later and Go; the tests need `openssl` on the `PATH`. It parses
 the command line and runs the action, a module of `lib/`. It writes the executables to `bin/`, and
 the intermediate files of a build, such as the directories the archives are packed from, to
-`.build/`; `.gitignore` leaves both out. The builds in Docker, of the packages, of the image and
-of `src/Dockerfile.test`, keep their temporary files in a tmpfs on `/tmp`, and the release
+`.build/`; `.gitignore` leaves both out. The builds in Docker, of the packages and of
+`src/Dockerfile.test`, keep their temporary files in a tmpfs on `/tmp`, and the release
 workflow packs the archives in the temporary directory of its runner, `$RUNNER_TEMP`; only local
 builds of `build.py` use `.build/`.
 
@@ -28,13 +29,13 @@ be running (`container builder start`), else Docker. `--context CONTEXT` builds 
 that context.
 
 `--apple` makes every action that uses Docker use Apple `container` in its place: `docker build`,
-`docker push`, `docker prune`, `apt`, `setup`, `publish`, and `test` and `check`, whose tests it runs
+`docker push`, `docker prune`, `quick`, `apt`, `setup`, `publish`, and `test` and `check`, whose tests it runs
 in the image of `src/Dockerfile.test`. `deb`, `rpm` and `dist` take it too and then never use Docker.
 The two engines have separate image stores, so `docker push --apple` pushes what `docker build
 --apple` built. The actions that build an image need the running builder. `--apple` and `--context`
 exclude each other.
 
-The actions that run Docker, `setup`, `apt`, `docker`, `test --docker` and the packages built with
+The actions that run Docker, `setup`, `apt`, `docker`, `quick`, `test --docker` and the packages built with
 it, use the Docker context that `docker` selects, and `--context CONTEXT` forces another one:
 `build.py` sets `DOCKER_CONTEXT` for its `docker` and `docker buildx` commands, which overrides
 `DOCKER_HOST` and the context of `docker context use`.
@@ -42,7 +43,7 @@ it, use the Docker context that `docker` selects, and `--context CONTEXT` forces
 The actions have a section each:
 
 - [Builder image](#builder-image): `setup`;
-- [Programs](#programs): `build`, `test`, `check` and `clean`;
+- [Programs](#programs): `build`, `quick`, `test`, `check` and `clean`;
 - [simple-ca-trust](#simple-ca-trust): `trust`;
 - [Debian packages](#debian-packages): `deb`;
 - [RPM packages](#rpm-packages): `rpm`;
@@ -188,6 +189,10 @@ export SIMPLE_CA_GPG_PASSPHRASE_FILE=$HOME/.config/simple-ca/apt-signing-key.pas
                                # token-setup-linux-arm64, request-token-linux-arm64,
                                # simple-ca-wif-linux-arm64, simple-ca-lite-linux-arm64
                                # and simple-ca-trust-linux-arm64
+./build.py quick              # build the same programs to .build/linux-amd64/ and
+                               # .build/linux-arm64/, and pack the container image for both
+                               # from them with Docker
+./build.py quick --apple      # the same with Apple container
 ./build.py migrations all     # build the programs of migrations/ to migrations/bin/
 ./build.py migrations 1.42.0  # build migrations/bin/simple-ca-migration-1.42.0
 ./build.py migrations 1.42.0 linux/amd64
@@ -201,6 +206,12 @@ export SIMPLE_CA_GPG_PASSPHRASE_FILE=$HOME/.config/simple-ca/apt-signing-key.pas
 ./build.py clean all          # empty bin/, .build/, dist/, apt/, site/ and the build
                                # directories of trust/macos and trust/windows
 ```
+
+`quick` compiles the seven programs for Linux on amd64 and arm64 with the Go of the host, as a release
+build with the modules of `go.mod` alone, to `.build/linux-<arch>/`, under their plain names. It then
+packs them into the image that [`docker build`](#container-image) builds, with the same tags and
+labels; `docker build` compiles only the five programs of the image. It takes `--apple`,
+`--context` and `--registry` of `docker build`.
 
 `migrations` builds `migrations/VERSION/main.go`, a program of the module of `migrations/`, outside
 that of `src/`, on the Go standard library and `migrations/lib`, which holds what the programs
@@ -404,7 +415,8 @@ SIMPLE_CA_REGISTRY=registry.example.com
 ```
 
 - `./build.py docker build` builds `simple-ca:X.Y.Z` and `simple-ca:latest` for the version of the
-  newest `CHANGELOG.md` entry, for `linux/amd64` and `linux/arm64`, into the local image store.
+  newest `CHANGELOG.md` entry, for `linux/amd64` and `linux/arm64`, into the local image store. It
+  compiles the programs on the host, which needs Go, and packs them into the image.
 - `./build.py docker push` pushes them to the registry of `--registry`, `SIMPLE_CA_REGISTRY` by
   default, without building (see [Docker](docker.md)).
 - `--registry` of `docker build` names the image below a registry.
