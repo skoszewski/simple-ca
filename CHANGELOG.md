@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.43.16
+
+fix: the local run of the Windows installer job works from PowerShell 7.
+
+- gitea-workflows/windows.ps1 builds the installers also when it is started in PowerShell 7, where
+  Expand-Archive failed.
+
 ## 1.43.15
 
 fix: the Windows workflow runs with the local Gitea runner.

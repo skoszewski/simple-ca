@@ -27,10 +27,18 @@ try {
     }
     New-Item -ItemType Directory -Path $uploads | Out-Null
 
-    # Git ignores dist, and the job needs its archives.
-    & 'C:\gitea-runner\gitea-runner.exe' exec -W '.gitea/workflows/windows.yml' -j msi -E workflow_dispatch `
-        '--image=-self-hosted' '--use-gitignore=false' --var 'ARCHIVES_IN_DIST=true' `
-        --artifact-server-addr '127.0.0.1' --artifact-server-path $uploads
+    # The job runs in Windows PowerShell, which cannot load the modules of PowerShell 7. Without PSModulePath
+    # it uses its own.
+    $modulePath = $env:PSModulePath
+    $env:PSModulePath = $null
+    try {
+        # Git ignores dist, and the job needs its archives.
+        & 'C:\gitea-runner\gitea-runner.exe' exec -W '.gitea/workflows/windows.yml' -j msi -E workflow_dispatch `
+            '--image=-self-hosted' '--use-gitignore=false' --var 'ARCHIVES_IN_DIST=true' `
+            --artifact-server-addr '127.0.0.1' --artifact-server-path $uploads
+    } finally {
+        $env:PSModulePath = $modulePath
+    }
     if ($LASTEXITCODE -ne 0) {
         throw 'The workflow failed.'
     }
