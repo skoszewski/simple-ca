@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.43.13
+
+fix: the Windows installers are validated when they are built.
+
+- packaging/windows/build-msi.ps1 validates the installer with wix msi validate, and fails when it
+  finds errors.
+
 ## 1.43.12
 
 fix: the documentation installs WiX for all users of the Windows machine.

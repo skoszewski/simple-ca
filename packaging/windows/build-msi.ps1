@@ -7,10 +7,12 @@ Builds the Windows installer of simple-ca or simple-ca-lite from its Windows arc
 .DESCRIPTION
 Writes the installer next to the archive, with its name and .msi. The program, the version and the
 architecture are those of the name of the archive. An older installer of the program and the
-architecture in the directory is removed.
+architecture in the directory is removed. WiX validates the installer, and the script fails when it
+finds errors.
 
 It needs the WiX tool 7.0.1 with its EULA accepted, see docs/development.md, and adds the extensions
-of WiX itself.
+of WiX itself. The validation needs a user who can run Windows Installer; a service that runs the
+script needs the account of an administrator.
 
 .PARAMETER Archive
 The archive, simple-ca-VERSION-windows-ARCH.zip or simple-ca-lite-VERSION-windows-ARCH.zip.
@@ -68,6 +70,10 @@ try {
         -d "Version=$version" -d "Programs=$programs" -bindvariable "WixUILicenseRtf=$license" -o $msi
     if ($LASTEXITCODE -ne 0) {
         throw 'The installer could not be built.'
+    }
+    wix msi validate $msi
+    if ($LASTEXITCODE -ne 0) {
+        throw "The validation of $msi found errors."
     }
     Write-Host $msi
 } finally {
