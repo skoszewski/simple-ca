@@ -1,6 +1,8 @@
 # Builds the Windows archives of simple-ca and simple-ca-lite for amd64 on Linux, and their installers from
 # the archives on Windows. The Windows machine needs Git, and WiX 7.0.1 with its EULA accepted for the
-# account of the runner, see docs/development.md.
+# account of the runner, see docs/development.md. With the local Gitea runner, gitea-workflows/windows.sh
+# runs the job archives on Linux, and gitea-workflows/windows.ps1 the job msi on Windows. The variable
+# ARCHIVES_IN_DIST, which windows.ps1 sets, makes the job msi use the archives of dist/.
 
 name: windows
 
@@ -9,6 +11,7 @@ on:
 
 jobs:
   archives:
+    if: ${{ vars.ARCHIVES_IN_DIST != 'true' }}
     runs-on: ubuntu-latest
     outputs:
       hash: ${{ steps.hash.outputs.short }}
@@ -43,11 +46,14 @@ jobs:
 
   msi:
     needs: archives
+    # Runs also when the job archives is skipped.
+    if: ${{ !failure() && !cancelled() }}
     runs-on: windows
     steps:
       - name: Check out the repository
         uses: actions/checkout@v7
       - name: Download the archives
+        if: ${{ vars.ARCHIVES_IN_DIST != 'true' }}
         uses: actions/download-artifact@v8
         with:
           name: simple-ca-windows-${{ needs.archives.outputs.hash }}

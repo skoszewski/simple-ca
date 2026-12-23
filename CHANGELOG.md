@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.43.15
+
+fix: the Windows workflow runs with the local Gitea runner.
+
+- gitea-workflows/windows.sh builds the Windows archives on a Linux machine with Docker, and writes
+  them to dist/.
+- gitea-workflows/windows.ps1 builds the installers of the archives in dist\ on a Windows computer,
+  and writes them to dist\.
+
 ## 1.43.14
 
 fix: the Windows programs have the file version of their release.
