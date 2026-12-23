@@ -1,4 +1,4 @@
-# The builds of simple-ca, for GNU Make 3.81 or newer and a POSIX shell, that of Git on Windows.
+# The builds of simple-ca, for GNU Make 3.81 or newer on macOS and Linux.
 #
 #   make             the programs to bin/
 #   make migrations  the migration programs to migrations/bin/
@@ -6,12 +6,13 @@
 #   make deb         the Debian packages to dist/, on Ubuntu
 #   make rpm         the RPM packages to dist/, on Fedora
 #   make pkg         the macOS installer of the archive of dist/, on macOS
-#   make msi         the Windows installer of the archive of dist/, on Windows
 #   make image       the container image, for the platforms IMAGE_PLATFORMS with ENGINE, docker or container
 #
 # GOOS and GOARCH name another platform: make GOOS=linux GOARCH=arm64
+#
+# packaging/windows/build-msi.ps1 builds the Windows installer of the archive of make GOOS=windows dist.
 
-.PHONY: binaries migrations dist deb rpm pkg msi image
+.PHONY: binaries migrations dist deb rpm pkg image
 .NOTPARALLEL:
 
 # ---- Platform
@@ -55,9 +56,8 @@ compile = mkdir -p $2 && cd src $(foreach p,$1,&& $3 -o ../$2/$p$4 $(if $(filter
 # ---- simple-ca-trust of macOS, built on macOS, and of Windows, built with the .NET SDK 10 or newer, to the
 # file $1 with the version $2
 
-# Set for a Windows build when the SDK is there; on Windows the build fails without it.
-DOTNET := $(if $(filter windows,$(GOOS)),$(or $(filter windows,$(HOST_OS)),\
-	$(shell dotnet --list-sdks 2>/dev/null | grep -o '^[1-9][0-9]\.')))
+# Set for a Windows build when the SDK is there.
+DOTNET := $(if $(filter windows,$(GOOS)),$(shell dotnet --list-sdks 2>/dev/null | grep -o '^[1-9][0-9]\.'))
 
 ifeq ($(HOST_OS)/$(GOOS)/$(GOARCH),darwin/darwin/arm64)
 SWIFT_BUILD := swift build -c release --arch arm64 --package-path .build/trust-macos
@@ -93,9 +93,7 @@ migrations:
 	cd migrations $(foreach v,$(patsubst migrations/%/main.go,%,$(wildcard migrations/*/main.go)),\
 		&& GOWORK=off go build -trimpath -ldflags "-s -w" -o bin/simple-ca-migration-$v$(SUFFIX) ./$v)
 
-# Windows has no zip, but its own tar writes zip files.
-ZIP := $(if $(filter windows,$(HOST_OS)),"$$SYSTEMROOT/System32/tar.exe" -a -cf,zip -q)
-ARCHIVE := $(if $(EXE),$(ZIP),tar -czf)
+ARCHIVE := $(if $(EXE),zip -q,tar -czf)
 ARCHIVE_SUFFIX := $(UPSTREAM)-$(GOOS)-$(GOARCH)$(if $(EXE),.zip,.tar.gz)
 
 # Pack the content of .build/pack to the archive $1 of dist/.
@@ -197,24 +195,6 @@ pkg:
 	productbuild --distribution .build/pkg/distribution.xml --package-path .build/pkg/packages \
 		--resources .build/pkg/resources dist/$(PKG).pkg
 	rm -rf .build/pkg
-
-MSI := simple-ca-$(UPSTREAM)-windows-$(GOARCH)
-WIX_EXTENSIONS := WixToolset.Util.wixext WixToolset.UI.wixext
-
-# The license page of the installer shows LICENSE as an RTF file.
-msi:
-	$(call need,windows,wix,Windows with WiX 7.0.1)
-	@test -f dist/$(MSI).zip || { echo "dist/$(MSI).zip is missing; build it with: make dist" >&2; exit 1; }
-	rm -rf .build/msi && mkdir -p .build/msi/programs
-	"$$SYSTEMROOT/System32/tar.exe" -xf dist/$(MSI).zip -C .build/msi/programs
-	{ printf '%s\n' '{\rtf1\ansi\deff0{\fonttbl{\f0 Tahoma;}}\fs18'; \
-		tr -d '\r' < LICENSE | sed 's/[\\{}]/\\&/g; s/$$/\\par/'; printf '}'; } > .build/msi/license.rtf
-	$(foreach extension,$(WIX_EXTENSIONS),wix extension add --global $(extension)/7.0.1 &&) true
-	rm -f dist/simple-ca-*-windows-$(GOARCH).msi
-	wix build packaging/windows/simple-ca.wxs -arch $(GOARCH:amd64=x64) $(WIX_EXTENSIONS:%=-ext %) \
-		-d Version=$(UPSTREAM) -d "Programs=$(CURDIR)/.build/msi/programs" \
-		-bindvariable "WixUILicenseRtf=$(CURDIR)/.build/msi/license.rtf" -o dist/$(MSI).msi
-	rm -rf .build/msi
 
 # ---- Container image
 

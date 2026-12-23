@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.43.1
+
+update: PowerShell scripts build the programs and the installer on Windows and set up SSH access.
+
+- packaging/windows/build-msi.ps1 builds the Windows installer from the archive of make GOOS=windows
+  dist. It needs only WiX 7.0.1, and replaces make msi.
+- packaging/windows/build-binaries.ps1 builds every program on Windows to bin\, for the computer or
+  for the architecture -Arch. It needs Go, the .NET SDK 10 or newer, and Git.
+- The Makefile is for macOS and Linux, which build the programs and archives for Windows.
+- tools/windows/enable-ssh.ps1 installs and starts OpenSSH Server, opens port 22 for the Domain,
+  Private and Public firewall profiles, and adds public keys for the administrators.
+- The keys are given with -PublicKey or downloaded from GitHub with -GitHubUser.
+
 ## 1.43.0
 
 update: a Makefile builds the programs, archives, packages, installers and the container image.
