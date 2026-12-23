@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.43.8
+
+update: the setup of the Gitea runners is in a directory of its own, outside this repository.
+
+- gitea-workflows/runnerctl.sh and gitea-workflows/gitea-runner.service are removed.
+  gitea-workflows/ holds the script that runs the macOS workflow, macos.sh.
+
 ## 1.43.7
 
 update: runnerctl.sh downloads the Gitea runner, and configure adds only the directory of go to the
