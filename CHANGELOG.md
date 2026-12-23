@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.43.5
+
+fix: the steps of the macOS workflow are named after what they do.
+
+- The steps of .gitea/workflows/macos.yml are Check out the repository, Build the archives and
+  installers, Shorten the commit hash, and Upload the archives and installers.
+
 ## 1.43.4
 
 update: a Gitea workflow builds the macOS archives and installers, and a script runs it with the

@@ -10,14 +10,16 @@ jobs:
   macos:
     runs-on: macos
     steps:
-      - uses: actions/checkout@v7
-      - name: Archives and installers
+      - name: Check out the repository
+        uses: actions/checkout@v7
+      - name: Build the archives and installers
         run: make dist pkg
-      - name: Commit
-        id: commit
+      - name: Shorten the commit hash
+        id: hash
         run: echo "short=$(printf '%.8s' "$GITHUB_SHA")" >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@v7
+      - name: Upload the archives and installers
+        uses: actions/upload-artifact@v7
         with:
-          name: simple-ca-macos-${{ steps.commit.outputs.short }}
+          name: simple-ca-macos-${{ steps.hash.outputs.short }}
           path: dist/*
           if-no-files-found: error
