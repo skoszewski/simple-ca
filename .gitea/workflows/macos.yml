@@ -1,0 +1,23 @@
+# Builds the macOS archives and installers of simple-ca and simple-ca-lite, on a Mac with Go and Xcode.
+# gitea-workflows/macos.sh runs it with the local Gitea runner.
+
+name: macos
+
+on:
+  workflow_dispatch:
+
+jobs:
+  macos:
+    runs-on: macos
+    steps:
+      - uses: actions/checkout@v7
+      - name: Archives and installers
+        run: make dist pkg
+      - name: Commit
+        id: commit
+        run: echo "short=$(printf '%.8s' "$GITHUB_SHA")" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: simple-ca-macos-${{ steps.commit.outputs.short }}
+          path: dist/*
+          if-no-files-found: error

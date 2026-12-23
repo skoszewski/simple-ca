@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.43.4
+
+update: a Gitea workflow builds the macOS archives and installers, and a script runs it with the
+local Gitea runner.
+
+- .gitea/workflows/macos.yml, started by hand, builds the macOS archives and installers of simple-ca
+  and simple-ca-lite and uploads them as simple-ca-macos-COMMIT.
+- gitea-workflows/macos.sh runs the workflow on a Mac with gitea-runner, without a Gitea server, and
+  writes the files to dist/.
+
 ## 1.43.3
 
 update: simple-ca-lite has installers for Windows and macOS.
