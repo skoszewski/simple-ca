@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.43.6
+
+update: a script installs, registers, configures, starts and stops the Gitea runner on Linux and
+macOS.
+
+- gitea-workflows/runnerctl.sh install sets up the systemd service gitea-runner on Linux, with the
+  unit gitea-workflows/gitea-runner.service, a user of its own and /etc/gitea-runner/config.yaml,
+  for the program /usr/local/bin/gitea-runner. On macOS it installs gitea-runner with Homebrew.
+- gitea-workflows/runnerctl.sh register and unregister add the runner to the repository on Gitea and
+  remove it, with gt. The labels are those given to register, else macos on macOS and the default
+  labels of gitea-runner on Linux.
+- gitea-workflows/runnerctl.sh configure sets the PATH of the shell and the given variables for the
+  runner and its jobs, and env-file prints the location of the file that holds them:
+  /etc/gitea-runner/gitea-runner.env on Linux, $HOME/.homebrew/services/gitea-runner.env on macOS.
+- gitea-workflows/runnerctl.sh start and stop control the runner, the service gitea-runner of
+  systemd on Linux and of Homebrew on macOS.
+
 ## 1.43.5
 
 fix: the steps of the macOS workflow are named after what they do.
