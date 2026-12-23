@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.43.0
+
+update: a Makefile builds the programs, archives, packages, installers and the container image.
+
+- make builds every program for the system to bin/, with simple-ca-trust, and make migrations the
+  migration programs to migrations/bin/. GOOS and GOARCH name another platform.
+- make dist writes the release archives to dist/, and make pkg and make msi build the macOS and the
+  Windows installer from them.
+- The Windows simple-ca-trust is built on every system with the .NET SDK 10 or newer, and the macOS
+  one on macOS.
+- make deb and make rpm build the Debian packages on Ubuntu and the RPM packages on Fedora with
+  dpkg-buildpackage and rpmbuild, without a container.
+- make image builds the container image for linux/amd64 and linux/arm64, with Apple container on a
+  Mac and Docker elsewhere. ENGINE and IMAGE_PLATFORMS name another engine and other platforms.
+- build.py works as before.
+
 ## 1.42.15
 
 update: build.py compiles the programs of the container image with the Go of the host, and build.py
