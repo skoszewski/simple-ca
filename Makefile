@@ -137,9 +137,10 @@ endef
 DEB_IMAGE ?=
 DEB_TOOL := $(if $(DEB_IMAGE),docker,dpkg-buildpackage)
 
-# Run dpkg-buildpackage for the Debian package $1 in the directory .build/deb-$1.
-deb_pack = $(if $(DEB_IMAGE),docker run --rm --user "$$(id -u):$$(id -g)" -v "$(CURDIR)/.build/deb-$1:/build" \
-	-w /build/src $(DEB_IMAGE),cd .build/deb-$1/src &&) dpkg-buildpackage -us -uc -b -d -a$(GOARCH)
+# Run dpkg-buildpackage for the Debian package $1 in the directory .build/deb-$1. In a job of a Gitea runner,
+# GITEA_DOCKER_WORKSPACE is the path of this directory for the Docker engine.
+deb_pack = $(if $(DEB_IMAGE),docker run --rm --user "$$(id -u):$$(id -g)" \
+	-v "$${GITEA_DOCKER_WORKSPACE:-$(CURDIR)}/.build/deb-$1:/build" -w /build/src $(DEB_IMAGE),cd .build/deb-$1/src &&) dpkg-buildpackage -us -uc -b -d -a$(GOARCH)
 
 # Build the Debian package $1 of the directory src/$2 with the guide $3 and the programs $4.
 define deb_package

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.43.10
+
+fix: the Linux workflow packs the Debian packages on a Gitea runner without root rights.
+
+- make deb with DEB_IMAGE gives the image the directory of the compiled programs in a job of a Gitea
+  runner that is not run by root, where the image found an empty directory.
+
 ## 1.43.9
 
 update: a Gitea workflow builds the Linux archives and Debian packages, and a script runs it with
