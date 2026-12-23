@@ -5,7 +5,7 @@ import pathlib
 import shutil
 import sys
 
-from .context import BIN_DIR, DEV_VERSION, ENV, HOST, HOST_ARCH, ROOT, run, scratch_dir, step
+from .context import BIN_DIR, DEV_VERSION, ENV, HOST, HOST_ARCH, ROOT, UPSTREAM_VERSION, run, scratch_dir, step
 
 #: The project file of the Windows version, written for each build.
 CSPROJ = """<Project Sdk="Microsoft.NET.Sdk">
@@ -59,10 +59,13 @@ def build_trust(goos, goarch, out, version="", self_contained=False):
         project = ROOT / "trust" / "windows" / "simple-ca-trust.csproj"
         project.write_text(CSPROJ.format(self_contained="true" if self_contained else "false"), encoding="utf-8")
         publish = scratch_dir(f"trust-windows-{goarch}")
+        # Version sets the file version, InformationalVersion the version simple-ca-trust prints.
+        env = {**os.environ, "Version": UPSTREAM_VERSION}
+        if version:
+            env["InformationalVersion"] = version
         try:
             runtime = {"amd64": "x64", "arm64": "arm64"}.get(goarch, goarch)
-            run("dotnet", "publish", project, "-c", "Release", "-r", f"win-{runtime}", "-o", publish,
-                env={**os.environ, "InformationalVersion": version} if version else None)
+            run("dotnet", "publish", project, "-c", "Release", "-r", f"win-{runtime}", "-o", publish, env=env)
             shutil.copy(publish / "simple-ca-trust.exe", out)
         finally:
             shutil.rmtree(publish, ignore_errors=True)

@@ -40,7 +40,8 @@ $suffix = if ($Arch) { "-windows-$Arch.exe" } else { '.exe' }
 $goArch = if ($Arch) { $Arch } else { go env GOHOSTARCH }
 $dotnetArch = @{ amd64 = 'x64'; arm64 = 'arm64' }[$goArch]
 $trust = Join-Path $root '.build\trust-windows'
-$variables = 'GOOS', 'GOARCH', 'CGO_ENABLED', 'InformationalVersion'
+$variables = 'GOOS', 'GOARCH', 'CGO_ENABLED', 'Version', 'InformationalVersion'
+$resources = @()
 $saved = @{}
 foreach ($name in $variables) {
     $saved[$name] = [Environment]::GetEnvironmentVariable($name)
@@ -62,13 +63,32 @@ try {
         $version = "$version-rc"
     }
 
+    # The file version of the programs, without the revision of a package.
+    $fileVersion = $entry.Matches[0].Groups[1].Value -replace '-\d+$', ''
+    $arm = if ($goArch -eq 'arm64') { 'true' } else { 'false' }
+
     New-Item -ItemType Directory -Force -Path $bin | Out-Null
-    $env:GOOS = 'windows'
-    $env:GOARCH = $goArch
     $env:CGO_ENABLED = '0'
     foreach ($program in 'simple-ca', 'request-cert', 'token-setup', 'request-token', 'simple-ca-wif', 'simple-ca-lite') {
         $package = if ($program -eq 'simple-ca') { '.' } else { "./cmd/$program" }
         Write-Host "bin\$program$suffix"
+
+        # go build links the resource file with the file version. goversioninfo runs on this computer, so it is
+        # compiled without GOOS and GOARCH.
+        $env:GOOS = $null
+        $env:GOARCH = $null
+        $resource = "$package/resource_windows_$goArch.syso"
+        $resources += Join-Path (Get-Location) $resource
+        go run 'github.com/josephspurrier/goversioninfo/cmd/goversioninfo@v1.7.0' '-64' "-arm=$arm" `
+            '-propagate-ver-strings' '-file-version' $fileVersion '-product-version' $fileVersion `
+            '-description' $program '-internal-name' $program '-original-name' "$program.exe" `
+            '-o' $resource '../packaging/windows/versioninfo.json'
+        if ($LASTEXITCODE -ne 0) {
+            throw "The file version of $program could not be written."
+        }
+
+        $env:GOOS = 'windows'
+        $env:GOARCH = $goArch
         go build -ldflags "-X main.buildVersion=$version" -o (Join-Path $bin "$program$suffix") $package
         if ($LASTEXITCODE -ne 0) {
             throw "$program could not be built."
@@ -78,6 +98,8 @@ try {
     Write-Host "bin\simple-ca-trust$suffix"
     $project = Join-Path $root 'trust\windows\simple-ca-trust.csproj'
     Copy-Item -LiteralPath "$project.in" -Destination $project
+    # Version sets the file version, InformationalVersion the version simple-ca-trust prints.
+    $env:Version = $fileVersion
     $env:InformationalVersion = 'dev'
     dotnet publish $project -c Release -r "win-$dotnetArch" -o $trust
     if ($LASTEXITCODE -ne 0) {
@@ -88,6 +110,11 @@ try {
     Pop-Location
     foreach ($name in $variables) {
         [Environment]::SetEnvironmentVariable($name, $saved[$name])
+    }
+    foreach ($resource in $resources) {
+        if (Test-Path -LiteralPath $resource) {
+            Remove-Item -LiteralPath $resource -Force
+        }
     }
     if (Test-Path -LiteralPath $trust) {
         Remove-Item -LiteralPath $trust -Recurse -Force

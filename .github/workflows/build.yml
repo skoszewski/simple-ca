@@ -120,6 +120,24 @@ jobs:
           fi
           version="${TAG#v}"
           mkdir -p "$RUNNER_TEMP/pack" "$RUNNER_TEMP/pack-lite" "$GITHUB_WORKSPACE/dist"
+          # go build links the file version of a Windows program from the resource file in its package.
+          # goversioninfo runs on the runner, so it is compiled without GOOS and GOARCH.
+          if [ "$GOOS" = "windows" ]; then
+            arm=false
+            if [ "$GOARCH" = "arm64" ]; then
+              arm=true
+            fi
+            for program in simple-ca request-cert token-setup request-token simple-ca-wif simple-ca-lite; do
+              package="./cmd/$program"
+              if [ "$program" = "simple-ca" ]; then
+                package="."
+              fi
+              env -u GOOS -u GOARCH go run github.com/josephspurrier/goversioninfo/cmd/goversioninfo@v1.7.0 \
+                -64 -arm="$arm" -propagate-ver-strings -file-version "$version" -product-version "$version" \
+                -description "$program" -internal-name "$program" -original-name "$program.exe" \
+                -o "$package/resource_windows_$GOARCH.syso" ../packaging/windows/versioninfo.json
+            done
+          fi
           go build -trimpath -ldflags "-X main.buildVersion=$TAG" -o "$RUNNER_TEMP/pack/simple-ca$exe" .
           go build -trimpath -ldflags "-X main.buildVersion=$TAG" -o "$RUNNER_TEMP/pack/request-cert$exe" ./cmd/request-cert
           go build -trimpath -ldflags "-X main.buildVersion=$TAG" -o "$RUNNER_TEMP/pack/token-setup$exe" ./cmd/token-setup

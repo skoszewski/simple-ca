@@ -50,11 +50,24 @@ GO_TRUST := $(if $(filter linux,$(GOOS)),simple-ca-trust)
 dev_build = go build -ldflags "-X main.buildVersion=$(DEV_VERSION)"
 release_build = GOWORK=off go build -trimpath -ldflags "-X main.buildVersion=$1"
 
+# The package of the program $1 in src/, and the resource file with its file version, which go build links into
+# the Windows program.
+package = $(if $(filter simple-ca,$1),.,./cmd/$1)
+resource = $(call package,$1)/resource_windows_$(GOARCH).syso
+
+# Write the resource file of the program $1 with the version of CHANGELOG.md. goversioninfo runs on this system,
+# so it is compiled without GOOS and GOARCH.
+write_resource = env -u GOOS -u GOARCH go run github.com/josephspurrier/goversioninfo/cmd/goversioninfo@v1.7.0 \
+	-64 -arm=$(if $(filter arm64,$(GOARCH)),true,false) -propagate-ver-strings \
+	-file-version $(UPSTREAM) -product-version $(UPSTREAM) -description $1 -internal-name $1 \
+	-original-name $1.exe -o $(call resource,$1) ../packaging/windows/versioninfo.json
+
 # Compile the programs $1 to the directory $2 with the go command $3 and the file name suffix $4.
-compile = mkdir -p $2 && cd src $(foreach p,$1,&& $3 -o ../$2/$p$4 $(if $(filter simple-ca,$p),.,./cmd/$p))
+compile = mkdir -p $2 && cd src $(foreach p,$1,$(if $(EXE),&& $(call write_resource,$p)) \
+	&& $3 -o ../$2/$p$4 $(call package,$p) $(if $(EXE),&& rm -f $(call resource,$p)))
 
 # ---- simple-ca-trust of macOS, built on macOS, and of Windows, built with the .NET SDK 10 or newer, to the
-# file $1 with the version $2
+# file $1 with the version $2; the file version of the Windows program is that of CHANGELOG.md
 
 # Set for a Windows build when the SDK is there.
 DOTNET := $(if $(filter windows,$(GOOS)),$(shell dotnet --list-sdks 2>/dev/null | grep -o '^[1-9][0-9]\.'))
@@ -73,7 +86,7 @@ else ifneq ($(DOTNET),)
 define native_trust
 rm -rf .build/trust-windows
 cp trust/windows/simple-ca-trust.csproj.in trust/windows/simple-ca-trust.csproj
-InformationalVersion=$2 dotnet publish trust/windows/simple-ca-trust.csproj -c Release \
+Version=$(UPSTREAM) InformationalVersion=$2 dotnet publish trust/windows/simple-ca-trust.csproj -c Release \
 	-r win-$(GOARCH:amd64=x64) -o .build/trust-windows
 cp .build/trust-windows/simple-ca-trust.exe $1
 rm -rf .build/trust-windows

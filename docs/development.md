@@ -247,6 +247,10 @@ at the tag, `v1.7.0-2-g1a2b3c4` two commits later, with `-dirty` for uncommitted
 git they report `dev`. The release workflow builds with the tag. The Windows version of `simple-ca-trust` reports `dev`, or
 `$InformationalVersion`, and the macOS version the version in
 `trust/macos/Sources/simple-ca-trust/Version.swift`; the release workflow sets both to the tag.
+The file version of the Windows programs, which Windows Installer compares in an upgrade, is always
+the version of the newest `CHANGELOG.md` entry. For the Go programs, the builds write it with
+`goversioninfo`, which `go run` downloads, and `packaging/windows/versioninfo.json` to a `.syso` file
+in the package of the program, and remove the file after the build.
 
 ## simple-ca-trust
 

@@ -4,8 +4,6 @@
     <!-- The previous version is removed after the new one is installed, so the service is a shared component and stays. -->
     <MajorUpgrade Schedule="afterInstallExecute" DowngradeErrorMessage="A newer version of simple-ca is installed." />
     <MediaTemplate EmbedCab="yes" />
-    <!-- Every program is replaced, also one with the file version of the installed one. -->
-    <Property Id="REINSTALLMODE" Value="amus" />
 
     <!-- CADIR, SERVEARGS: the CA directory and the arguments of serve of the service and of the CRL task.
          CLEANINSTALL: an upgrade replaces the service and the task with the default ones. -->

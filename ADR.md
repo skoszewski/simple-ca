@@ -1356,9 +1356,11 @@ installation, so an upgrade replaces the programs alone. The actions that write 
 conditioned on a first or a clean installation. The previous version is removed after the new one is
 installed (`Schedule="afterInstallExecute"`), since removed first it would delete the service, while
 removed last it shares the component of the service with the new one. With that order the file
-version rules of Windows Installer apply to the installed programs, and `REINSTALLMODE=amus` turns
-them off: `simple-ca-trust.exe` has the same file version in every release. The CA directory is a
-permanent component, as Windows Installer otherwise removes it when it is empty.
+version rules of Windows Installer apply to the installed programs: a program is replaced by one with
+a higher file version, so every build gives the programs the version of `CHANGELOG.md`. Go has no
+build option for it, so `goversioninfo`, at a pinned version and outside `go.mod`, writes it to a
+resource file that `go build` links. The CA directory is a permanent component, as Windows Installer
+otherwise removes it when it is empty.
 
 A first or clean installation runs `icacls` on the CA directory, since the folder may exist and hold
 files, and Windows Installer does not document what `PermissionEx` does then. Windows Installer has

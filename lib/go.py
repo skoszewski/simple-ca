@@ -2,8 +2,8 @@
 
 import shutil
 
-from .context import (BIN_DIR, BUILD_DIR, DEV_VERSION, ENV, HOST, MIGRATIONS, MIGRATIONS_DIR, ROOT, SRC,
-                      check_apple_builder, fail, run, scratch_dir, step)
+from .context import (BIN_DIR, BUILD_DIR, DEV_VERSION, ENV, HOST, HOST_ARCH, MIGRATIONS, MIGRATIONS_DIR, ROOT, SRC,
+                      UPSTREAM_VERSION, check_apple_builder, fail, run, scratch_dir, step)
 from .site import check_guides
 
 #: The programs of build and their packages in src/.
@@ -20,21 +20,43 @@ PACKAGE_PROGRAMS = {name: programs + ([("simple-ca-trust", "./cmd/simple-ca-trus
                     for name, programs in ARCHIVES}
 
 
+def _compile(name, package, out, flags, env):
+    """Compile the package of the program name to out. A Windows program gets the version of CHANGELOG.md as its
+    file version, from a resource file in its package that go build links."""
+    if env.get("GOOS", HOST) != "windows":
+        run("go", "build", *flags, "-o", out, package, env=env)
+        return
+    goarch = env.get("GOARCH", HOST_ARCH)
+    resource = SRC / package / f"resource_windows_{goarch}.syso"
+    # goversioninfo runs on the host.
+    host_env = {key: value for key, value in env.items() if key not in ("GOOS", "GOARCH")}
+    try:
+        run("go", "run", "github.com/josephspurrier/goversioninfo/cmd/goversioninfo@v1.7.0",
+            "-64", f"-arm={'true' if goarch == 'arm64' else 'false'}", "-propagate-ver-strings",
+            "-file-version", UPSTREAM_VERSION, "-product-version", UPSTREAM_VERSION, "-description", name,
+            "-internal-name", name, "-original-name", f"{name}.exe", "-o", resource,
+            ROOT / "packaging/windows/versioninfo.json", env=host_env)
+        run("go", "build", *flags, "-o", out, package, env=env)
+    finally:
+        resource.unlink(missing_ok=True)
+
+
 def build_programs(programs, out, goos, goarch, version):
     """Compile the programs of a release for a platform to the directory out, with the modules of go.mod
     alone, without go.work."""
     env = {**ENV, "GOOS": goos, "GOARCH": goarch, "GOWORK": "off"}
     for name, package in programs:
-        run("go", "build", "-trimpath", "-ldflags", f"-X main.buildVersion={version}", "-o",
-            out / f"{name}{'.exe' if goos == 'windows' else ''}", package, env=env)
+        _compile(name, package, out / f"{name}{'.exe' if goos == 'windows' else ''}",
+                 ["-trimpath", "-ldflags", f"-X main.buildVersion={version}"], env)
 
 
-def _go_build(output, package):
-    """Build the package to bin/output."""
+def _go_build(name, package, suffix):
+    """Build the package of the program name to bin/, with the suffix in the file name."""
+    output = f"{name}{suffix}"
     BIN_DIR.mkdir(parents=True, exist_ok=True)
     step(f"Building bin/{output}...")
     flags = ["-ldflags", f"-X main.buildVersion={DEV_VERSION}"] if DEV_VERSION else []
-    run("go", "build", *flags, "-o", BIN_DIR / output, package, env=ENV)
+    _compile(name, package, BIN_DIR / output, flags, ENV)
 
 
 def _executable_suffix(args):
@@ -48,10 +70,10 @@ def build(args):
     """Build the programs, for the host or the platform of the command line."""
     suffix = _executable_suffix(args)
     for name, package in PROGRAMS:
-        _go_build(f"{name}{suffix}", package)
+        _go_build(name, package, suffix)
     goos = ENV["GOOS"] if args.platform else HOST
     if goos == "linux":
-        _go_build(f"simple-ca-trust{suffix}", "./cmd/simple-ca-trust")
+        _go_build("simple-ca-trust", "./cmd/simple-ca-trust", suffix)
 
 
 def migrations(args):

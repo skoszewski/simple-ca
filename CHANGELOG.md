@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.43.14
+
+fix: the Windows programs have the file version of their release.
+
+- The file version of simple-ca-trust.exe is the version of the release, in place of 1.0.0.0 in
+  every release.
+- The other Windows programs, which had no file version, have the version of the release, and their
+  file properties name the program, the product and the company.
+- The Windows installer of simple-ca no longer sets REINSTALLMODE, which made WiX report the warning
+  ICE40. An upgrade replaces the programs because their file version is higher.
+
 ## 1.43.13
 
 fix: the Windows installers are validated when they are built.
