@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.43.3
+
+update: simple-ca-lite has installers for Windows and macOS.
+
+- packaging/windows/build-msi.ps1 builds simple-ca-lite-X.Y.Z-windows-ARCH.msi from the archive of
+  simple-ca-lite. It installs simple-ca-lite.exe and adds its folder to the PATH.
+- make pkg builds simple-ca-lite-X.Y.Z-darwin-arm64.pkg beside the installer of simple-ca. It
+  installs simple-ca-lite and simple-ca-lite-uninstall to /usr/local/bin.
+- Both can be installed beside simple-ca. The guide of simple-ca-lite describes them.
+- build.py msi and build.py pkg keep the installers of simple-ca-lite in dist/.
+
 ## 1.43.2
 
 update: a PowerShell script creates the Windows archives from the programs of bin.

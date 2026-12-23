@@ -1,0 +1,30 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs" xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+  <Package Name="simple-ca-lite" Manufacturer="Slawomir Koszewski" Version="$(Version)"
+           UpgradeCode="0B919C10-30E3-4354-9B39-FAC6C7F2E9E6" Scope="perMachine">
+    <MajorUpgrade DowngradeErrorMessage="A newer version of simple-ca-lite is installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <!-- An upgrade installs to the folder of the installed version. -->
+    <Property Id="INSTALLFOLDER" Secure="yes" />
+    <Property Id="PREVIOUSINSTALLFOLDER" Secure="yes">
+      <RegistrySearch Root="HKLM" Key="SOFTWARE\simple-ca-lite" Name="InstallFolder" Type="raw" Bitness="always64" />
+    </Property>
+    <SetProperty Id="INSTALLFOLDER" Value="[PREVIOUSINSTALLFOLDER]" After="AppSearch"
+                 Condition="PREVIOUSINSTALLFOLDER AND NOT INSTALLFOLDER" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="simple-ca-lite" />
+    </StandardDirectory>
+
+    <!-- The dialogs with the license and the folder of the program. -->
+    <ui:WixUI Id="WixUI_InstallDir" InstallDirectory="INSTALLFOLDER" />
+
+    <Feature Id="Main" Title="simple-ca-lite" Level="1">
+      <Component Id="SimpleCaLite" Directory="INSTALLFOLDER" Guid="*">
+        <File Source="$(Programs)\simple-ca-lite.exe" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="SOFTWARE\simple-ca-lite" Name="InstallFolder" Type="string" Value="[INSTALLFOLDER]" />
+        <Environment Id="PathEntry" Name="PATH" Value="[INSTALLFOLDER]" Action="set" Part="last" System="yes" />
+      </Component>
+    </Feature>
+  </Package>
+</Wix>

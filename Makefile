@@ -5,12 +5,12 @@
 #   make dist        the release archives to dist/
 #   make deb         the Debian packages to dist/, on Ubuntu
 #   make rpm         the RPM packages to dist/, on Fedora
-#   make pkg         the macOS installer of the archive of dist/, on macOS
+#   make pkg         the macOS installers of the archives of dist/, on macOS
 #   make image       the container image, for the platforms IMAGE_PLATFORMS with ENGINE, docker or container
 #
 # GOOS and GOARCH name another platform: make GOOS=linux GOARCH=arm64
 #
-# packaging/windows/build-msi.ps1 builds the Windows installer of the archive of make GOOS=windows dist.
+# packaging/windows/build-msi.ps1 builds the Windows installer of an archive of make GOOS=windows dist.
 
 .PHONY: binaries migrations dist deb rpm pkg image
 .NOTPARALLEL:
@@ -175,26 +175,34 @@ rpm:
 	$(call rpm_package,simple-ca,rpm-package,systemd.md,$(CA_PROGRAMS) $(GO_TRUST))
 	$(call rpm_package,simple-ca-lite,rpm-package-lite,simple-ca-lite.md,$(LITE_PROGRAMS))
 
-PKG := simple-ca-$(UPSTREAM)-darwin-arm64
+PKG_SUFFIX := $(UPSTREAM)-darwin-arm64
+
+# Build the installer of the archive $1 of dist/, which holds the program $2, with the script $3 of the package.
+# The files of packaging/macos are those of simple-ca, and take the name $1.
+define mac_package
+@test -f dist/$1-$(PKG_SUFFIX).tar.gz || { echo "dist/$1-$(PKG_SUFFIX).tar.gz is missing; build it with: make dist" >&2; exit 1; }
+rm -rf .build/pkg
+install -d -m 0755 .build/pkg/payload .build/pkg/scripts .build/pkg/packages .build/pkg/resources
+tar -xf dist/$1-$(PKG_SUFFIX).tar.gz -C .build/pkg/payload
+@test -f .build/pkg/payload/$2 || { echo "dist/$1-$(PKG_SUFFIX).tar.gz has no $2" >&2; exit 1; }
+sed 's/simple-ca/$1/g' packaging/macos/simple-ca-uninstall > .build/pkg/payload/$1-uninstall
+chmod 0755 .build/pkg/payload/$1-uninstall
+$(if $3,install -m 0755 packaging/macos/$3 .build/pkg/scripts/)
+cp LICENSE .build/pkg/resources/LICENSE.txt
+sed 's/simple-ca/$1/g; s/@VERSION@/$(UPSTREAM)/' packaging/macos/distribution.xml > .build/pkg/distribution.xml
+pkgbuild --root .build/pkg/payload --identifier pl.waw.koszewscy.$1 --version $(UPSTREAM) \
+	--install-location /usr/local/bin --ownership recommended $(if $3,--scripts .build/pkg/scripts) \
+	.build/pkg/packages/$1.pkg
+rm -f dist/$1-[0-9]*-darwin-arm64.pkg
+productbuild --distribution .build/pkg/distribution.xml --package-path .build/pkg/packages \
+	--resources .build/pkg/resources dist/$1-$(PKG_SUFFIX).pkg
+rm -rf .build/pkg
+endef
 
 pkg:
 	$(call need,darwin,pkgbuild,macOS with pkgbuild)
-	@test -f dist/$(PKG).tar.gz || { echo "dist/$(PKG).tar.gz is missing; build it with: make dist" >&2; exit 1; }
-	rm -rf .build/pkg
-	install -d -m 0755 .build/pkg/payload .build/pkg/scripts .build/pkg/packages .build/pkg/resources
-	tar -xf dist/$(PKG).tar.gz -C .build/pkg/payload
-	@test -f .build/pkg/payload/simple-ca-trust || { echo "dist/$(PKG).tar.gz has no simple-ca-trust" >&2; exit 1; }
-	install -m 0755 packaging/macos/simple-ca-uninstall .build/pkg/payload/
-	install -m 0755 packaging/macos/postinstall .build/pkg/scripts/
-	cp LICENSE .build/pkg/resources/LICENSE.txt
-	sed 's/@VERSION@/$(UPSTREAM)/' packaging/macos/distribution.xml > .build/pkg/distribution.xml
-	pkgbuild --root .build/pkg/payload --identifier pl.waw.koszewscy.simple-ca --version $(UPSTREAM) \
-		--install-location /usr/local/bin --ownership recommended --scripts .build/pkg/scripts \
-		.build/pkg/packages/simple-ca.pkg
-	rm -f dist/simple-ca-*-darwin-arm64.pkg
-	productbuild --distribution .build/pkg/distribution.xml --package-path .build/pkg/packages \
-		--resources .build/pkg/resources dist/$(PKG).pkg
-	rm -rf .build/pkg
+	$(call mac_package,simple-ca,simple-ca-trust,postinstall)
+	$(call mac_package,simple-ca-lite,simple-ca-lite)
 
 # ---- Container image
 

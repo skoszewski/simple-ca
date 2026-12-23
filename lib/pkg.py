@@ -35,7 +35,7 @@ def pkg(_args):
         run("pkgbuild", "--root", payload, "--identifier", "pl.waw.koszewscy.simple-ca", "--version", UPSTREAM_VERSION,
             "--install-location", "/usr/local/bin", "--ownership", "recommended", "--scripts", scripts,
             packages / "simple-ca.pkg")
-        for old in dist_dir.glob("simple-ca-*-darwin-arm64.pkg"):
+        for old in dist_dir.glob("simple-ca-[0-9]*-darwin-arm64.pkg"):
             old.unlink()
         run("productbuild", "--distribution", work / "distribution.xml", "--package-path", packages,
             "--resources", resources, dist_dir / name)

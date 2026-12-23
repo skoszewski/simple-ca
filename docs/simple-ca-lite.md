@@ -55,6 +55,46 @@ RPM=simple-ca-lite-X.Y.Z-1.fc45.x86_64.rpm
 sudo dnf install "./$RPM"
 ```
 
+### Windows installer
+
+`packaging/windows/build-msi.ps1` builds the installer `simple-ca-lite-X.Y.Z-windows-<arch>.msi`, for
+`amd64` and `arm64`, from the Windows archive, on Windows with WiX, see
+[WiX and its EULA](development.md#wix-and-its-eula):
+
+```powershell
+.\packaging\windows\build-msi.ps1 dist\simple-ca-lite-X.Y.Z-windows-amd64.zip
+```
+
+It shows the MIT license, installs `simple-ca-lite.exe` to `C:\Program Files\simple-ca-lite`, or
+the folder chosen on its page, and adds the folder to the `PATH` of the computer. It registers no
+service and no task and creates no CA directory. A silent installation takes the folder as
+`INSTALLFOLDER`:
+
+```powershell
+msiexec /i simple-ca-lite-X.Y.Z-windows-amd64.msi /qn INSTALLFOLDER="C:\Tools\simple-ca-lite"
+```
+
+A later installer replaces the program in its folder. `simple-ca-lite` is removed in Settings >
+Apps > Installed apps, and can be installed beside `simple-ca`, whose installer is another one.
+The installer is not signed.
+
+### macOS installer
+
+`make pkg` builds the installer `simple-ca-lite-X.Y.Z-darwin-arm64.pkg`, for Macs with Apple silicon
+and macOS 15 or later, from the macOS archive of `make dist`. It shows the MIT license and installs
+`simple-ca-lite` and `simple-ca-lite-uninstall` to `/usr/local/bin`. It is not signed, as
+[Installer package](launchd.md#installer-package) describes:
+
+```sh
+sudo installer -pkg simple-ca-lite-X.Y.Z-darwin-arm64.pkg -target /
+```
+
+This removes it:
+
+```sh
+sudo simple-ca-lite-uninstall
+```
+
 ## Commands
 
 | Command | Does |

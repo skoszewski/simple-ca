@@ -1377,6 +1377,15 @@ when another is added. The events of the OK button of `BrowseDlg` belong to the 
 the copy. The license page shows `LICENSE`, converted to
 RTF by `build.py msi`, so the license text exists once in the repository.
 
+## simple-ca-lite has installers of its own
+
+`simple-ca-lite` is a product of its own in its archives and packages, and so in its installers: the
+MSI has its own upgrade code and folder and the pkg its own identifier, so it is installed, upgraded
+and removed without touching `simple-ca`. It has no service, so `simple-ca-lite.wxs` uses
+`WixUI_InstallDir` as it is, and its upgrade removes the previous version first. The files of the
+macOS installer differ from those of `simple-ca` by the name alone, so `make pkg` writes them from
+the same sources.
+
 ## The macOS installer is an unsigned pkg of pkgbuild and productbuild
 
 The release has `simple-ca-X.Y.Z-darwin-arm64.pkg` beside the archive, built by `build.py pkg` from

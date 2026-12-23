@@ -35,7 +35,7 @@ def msi(args):
             "{\\rtf1\\ansi\\deff0{\\fonttbl{\\f0 Tahoma;}}\\fs18\n" + body + "\\par\n}", encoding="ascii")
         for extension in WIX_EXTENSIONS:
             run("wix", "extension", "add", "--global", extension)
-        for old in dist_dir.glob(f"simple-ca-*-windows-{arch}.msi"):
+        for old in dist_dir.glob(f"simple-ca-[0-9]*-windows-{arch}.msi"):
             old.unlink()
         run("wix", "build", ROOT / "packaging/windows/simple-ca.wxs", "-arch", WIX_ARCH[arch],
             *[flag for extension in WIX_EXTENSIONS for flag in ("-ext", extension.split("/")[0])],
