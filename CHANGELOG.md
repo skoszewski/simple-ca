@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.43.11
+
+update: a Gitea workflow builds the Windows archives and installers.
+
+- .gitea/workflows/windows.yml, started by hand, builds the archives of simple-ca and simple-ca-lite
+  for amd64 on Linux and their installers on Windows, and uploads both as downloads named after the
+  commit.
+
 ## 1.43.10
 
 fix: the Linux workflow packs the Debian packages on a Gitea runner without root rights.

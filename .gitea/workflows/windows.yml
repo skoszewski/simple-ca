@@ -1,0 +1,66 @@
+# Builds the Windows archives of simple-ca and simple-ca-lite for amd64 on Linux, and their installers from
+# the archives on Windows. The Windows machine needs Git, and WiX 7.0.1 with its EULA accepted for the
+# account of the runner, see docs/development.md.
+
+name: windows
+
+on:
+  workflow_dispatch:
+
+jobs:
+  archives:
+    runs-on: ubuntu-latest
+    outputs:
+      hash: ${{ steps.hash.outputs.short }}
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Install Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: src/go.mod
+          cache: false
+      - name: Install the .NET SDK
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - name: Build the archives for amd64
+        run: make GOOS=windows GOARCH=amd64 dist
+      # make packs the archive without simple-ca-trust.exe when it finds no .NET SDK.
+      - name: Check that simple-ca-trust.exe is in the archive
+        run: unzip -l dist/simple-ca-[0-9]*-windows-amd64.zip simple-ca-trust.exe
+      - name: Shorten the commit hash
+        id: hash
+        run: echo "short=$(printf '%.8s' "$GITHUB_SHA")" >> "$GITHUB_OUTPUT"
+      - name: Upload the archives
+        uses: actions/upload-artifact@v7
+        with:
+          name: simple-ca-windows-${{ steps.hash.outputs.short }}
+          path: dist/*.zip
+          if-no-files-found: error
+
+  msi:
+    needs: archives
+    runs-on: windows
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
+      - name: Download the archives
+        uses: actions/download-artifact@v8
+        with:
+          name: simple-ca-windows-${{ needs.archives.outputs.hash }}
+          path: dist
+      - name: Build the installers
+        shell: powershell
+        run: |
+          Get-ChildItem dist -Filter *.zip | ForEach-Object {
+              .\packaging\windows\build-msi.ps1 $_.FullName
+          }
+      - name: Upload the installers
+        uses: actions/upload-artifact@v7
+        with:
+          name: simple-ca-windows-msi-${{ needs.archives.outputs.hash }}
+          path: dist/*.msi
+          if-no-files-found: error
