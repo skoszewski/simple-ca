@@ -1,10 +1,25 @@
 #!/bin/sh
-# Installs, registers, configures, starts and stops the Gitea runner: the systemd service gitea-runner
-# on Linux, and the Homebrew service gitea-runner on macOS. gt, logged in to Gitea, registers the
-# runner with the repository of this script.
+# Downloads, installs, registers, configures, starts and stops the Gitea runner: the systemd service
+# gitea-runner on Linux, and the Homebrew service gitea-runner on macOS. gt, logged in to Gitea,
+# registers the runner with the repository of this script.
 set -eu
 
 cd "$(dirname "$0")"
+
+# Install the latest release of the runner from gitea.com as /usr/local/bin/gitea-runner.
+download() {
+    arch="$(uname -m | sed 's/x86_64/amd64/; s/aarch64/arm64/')"
+    tag="$(curl -fsSL https://gitea.com/api/v1/repos/gitea/runner/releases/latest | jq -r .tag_name)"
+    file="gitea-runner-${tag#v}-$(uname -s | tr '[:upper:]' '[:lower:]')-$arch"
+    release="https://gitea.com/gitea/runner/releases/download/$tag"
+    dir="$(mktemp -d)"
+    trap 'rm -rf "$dir"' EXIT
+    curl -fsSL -o "$dir/$file" "$release/$file"
+    curl -fsSL "$release/checksums.txt" | grep " $file\$" > "$dir/checksum"
+    (cd "$dir" && sha256sum -c checksum)
+    sudo install -m 0755 "$dir/$file" /usr/local/bin/gitea-runner
+    /usr/local/bin/gitea-runner --version
+}
 
 # Set up the service of /usr/local/bin/gitea-runner with its user and configuration file.
 install_linux() {
@@ -31,10 +46,15 @@ register() {
 
 # Remove the runner from Gitea, and its registration file.
 unregister() {
-    id="$($as_runner sed -n 's/^ *"id": *\([0-9]*\).*/\1/p' "$state/.runner")"
+    id="$($as_runner jq .id "$state/.runner")"
     gt runner delete "$id" --yes
     $as_runner rm "$state/.runner"
 }
+
+if [ "${1:-}" = download ]; then
+    download
+    exit
+fi
 
 case "$(uname -s)" in
 Linux)
@@ -42,6 +62,7 @@ Linux)
     config=/etc/gitea-runner/config.yaml
     env_file=/etc/gitea-runner/gitea-runner.env
     state=/var/lib/gitea-runner
+    path=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin
     labels=
     sudo=sudo
     as_runner="sudo -u gitea-runner"
@@ -55,6 +76,7 @@ Darwin)
     config="$prefix/etc/gitea-runner/config.yaml"
     env_file="$HOME/.homebrew/services/gitea-runner.env"
     state="$prefix/var/lib/gitea-runner"
+    path="$prefix/bin:$prefix/sbin:/usr/bin:/bin:/usr/sbin:/sbin"
     labels=macos:host
     sudo=
     as_runner=
@@ -80,8 +102,16 @@ unregister)
     ;;
 configure)
     shift
+    # Add the directory of go to the PATH of the service when it is not there.
+    if go="$(command -v go)"; then
+        case ":$path:" in
+        *":${go%/*}:"*) ;;
+        *) path="$path:${go%/*}" ;;
+        esac
+    fi
     $sudo mkdir -p "$(dirname "$env_file")"
-    printf '%s\n' "PATH=$PATH" "$@" | $sudo tee "$env_file" > /dev/null
+    printf '%s\n' "PATH=$path" "$@" | $sudo tee "$env_file" > /dev/null
+    echo "The variables of the runner are in $env_file"
     ;;
 env-file)
     echo "$env_file"
@@ -94,7 +124,7 @@ stop)
     ;;
 *)
     cat >&2 <<'EOF'
-Usage: runnerctl.sh install
+Usage: runnerctl.sh download | install
        runnerctl.sh register [LABELS] | unregister
        runnerctl.sh configure [NAME=VALUE]... | env-file
        runnerctl.sh start | stop

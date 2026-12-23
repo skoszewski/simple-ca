@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.43.7
+
+update: runnerctl.sh downloads the Gitea runner, and configure adds only the directory of go to the
+PATH of its service.
+
+- gitea-workflows/runnerctl.sh download installs the latest release of the runner from gitea.com as
+  /usr/local/bin/gitea-runner on Linux and macOS, after checking its checksum.
+- gitea-workflows/runnerctl.sh configure sets the PATH of the systemd or Homebrew service, with the
+  directory of go added when it is not there, in place of the PATH of the shell.
+- gitea-workflows/runnerctl.sh configure names the file it wrote, which can be viewed and edited.
+- gitea-workflows/runnerctl.sh download and unregister need jq.
+
 ## 1.43.6
 
 update: a script installs, registers, configures, starts and stops the Gitea runner on Linux and
