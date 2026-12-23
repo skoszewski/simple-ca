@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.43.2
+
+update: a PowerShell script creates the Windows archives from the programs of bin.
+
+- packaging/windows/create-archive.ps1 packs the programs of bin\, built by build-binaries.ps1, into
+  the Windows archives of dist\, from which build-msi.ps1 builds the installer.
+
 ## 1.43.1
 
 update: PowerShell scripts build the programs and the installer on Windows and set up SSH access.
