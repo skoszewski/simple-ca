@@ -3,7 +3,7 @@
 #   make             the programs to bin/
 #   make migrations  the migration programs to migrations/bin/
 #   make dist        the release archives to dist/
-#   make deb         the Debian packages to dist/, on Ubuntu
+#   make deb         the Debian packages to dist/, on Ubuntu, or on Linux with docker and the image DEB_IMAGE
 #   make rpm         the RPM packages to dist/, on Fedora
 #   make pkg         the macOS installers of the archives of dist/, on macOS
 #   make image       the container image, for the platforms IMAGE_PLATFORMS with ENGINE, docker or container
@@ -132,6 +132,15 @@ $(newest_entry) | awk '/^- / { if (!items++) print "\n"; print "  * " substr($$0
 	!items && NF { printf "%s%s", (words++ ? " " : "  "), $$0 }'
 endef
 
+# The image in which docker packs the compiled programs of the Debian packages. Without it, the
+# dpkg-buildpackage of this system packs them.
+DEB_IMAGE ?=
+DEB_TOOL := $(if $(DEB_IMAGE),docker,dpkg-buildpackage)
+
+# Run dpkg-buildpackage for the Debian package $1 in the directory .build/deb-$1.
+deb_pack = $(if $(DEB_IMAGE),docker run --rm --user "$$(id -u):$$(id -g)" -v "$(CURDIR)/.build/deb-$1:/build" \
+	-w /build/src $(DEB_IMAGE),cd .build/deb-$1/src &&) dpkg-buildpackage -us -uc -b -d -a$(GOARCH)
+
 # Build the Debian package $1 of the directory src/$2 with the guide $3 and the programs $4.
 define deb_package
 rm -rf .build/deb-$1 && mkdir -p .build/deb-$1 dist
@@ -141,13 +150,13 @@ mkdir .build/deb-$1/src/guides && cp docs/$3 .build/deb-$1/src/guides/
 { echo '$1 ($(PACKAGE_VERSION)-$(REVISION)) unstable; urgency=medium'; echo; $(deb_entry); echo; \
 	echo " -- $(MAINTAINER)  $$(date -uR)"; } > .build/deb-$1/src/debian/changelog
 $(call compile,$4,.build/deb-$1/src/prebuilt,$(PACKAGE_BUILD))
-cd .build/deb-$1/src && dpkg-buildpackage -us -uc -b -d -a$(GOARCH)
+$(deb_pack)
 cp .build/deb-$1/*.deb dist/
 rm -rf .build/deb-$1
 endef
 
 deb:
-	$(call need,linux,dpkg-buildpackage,Ubuntu with dpkg-buildpackage)
+	$(call need,linux,$(DEB_TOOL),Linux with $(DEB_TOOL))
 	$(call deb_package,simple-ca,debian-package,systemd.md,$(CA_PROGRAMS) $(GO_TRUST))
 	$(call deb_package,simple-ca-lite,debian-package-lite,simple-ca-lite.md,$(LITE_PROGRAMS))
 

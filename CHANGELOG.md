@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.43.9
+
+update: a Gitea workflow builds the Linux archives and Debian packages, and a script runs it with
+the local Gitea runner.
+
+- .gitea/workflows/linux.yml, started by hand, builds the archives and the Debian packages of
+  simple-ca and simple-ca-lite for amd64 and arm64, and uploads them as one download named after the
+  commit.
+- gitea-workflows/linux.sh runs the workflow on a Linux machine with Docker, and writes the files to
+  dist/.
+- make deb packs the compiled programs with docker in the image DEB_IMAGE when it is set.
+
 ## 1.43.8
 
 update: the setup of the Gitea runners is in a directory of its own, outside this repository.

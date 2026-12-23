@@ -1,0 +1,38 @@
+# Builds the Linux archives and Debian packages of simple-ca and simple-ca-lite, for amd64 and arm64. Go
+# compiles the programs in the container of the job, and the image simple-ca-deb-builder of the registry of
+# the variable REGISTRY packs them. gitea-workflows/linux.sh runs it with the local Gitea runner.
+
+name: linux
+
+on:
+  workflow_dispatch:
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    env:
+      DEB_IMAGE: ${{ vars.REGISTRY }}/simple-ca-deb-builder:26.04
+    steps:
+      # The whole history, as the packages of a version without a tag are release candidates.
+      - name: Check out the repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Install Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: src/go.mod
+          cache: false
+      - name: Build the archives and packages for amd64
+        run: make GOOS=linux GOARCH=amd64 dist deb
+      - name: Build the archives and packages for arm64
+        run: make GOOS=linux GOARCH=arm64 dist deb
+      - name: Shorten the commit hash
+        id: hash
+        run: echo "short=$(printf '%.8s' "$GITHUB_SHA")" >> "$GITHUB_OUTPUT"
+      - name: Upload the archives and packages
+        uses: actions/upload-artifact@v7
+        with:
+          name: simple-ca-linux-${{ steps.hash.outputs.short }}
+          path: dist/*
+          if-no-files-found: error
