@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.43.12
+
+fix: the documentation installs WiX for all users of the Windows machine.
+
+- docs/development.md installs WiX 7.0.1 with wix-cli-x64.msi in place of dotnet tool, which
+  installs it only for the user who runs it, and no longer asks for the .NET SDK to build the
+  Windows installer.
+- docs/development.md says that the EULA of WiX is accepted by the user who builds the installer.
+
 ## 1.43.11
 
 update: a Gitea workflow builds the Windows archives and installers.

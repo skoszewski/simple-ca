@@ -465,9 +465,9 @@ host.
 `./build.py msi` writes `dist/simple-ca-X.Y.Z-windows-<arch>.msi` from `packaging/windows/simple-ca.wxs`
 and the programs of `simple-ca-X.Y.Z-windows-<arch>.zip` of `dist/`, and removes the older
 installers of the architecture from `dist/`. It runs on Windows alone, since Windows Installer
-validates the installer, and needs the .NET SDK and the WiX tool 7.0.1, from
-`dotnet tool install --global wix --version 7.0.1`, with its EULA accepted, see
-[WiX and its EULA](#wix-and-its-eula); it adds the extensions `WixToolset.Util.wixext` and
+validates the installer, and needs the WiX tool 7.0.1, installed for all users with
+`wix-cli-x64.msi` of its [release](https://github.com/wixtoolset/wix/releases/tag/v7.0.1), with its
+EULA accepted, see [WiX and its EULA](#wix-and-its-eula); it adds the extensions `WixToolset.Util.wixext` and
 `WixToolset.UI.wixext` itself, and writes `LICENSE` as the RTF file of the license page. The release
 workflow builds both installers on a Windows runner and adds them to the release. See
 [Windows service](windows-service.md#installer) for what the installer does.
@@ -488,9 +488,10 @@ adds it to the release. See [launchd](launchd.md#installer-package) for what the
 offered under the [Open Source Maintenance Fee EULA](https://github.com/wixtoolset/wix/blob/main/OSMFEULA.txt):
 
 - WiX 7 does not build until its EULA is accepted. Nothing in this repository accepts it for you:
-  after reading it, accept it yourself with `wix eula accept wix7`. The release workflow of this
-  repository accepts it for the builds of this project, so **a fork that runs the workflow accepts
-  it too**.
+  after reading it, accept it yourself with `wix eula accept wix7`, as the user who builds the
+  installer, since the acceptance counts only for the user who runs the command. The release
+  workflow of this repository accepts it for the builds of this project, so **a fork that runs the
+  workflow accepts it too**.
 - The EULA requires a maintenance fee from users who use WiX as part of revenue-generating
   activities and have an annual gross revenue of US$10,000 or more. Whether it applies to you or
   your organization is for you to determine. The license of simple-ca, MIT, does not cover or waive
