@@ -1,1 +1,1 @@
-"""The actions of build.py."""
+"""The modules of changelog.py and release.py."""

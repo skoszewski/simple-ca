@@ -130,10 +130,10 @@ request-cert --setup-code "$CODE" "$CA_URL" web.example.com
 request-cert "$CA_URL" www.example.com
 ```
 
-The commands run from the repository root. `./build.py` builds the Go program as
-`bin/request-cert` beside `bin/simple-ca`, `request-cert.exe` on Windows, and
-`./build.py build <goos>/<goarch>` as `bin/request-cert-<goos>-<goarch>` (see
-[Development](development.md)). The release archives of
+The commands run from the repository root. `make` builds the Go program as
+`bin/request-cert` beside `bin/simple-ca`, and with `GOOS` and `GOARCH` as
+`bin/request-cert-<goos>-<goarch>` (see
+[Development](development.md#programs)). The release archives of
 `simple-ca` hold it too. With Go installed, it is also installed on its own:
 
 ```sh
@@ -164,7 +164,7 @@ An error goes to the standard error, and the program exits with status 1.
 printing it. It overwrites an existing file only with `--force`, and checks the file before the
 code is used. `--version` prints its version.
 
-`./build.py` builds it as `bin/token-setup` beside `bin/simple-ca`, and the release archives
+`make` builds it as `bin/token-setup` beside `bin/simple-ca`, and the release archives
 and the container image hold it too. With Go installed, it is also installed on its own:
 
 ```sh
@@ -267,7 +267,7 @@ too, such as `C:/App01/request-token.env`:
 [Application Default Credentials and gcloud](workload-identity/google.md#application-default-credentials-and-gcloud)
 uses the file.
 
-`--version` prints its version. `./build.py` builds it as `bin/request-token` beside
+`--version` prints its version. `make` builds it as `bin/request-token` beside
 `bin/simple-ca`, and the release archives and the container image hold it too. With Go installed,
 it is also installed on its own:
 

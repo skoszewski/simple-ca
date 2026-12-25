@@ -1,5 +1,4 @@
-# The image simple-ca-rpm-builder of ./build.py setup, in which ./build.py rpm packs the RPM
-# packages.
+# The image simple-ca-rpm-builder: Fedora with rpmbuild and the systemd macros of the RPM packages.
 
 ARG IMAGE_VERSION
 FROM fedora:${IMAGE_VERSION}

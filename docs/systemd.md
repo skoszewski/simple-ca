@@ -37,7 +37,7 @@ the port, are changed with `systemctl edit simple-ca.service`.
 
 ## Debian package
 
-The package that `./build.py deb` writes to `dist/`, described in
+The package that `make deb` writes to `dist/`, described in
 [Development](development.md#debian-packages), installs as follows; the
 [releases](https://github.com/skoszewski/simple-ca/releases) hold it for amd64 and arm64,
 `simple-ca_X.Y.Z-1_<arch>.deb`:
@@ -65,7 +65,7 @@ the keys and certificates of the CA.
 
 ## RPM package
 
-The package that `./build.py rpm` writes to `dist/`, described in
+The package that `make rpm` writes to `dist/`, described in
 [Development](development.md#rpm-packages), installs on Fedora as follows; the
 [releases](https://github.com/skoszewski/simple-ca/releases) hold it for x86_64 and aarch64,
 `simple-ca-X.Y.Z-1.<dist>.<arch>.rpm`:

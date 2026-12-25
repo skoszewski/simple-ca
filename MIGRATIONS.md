@@ -11,14 +11,13 @@ files of a CA tree has a migration program, `migrations/VERSION/main.go`, in the
 in the source of the release. A migration is offline: `serve` and the CRL timer are stopped while
 it runs.
 
-`./build.py migrations VERSION` of a checkout, or of the source of the release, builds it to
-`migrations/bin/simple-ca-migration-VERSION`, and `./build.py migrations all` builds every one. It
-needs Python 3 and Go, and builds for the host. For a CA host of another platform, name the platform
-after the version, and copy the program there; this builds
+`make migrations` in a checkout builds every one, as `migrations/bin/simple-ca-migration-VERSION`. It
+needs Go and make, on macOS or Linux, and builds for the host. For a CA host of another platform, name
+the platform, and copy the program there; this builds
 `migrations/bin/simple-ca-migration-1.42.0-linux-amd64`:
 
 ```sh
-./build.py migrations 1.42.0 linux/amd64
+make GOOS=linux GOARCH=amd64 migrations
 ```
 
 ## Upgrade to 1.42
@@ -34,7 +33,7 @@ later command:
 3. Build the program, and run it as the owner of the CA directories, with the root CA directory:
 
    ```sh
-   ./build.py migrations 1.42.0
+   make migrations
    migrations/bin/simple-ca-migration-1.42.0 --ca-dir /srv/ca
    ```
 
@@ -90,12 +89,11 @@ An ACME account that makes many orders within 7 days is refused with `rateLimite
 
 `serve --docs`, `--downloads` and `--packages` are refused, and the image `simple-ca-full` is no
 longer built. The guides, the release archives and the apt repository are a site that
-`./build.py site` of a checkout writes, see [serve](docs/serve.md#site). For `serve` to serve them,
-write the site with `--serve`, copy it to the server, and start `serve` with `--site` on it, or set
-`site` of the `serve` section of `simple-ca.json`:
+is written in a checkout, see [serve](docs/serve.md#site). For `serve` to serve them,
+write the site with `--serve`, as [Development](docs/development.md#site) describes, copy it to the
+server, and start `serve` with `--site` on it, or set `site` of the `serve` section of `simple-ca.json`:
 
 ```sh
-./build.py site --serve --binaries
 rsync -a --delete site/ "pki.example.com:/srv/simple-ca/site/"
 simple-ca serve --ca-dir /etc/simple-ca --site /srv/simple-ca/site
 ```

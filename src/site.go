@@ -45,7 +45,7 @@ const (
 const siteThemePath = "/assets/theme.css"
 
 // siteDir is the directory of the site serve serves at docsPath, downloadsPath and aptPath, written
-// by ./build.py site --serve, and siteURL the address of the site on another web server, ending in
+// by tools/site --serve, and siteURL the address of the site on another web server, ending in
 // /, that the footer of the pages links; at most one of them is set.
 var siteDir, siteURL string
 
@@ -60,8 +60,8 @@ type landing struct {
 	Downloads bool
 }
 
-// siteHasBinaries reports whether siteDir holds downloads/ and apt/, which ./build.py site
-// --binaries writes, read on each call.
+// siteHasBinaries reports whether siteDir holds downloads/ and apt/, which a site of the guides
+// alone lacks, read on each call.
 func siteHasBinaries() bool {
 	if siteDir == "" {
 		return false

@@ -344,15 +344,15 @@ cannot take, as `help` and `docs` are.
 
 ## The guides, downloads and apt repository are a site built apart from serve, and the help is a page of serve
 
-`./build.py site` writes the guides of `docs/`, and with `--binaries` the release archives and the
-apt repository, as a directory of finished pages and files, which `tools/site` writes from the Markdown with goldmark.
+The guides of `docs/`, and the pages of the release archives and the apt repository when the site has
+them, are a directory of finished pages and files, which `tools/site` writes from the Markdown with goldmark.
 The executable and the image carry none of it, so they do not grow with the archives and the
 repository of every release, and need no rebuild when a guide changes; one site serves every
 instance of a version. The tool is a Go module of its own, so the module of `src/` and its
 executables gain no Markdown library. A guide is written once, in Markdown, which GitHub renders
 as well. The menu of the pages is the documentation list of the README, so the order of the guides
 is kept in one place that GitHub shows as well, and the build fails on a guide missing from it.
-The tool checks every relative link and heading of the guides, and `./build.py check` runs it, so
+The tool checks every relative link and heading of the guides before it writes one, so
 a page with a broken link is never built. The guides need nothing but the checkout, while the
 archives and the repository need a release and a signing key, so a site of the guides alone is
 built and published without them.
@@ -524,7 +524,7 @@ so an earlier file is refused with the pointer to `MIGRATIONS.md`.
 A migration is written once, for the files of one release, and run once on each tree, so it is a
 program of its own, `migrations/VERSION/main.go` on the Go standard library and on
 `migrations/lib`, what the migrations share, in the Go module of `migrations/`, built with
-`./build.py migrations` and not shipped with the packages or release archives. A migration within
+`make migrations` and not shipped with the packages or release archives. A migration within
 simple-ca would carry each earlier format, and the code that reads it, for good, and grow with
 every migration. A program that imports nothing of `src/` stays as it was when the formats of
 simple-ca move on, and its binary runs on a CA host without a Go toolchain or Python.
@@ -777,34 +777,22 @@ as `8760h`. A duration is a whole number of minutes, or a whole number with one 
 on the date it starts. One unit and no fractions keep each value readable at a glance, and the
 same form is read everywhere: the options, the pages and the configuration files.
 
-## The packages are built for every architecture with the local engine
+## The packages are packed by the tools of their distribution from programs compiled on the host
 
-A local build makes the Debian and RPM packages of amd64 and arm64, so that it holds what a release
-holds, and uses one engine for all of them: Apple `container` on a Mac, which is local, else
-Docker; a Docker context is used on a Mac only when it is named. The programs are cross-compiled
-on the host and the images only pack them, in builder images made once from `ubuntu:26.04` and
-`fedora:45`, so that no package build installs tools. Each is one image of both platforms under one
-tag, the version of its base image, so that a name serves every architecture. A build makes a builder image it lacks, so
-that a clean checkout builds with no registry; `REGISTRY` names an optional cache of them, which
-only saves that time, since such a registry need not be reachable from where the build runs. The
-image `simple-ca` of a release has its own, `SIMPLE_CA_REGISTRY`, and is built for both architectures
-too, so that what is pushed runs on either, whichever engine built it. The Debian packages are packed by
-the image of the architecture of the engine for both architectures, since `tar` of Ubuntu 26.04
-fails when emulated on the Mac. A release build, of packages or archives, takes the module versions of `go.mod` alone, so
-that it does not depend on the checkouts a `go.work` of the machine names. Apple `container` takes
-no named build context, so the build context of the packages is one directory that `build.py`
-prepares.
-Its `debian/changelog` is written from the newest `CHANGELOG.md` entry, which stays the one
-history, and its units are those of `src/systemd/` with `/usr/bin` in place of `/usr/local/bin`, so
+`make deb` and `make rpm` compile the programs with the Go of the host and give them to
+`dpkg-buildpackage` and `rpmbuild`, so the builder images need no Go. `dpkg-buildpackage` runs on the
+host, or with `DEB_IMAGE` in a container of a builder image made once from `ubuntu:26.04`, so that no
+package build installs tools. A builder image is one image of both platforms under one tag, the version
+of its base image, so that a name serves every architecture. The registry of the builder images,
+`REGISTRY`, is apart from that of the image `simple-ca` of a release, `SIMPLE_CA_REGISTRY`, which is
+built for both architectures, so that what is pushed runs on either, whichever engine built it. A
+release build, of packages or archives, takes the module versions of `go.mod` alone, so
+that it does not depend on the checkouts a `go.work` of the machine names.
+The `debian/changelog` is written from the newest `CHANGELOG.md` entry, which stays the one
+history, and the units of the package are those of `src/systemd/` with `/usr/bin` in place of `/usr/local/bin`, so
 the units are kept in one place. The units are neither enabled nor started on install, since
 they need a CA that `ca create` makes first. Purge removes the user `simple-ca` but leaves
 `/etc/simple-ca`, since it holds the keys of the CA.
-
-Where the files of the site come from is named on the command line, not inferred from a tag:
-`dist --all` builds them and `dist --download` takes those of the GitHub release. A tag made but
-not pushed, as an interim release for a local instance has, would otherwise send the build to a
-release that does not exist. The archives of every platform are cross-compiled on the host, so
-only the packages and the image follow the Docker engine.
 
 The programs of the image are compiled on the host too, where the caches of Go are warm and
 cross-compiling needs no emulation, and `src/Dockerfile` only packs them. They go to `.build/`, since
@@ -823,17 +811,6 @@ The user comes from a `sysusers.d` file, which rpm reads itself. `/etc/simple-ca
 its owner and mode and a removal leaves it, with the user that owns it. A running server restarts
 on upgrade and the units stop on removal, as Fedora requires of a package with units; the Debian
 package does neither.
-
-## A tag vX.Y.Z-N adds to the release vX.Y.Z, and every tag adds only what its release lacks
-
-An entry `x.y.z-N` holds the programs of `vx.y.z` with changes to the documentation or the
-packaging alone, so its tag adds its Debian packages `x.y.z-N` to the release `vx.y.z` instead
-of making a release of its own: there is one release per version of the programs, and its
-archives and programs keep that version. Every tag builds all its files, and the release job
-creates the release when it is missing and else uploads each file it does not have, replacing
-none. The build is redundant for a revision, whose archives are thrown away when the release has
-them, but the job has one path for a first release, a rerun after a failure, and a revision of a
-release that never got its files.
 
 ## The audit log is slog lines in one file, copied to the journal or stderr by serve
 
@@ -1068,11 +1045,11 @@ redirect.
 
 The suite is Python with the standard library alone, as the control scripts are, so it runs
 wherever simple-ca is built, without a Go test binary that would need Vault beside it. It tests
-the programs `./build.py` builds, and never compiles them itself; a remote Docker engine gets them
+the programs `make` builds, and never compiles them itself; a remote Docker engine gets them
 in the build context of the image of the suite. It runs on this machine, in
 an LXD container, or in three containers, Vault, serve and the checks, so that serve and the
-checks reach Vault by a host name that is not a loopback address. It is not part of `build.py
-check`, since it needs Vault, LXD or Docker, which the build of the programs does not.
+checks reach Vault by a host name that is not a loopback address. It is apart from the Go
+tests, since it needs Vault, LXD or Docker, which the build of the programs does not.
 
 ## The CA core is pkg/simpleca with a subpackage per domain, and the client code pkg/client
 
@@ -1182,14 +1159,12 @@ client trusts.
 
 The apt repository is a prepared directory: the control files of the `.deb` files are compressed
 with xz or zstd, which the Go standard library cannot read, and apt needs a `Release` signed with
-OpenPGP. `./build.py apt` builds and signs the repository in a
+OpenPGP. The repository is built and signed in a
 container of `simple-ca-builder`, an Ubuntu image, with `apt-ftparchive` and gpg instead. The repository is flat, one directory
 and one channel, with the sources line `deb URL/apt ./`. The packages and the signing key are
 copied into the container with `docker cp`, and the repository out of it, in place of bind mounts,
 which a remote Docker engine cannot make of the host's directories; the key stays out of the image
-layers, and its copy is removed on every exit of `apt`, since a failed docker command ends the
-build without running its `finally`. With `--apple` the directories are mounted, since Apple
-`container` is always local and copies files into running containers only.
+layers, and its copy is removed at the end, also when a command fails.
 
 ## The Go module is src/, the build context of the tests and the packages
 
@@ -1342,8 +1317,8 @@ The release has `simple-ca-X.Y.Z-windows-<arch>.msi` beside the zip, since an MS
 administrator deploys, upgrades and removes with the tools of Windows, and the zip needs a script
 to do the same. The MSI registers the service itself with `ServiceInstall`, so it needs no
 `simple-ca.exe` run at installation; the Go installer stays for the options the MSI does not have
-(account, log file, password file). WiX is pinned to 7.0.1. Its EULA is accepted by each builder and
-by the release workflow, and not by `build.py`, so that running the build of a clone does not accept
+(account, log file, password file). WiX is pinned to 7.0.1. Its EULA is accepted by each builder,
+and not by `build-msi.ps1`, so that running the build of a clone does not accept
 a license agreement for the person who runs it. The WiX schema has no attribute for the
 delayed start and no element for a task of the Task Scheduler, so deferred custom actions run
 `sc.exe config` and `schtasks.exe`; the task of the MSI is a plain daily task without the run
@@ -1369,7 +1344,7 @@ which needs no compiler, unlike a DLL; VBScript is deprecated. The rights of the
 a second function of the script, folder by folder, since `icacls /t` follows a junction, also with
 `/l`, and would rewrite the rights outside the CA directory.
 
-The installer is built on Windows alone, by `build.py msi` from the zip of `dist/`, so that the
+The installer is built on Windows alone, by `build-msi.ps1` from the zip of `dist/`, so that the
 installer holds the programs of the archive, and Windows Installer validates it.
 
 The dialogs of the installer are those of `WixUI_InstallDir`, copied into `simple-ca.wxs` with the
@@ -1377,7 +1352,7 @@ dialog of the CA data folder inserted before `VerifyReadyDlg`: the dialogs of th
 rerouted from outside, since a row of the set that sends `InstallDirDlg` to `VerifyReadyDlg` stays
 when another is added. The events of the OK button of `BrowseDlg` belong to the set and are part of
 the copy. The license page shows `LICENSE`, converted to
-RTF by `build.py msi`, so the license text exists once in the repository.
+RTF by `build-msi.ps1`, so the license text exists once in the repository.
 
 ## simple-ca-lite has installers of its own
 
@@ -1390,7 +1365,7 @@ the same sources.
 
 ## The macOS installer is an unsigned pkg of pkgbuild and productbuild
 
-The release has `simple-ca-X.Y.Z-darwin-arm64.pkg` beside the archive, built by `build.py pkg` from
+The release has `simple-ca-X.Y.Z-darwin-arm64.pkg` beside the archive, built by `make pkg` from
 that archive, so that it holds the same programs. It is not signed with a Developer ID, which needs
 a membership of the Apple Developer Program; Gatekeeper asks once, as SmartScreen does for the
 unsigned MSI. The minimum is macOS 15, which `simple-ca-trust` needs.

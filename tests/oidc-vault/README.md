@@ -23,29 +23,29 @@ request-cert.
 - Python 3.11 or later; the suite uses the standard library alone.
 - `openssl`, which checks the certificates simple-ca issues.
 - For `local`: `vault` on the PATH, or given with `--vault`, and the programs of
-  `./build.py build` in `bin/`.
+  `make` in `bin/`.
 - For `lxd`: `lxc` with a container that has the user `tester`, Python 3, `cpio`, and access to
-  releases.hashicorp.com; the programs of `./build.py build linux/ARCH` in `bin/`, ARCH the
+  releases.hashicorp.com; the programs of `make GOOS=linux GOARCH=ARCH` in `bin/`, ARCH the
   architecture of the container.
 - For `docker`: `docker compose` and an engine, local or remote, that can pull
-  `hashicorp/vault:2.2.2` and `python:3-slim`; the programs of `./build.py quick` in `.build/`.
+  `hashicorp/vault:2.2.2` and `python:3-slim`; the programs of `make image` in `.build/`.
 
 ## Running
 
 From the root of the repository:
 
 ```sh
-./build.py build
+make
 python3 -B tests/oidc-vault/run.py local
 ```
 
 ```sh
-./build.py build linux/amd64
+make GOOS=linux GOARCH=amd64
 python3 -B tests/oidc-vault/run.py lxd --container simple-ca-test
 ```
 
 ```sh
-./build.py quick
+make image
 python3 -B tests/oidc-vault/run.py docker
 ```
 

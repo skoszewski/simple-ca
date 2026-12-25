@@ -630,7 +630,7 @@ func TestRunServe(t *testing.T) {
 		{[]string{"--bogus"}, ""},
 		{[]string{"--tls-cert", "c.pem"}, "must be given together"},
 		{[]string{"--ca-dir", caDir, "--site", file}, "--site: " + strconv.Quote(file) + " is not a directory"},
-		{[]string{"--ca-dir", caDir, "--site", empty}, "--site: " + strconv.Quote(empty) + " is not a site of ./build.py site --serve"},
+		{[]string{"--ca-dir", caDir, "--site", empty}, "--site: " + strconv.Quote(empty) + " is not a site of tools/site --serve"},
 		{[]string{"--ca-dir", caDir, "--site", "https://"}, `--site: "https://" is not an address`},
 		{[]string{"--ca-dir", caDir, "--site", "https://site.example.com/?q"}, "is not an address"},
 		{[]string{"--ca-dir", srvMakeCA(t, `{"serve": {"site": "missing"}}`)}, "serve.site of "},

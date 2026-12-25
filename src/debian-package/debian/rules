@@ -14,7 +14,7 @@ override_dh_auto_clean:
 	rm -rf debian/bin
 	rm -f debian/simple-ca.service debian/simple-ca.simple-ca-crl.service debian/simple-ca.simple-ca-crl.timer
 
-# The tests are run with ./build.py test.
+# The tests are run with go test, outside the package build.
 override_dh_auto_test:
 
 # The Go programs are static executables.

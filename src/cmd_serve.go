@@ -85,8 +85,8 @@ func runServeContext(ctx context.Context, args []string) (err error) {
 		"(default: $SIMPLE_CA_TLS_KEY_PASSWORD_FILE; $SIMPLE_CA_TLS_KEY_PASSWORD holds the password itself,\n"+
 		"and is not given with a file)")
 	cli.KeyPasswordFileFlag(fs)
-	site := fs.String("site", "", "the `site` of the guides, the downloads and the apt repository: the directory ./build.py\n"+
-		"site --serve wrote, served at /docs/, /downloads/ and /apt/, or the http:// or https://\n"+
+	site := fs.String("site", "", "the `site` of the guides, the downloads and the apt repository: the directory tools/site\n"+
+		"--serve wrote, served at /docs/, /downloads/ and /apt/, or the http:// or https://\n"+
 		"address of the site on another web server, which the pages link (default: serve.site of\n"+
 		"simple-ca.json)")
 	logRequests := fs.Bool("request-log", false, "log each request (default: serve.request_log of simple-ca.json)")
@@ -200,7 +200,7 @@ func runServeContext(ctx context.Context, args []string) (err error) {
 			return fmt.Errorf("%s: %q is not a directory", option, siteValue)
 		}
 		if _, err := os.Stat(filepath.Join(siteValue, "docs", "index.html")); err != nil {
-			return fmt.Errorf("%s: %q is not a site of ./build.py site --serve", option, siteValue)
+			return fmt.Errorf("%s: %q is not a site of tools/site --serve", option, siteValue)
 		}
 		siteDir = siteValue
 	}

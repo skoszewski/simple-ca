@@ -246,9 +246,9 @@ once; a file it was writing then stays as it was, as
 
 ## Site
 
-The site of simple-ca is a directory of finished web pages and files, which `./build.py site` of a
-checkout writes, see [Development](development.md#site): the guides always, and with `--binaries`
-the downloads and the apt repository:
+The site of simple-ca is a directory of finished web pages and files, which `tools/site` of a
+checkout writes, see [Development](development.md#site): the guides always, and the downloads and the
+apt repository when they are copied to it:
 
 - `docs/`, the guides as HTML pages: each has the menu of the guides on its left, in the order of
   the documentation list of the README with the guide shown marked, and the outline of its sections
@@ -268,7 +268,7 @@ the downloads and the apt repository:
 `--site` takes the site, as a directory or as an address; without it, `site` of the `serve` section
 of [simple-ca.json](configuration.md) does, where a relative directory is one of the CA directory.
 
-- **A directory**, written by `./build.py site --serve`, which `serve` refuses without
+- **A directory**, written by `tools/site --serve`, which `serve` refuses without
   `docs/index.html`: `serve` serves its `docs/`, `downloads/` and `apt/` at `/docs/`,
   `/downloads/` and `/apt/`, as they are, with the scripts
   of its own pages; their pages take the colours of the `theme.json` of the root CA (see
@@ -282,12 +282,11 @@ of [simple-ca.json](configuration.md) does, where a relative directory is one of
   once a site with them is copied over the directory.
 
   ```sh
-  ./build.py site --serve --binaries
   rsync -a --delete site/ "pki.example.com:/srv/simple-ca/site/"
   simple-ca serve --ca-dir /etc/simple-ca --site /srv/simple-ca/site
   ```
 
-- **An address**, `http://` or `https://`, of a site that `./build.py site` wrote for a web
+- **An address**, `http://` or `https://`, of a site that `tools/site` wrote, without `--serve`, for a web
   server of its own: its `index.html` is the page of simple-ca with the description, and with
   the downloads the two buttons, and every link of its pages is relative, so it works at any path
   of the server. `serve` serves none of it, and every page of `serve` links to its guides below
@@ -297,7 +296,6 @@ of [simple-ca.json](configuration.md) does, where a relative directory is one of
   `serve.warning`.
 
   ```sh
-  ./build.py site --binaries
   rsync -a --delete site/ "www.example.com:/var/www/simple-ca/"
   simple-ca serve --ca-dir /etc/simple-ca --site https://www.example.com/simple-ca/
   ```

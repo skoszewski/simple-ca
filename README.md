@@ -1,7 +1,5 @@
 # Simple CA
 
-[![build](https://github.com/skoszewski/simple-ca/actions/workflows/build.yml/badge.svg)](https://github.com/skoszewski/simple-ca/actions/workflows/build.yml)
-
 `simple-ca` creates and manages a simple Certificate Authority for testing and development: a
 root CA, issuing CAs, server and user certificates, PKCS#12 bundles, revocation and CRLs. It is a
 single executable using Go's native cryptography, and runs no other program. `simple-ca serve`
@@ -33,12 +31,12 @@ With Go installed:
 go install github.com/skoszewski/simple-ca/src@latest
 ```
 
-`./build.py deb` builds a Debian package with the programs and the systemd units, installed with
+`make deb` builds, on Linux, a Debian package with the programs and the systemd units, installed with
 `dpkg -i`, and the releases hold it for amd64 and arm64;
 [systemd](docs/systemd.md#debian-package) describes it.
 It also builds `simple-ca-lite`, the package of `simple-ca-lite` alone.
 
-The releases also hold both as RPM packages for x86_64 and aarch64, built by `./build.py rpm`,
+The releases also hold both as RPM packages for x86_64 and aarch64, built by `make rpm`,
 tested on Fedora and installed with `dnf install`;
 [systemd](docs/systemd.md#rpm-package) describes them.
 
@@ -105,18 +103,16 @@ them.
   `key` commands of `simple-ca` alone, in a program and a Debian package of their own.
 - [Development](docs/development.md) - building, testing and releasing.
 
-`./build.py site` writes the guides of `docs/` as web pages, with this list as their menu, and
-with `--binaries` the release archives and the apt repository beside them, for a web server or
-for `simple-ca serve --site`; see
-[serve](docs/serve.md#site).
+`tools/site` writes the guides of `docs/` as web pages, with this list as their menu, and the pages of
+the release archives and the apt repository beside them, for a web server or
+for `simple-ca serve --site`; see [serve](docs/serve.md#site).
 
 ## Licence
 
 MIT, see [LICENSE](LICENSE).
 
 > **Building the Windows installer from these sources uses WiX 7, which has its own EULA and may
-> require you to pay a maintenance fee.** You have to accept that EULA yourself, and a fork that runs
-> the release workflow of this repository accepts it. Read
+> require you to pay a maintenance fee.** You have to accept that EULA yourself. Read
 > [WiX and its EULA](docs/development.md#wix-and-its-eula) first. Installing a released MSI, and
 > building anything else in this repository, does not use WiX.
 

@@ -1,5 +1,5 @@
-# The image simple-ca-builder of ./build.py setup; ./build.py apt runs
-# /usr/local/bin/build-repo.sh in it, which builds the signed flat apt repository.
+# The image simple-ca-builder, whose /usr/local/bin/build-repo.sh builds the signed flat apt repository;
+# see docs/development.md.
 
 FROM ubuntu:26.04
 RUN apt-get update \

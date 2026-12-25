@@ -5,7 +5,7 @@
 # the client of /api/federation-token and of the clouds, and simple-ca-wif, which sets up Google
 # workload identity federation for the CA, are installed beside it.
 #
-# The build context holds the programs, compiled by build.py, in linux-<arch>/ of each architecture.
+# The build context holds the programs, compiled by make image, in linux-<arch>/ of each architecture.
 
 FROM scratch AS data
 WORKDIR /data

@@ -1,5 +1,5 @@
-# The image simple-ca-deb-builder of ./build.py setup, in which ./build.py deb packs the Debian
-# packages of both architectures, with the binutils of each.
+# The image simple-ca-deb-builder, in which make deb with DEB_IMAGE packs the Debian packages of both
+# architectures, with the binutils of each.
 
 ARG IMAGE_VERSION
 FROM ubuntu:${IMAGE_VERSION}

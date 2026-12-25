@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.43.17
+
+fix: the build system is make and the scripts of packaging/windows alone.
+
+- `build.py` and its modules are removed. `make` and the scripts of `packaging/windows/` build the
+  programs, the archives, the packages, the installers and the container image.
+- The GitHub workflow is removed, so a tag pushed to GitHub builds no release.
+- The development guide has the commands of the tests, the builder images, the push of the container
+  image, the signed apt repository and the site.
+- The help and the error of `serve --site` name `tools/site --serve`, which writes the site.
+
 ## 1.43.16
 
 fix: the local run of the Windows installer job works from PowerShell 7.

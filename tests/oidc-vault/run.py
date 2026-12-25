@@ -80,7 +80,7 @@ def local(args):
     bin_dir = Path(args.bin).resolve()
     for program in ("simple-ca", "request-cert"):
         if not (bin_dir / program).is_file():
-            sys.exit(f"{bin_dir / program} is missing: build it with ./build.py build")
+            sys.exit(f"{bin_dir / program} is missing: build it with make")
     vault_bin = args.vault or shutil.which("vault")
     if not vault_bin:
         sys.exit("vault is not on PATH: install Vault or give --vault FILE")
@@ -158,7 +158,7 @@ def lxd(args):
     programs = {name: REPO / "bin" / f"{name}-linux-{arch}" for name in ("simple-ca", "request-cert")}
     for path in programs.values():
         if not path.is_file():
-            sys.exit(f"{path} is missing: build it with ./build.py build linux/{arch}")
+            sys.exit(f"{path} is missing: build it with make GOOS=linux GOARCH={arch}")
 
     uid = lxd_exec(container, ["id", "-u", "tester"]).stdout.decode().strip()
     gid = lxd_exec(container, ["id", "-g", "tester"]).stdout.decode().strip()
@@ -227,7 +227,7 @@ def docker(args):
     for program in ("simple-ca", "request-cert"):
         path = REPO / ".build" / f"linux-{arch}" / program
         if not path.is_file():
-            sys.exit(f"{path} is missing: build it with ./build.py quick")
+            sys.exit(f"{path} is missing: build it with make image")
     project = "oidc-vault-" + secrets.token_hex(4)
     env = dict(os.environ, VAULT_ROOT_TOKEN=secrets.token_hex(16), SUITE_TAG=project)
     compose = ["docker", "compose", "-p", project, "-f", str(SUITE / "compose.yaml")]

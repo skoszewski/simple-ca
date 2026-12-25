@@ -146,9 +146,8 @@ their own NSS databases, such as Firefox, are not changed.
 
 The release archive of each platform, `simple-ca-X.Y.Z-<goos>-<goarch>`, holds the version of that
 platform beside `simple-ca`; the Windows one runs on the installed .NET 10 runtime.
-`./build.py trust` builds it for the host into `bin/`,
-or `./build.py trust <goos>/<goarch>` for another platform the host's toolchains can build for
-(see [Development](development.md)), or by hand, from the repository root:
+`make` builds it into `bin/` with the other programs, also for another platform the host's toolchains
+can build for (see [Development](development.md#simple-ca-trust)). By hand, from the repository root:
 
 ```sh
 # Linux, with Go
@@ -158,12 +157,11 @@ go -C src build -o ../simple-ca-trust ./cmd/simple-ca-trust
 swift build -c release --package-path trust/macos
 cp "$(swift build -c release --package-path trust/macos --show-bin-path)/simple-ca-trust" .
 
-# Windows, with the .NET 10 SDK and Python, on any host
-python build.py trust windows/amd64
-python build.py trust --self-contained windows/amd64
+# Windows, with the .NET 10 SDK, on any host; win-arm64 for arm64
+cp trust/windows/simple-ca-trust.csproj.in trust/windows/simple-ca-trust.csproj
+dotnet publish trust/windows/simple-ca-trust.csproj -c Release -r win-x64 -o .build/trust-windows
 ```
 
 The project file of the Windows version, `trust/windows/simple-ca-trust.csproj`, is not in the
-repository: `build.py trust` writes it for each build. The Windows `simple-ca-trust.exe` needs
-the .NET 10 runtime on the machine it runs on; with `--self-contained` it carries the runtime
-itself, about 80 MB instead of about 200 KB.
+repository, but a copy of `simple-ca-trust.csproj.in`. The Windows `simple-ca-trust.exe` needs
+the .NET 10 runtime on the machine it runs on.

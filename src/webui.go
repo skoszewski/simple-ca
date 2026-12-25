@@ -61,7 +61,7 @@ const (
 // of serve loads picker.js, oidc.js and sign.js, its setup code page picker.js, oidc.js and
 // setup.js, its secret page "Get a secret" picker.js and get-secret.js, its page "Describe a token" picker.js
 // and token-describe.js, its OIDC callback page oidc.js, its index page picker.js, with webui oidc.js and login.js, index.js and
-// copy.js, and the pages of ./build.py site copy.js and outline.js, which serve --site serves from
+// copy.js, and the pages of tools/site copy.js and outline.js, which serve --site serves from
 // here.
 //
 //go:embed assets/webui/*.js

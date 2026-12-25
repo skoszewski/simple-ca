@@ -1,5 +1,5 @@
 # The image of the simple-ca and tests containers of the OIDC Vault suite: simple-ca and
-# request-cert, compiled by build.py, from linux-<arch>/ of the additional build context programs,
+# request-cert, compiled by make image, from linux-<arch>/ of the additional build context programs,
 # beside Python, openssl and the suite files. The work directory /work is the volume the two
 # containers share.
 

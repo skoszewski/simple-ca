@@ -33,7 +33,7 @@ sudo install -m 755 simple-ca-lite /usr/local/bin/simple-ca-lite
 ```
 
 They also hold the Debian package `simple-ca-lite` for amd64 and arm64,
-`simple-ca-lite_X.Y.Z-1_<arch>.deb`, which `./build.py deb` builds too, as
+`simple-ca-lite_X.Y.Z-1_<arch>.deb`, which `make deb` builds too, as
 [Development](development.md#debian-packages) describes. It installs `/usr/bin/simple-ca-lite`
 and this guide, in `/usr/share/doc/simple-ca-lite/`, and has no systemd units and no system
 user:
@@ -45,7 +45,7 @@ sudo dpkg -i "$DEB"
 ```
 
 The releases hold it as an RPM package too, for x86_64 and aarch64,
-`simple-ca-lite-X.Y.Z-1.<dist>.<arch>.rpm`, which `./build.py rpm` builds, as
+`simple-ca-lite-X.Y.Z-1.<dist>.<arch>.rpm`, which `make rpm` builds, as
 [Development](development.md#rpm-packages) describes. It is tested on Fedora, has the same files,
 is not signed, and is removed with `sudo dnf remove simple-ca-lite`:
 
