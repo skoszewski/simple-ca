@@ -1,0 +1,44 @@
+# Builds the files of simple-ca and simple-ca-lite for the type of the machine, with the local Gitea runner.
+# gitea-workflows/build.sh runs it on macOS and Linux, and gitea-workflows/build.ps1 on Windows.
+
+name: build-local
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    # The local runner runs the job on its own machine, whatever the label.
+    runs-on: local
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
+      - name: Build the archives, the packages and the container image
+        if: runner.os != 'Windows'
+        env:
+          DEB_IMAGE: ${{ vars.REGISTRY }}/simple-ca-deb-builder:26.04
+          RPM_IMAGE: ${{ vars.REGISTRY }}/simple-ca-rpm-builder:45
+        run: |
+          for arch in amd64 arm64; do
+            make GOOS=linux GOARCH="$arch" dist deb rpm
+            make GOOS=windows GOARCH="$arch" dist
+          done
+          make image
+      - name: Build the archives and installers for macOS
+        if: runner.os == 'macOS'
+        run: make dist pkg
+      - name: Build the archives and installers for Windows
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          foreach ($arch in 'amd64', 'arm64') {
+              .\packaging\windows\build-binaries.ps1 -Arch $arch
+              .\packaging\windows\create-archive.ps1 -Arch $arch
+          }
+          Get-ChildItem dist -Filter *.zip | ForEach-Object { .\packaging\windows\build-msi.ps1 $_.FullName }
+      - name: Upload the files
+        uses: actions/upload-artifact@v7
+        with:
+          name: simple-ca-${{ runner.os }}
+          path: dist/*
+          if-no-files-found: error

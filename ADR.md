@@ -780,10 +780,11 @@ same form is read everywhere: the options, the pages and the configuration files
 ## The packages are packed by the tools of their distribution from programs compiled on the host
 
 `make deb` and `make rpm` compile the programs with the Go of the host and give them to
-`dpkg-buildpackage` and `rpmbuild`, so the builder images need no Go. `dpkg-buildpackage` runs on the
-host, or with `DEB_IMAGE` in a container of a builder image made once from `ubuntu:26.04`, so that no
-package build installs tools. A builder image is one image of both platforms under one tag, the version
-of its base image, so that a name serves every architecture. The registry of the builder images,
+`dpkg-buildpackage` and `rpmbuild`, so the builder images need no Go. These run on the host, or with
+`DEB_IMAGE` and `RPM_IMAGE` in a container of a builder image made once from `ubuntu:26.04` and `fedora:45`,
+so that no package build installs tools and a Mac packs them too, with Apple `container`. One container
+packs both architectures, as neither tool runs the programs. A builder image is one image of both
+platforms under one tag, the version of its base image, so that a name serves every architecture. The registry of the builder images,
 `REGISTRY`, is apart from that of the image `simple-ca` of a release, `SIMPLE_CA_REGISTRY`, which is
 built for both architectures, so that what is pushed runs on either, whichever engine built it. A
 release build, of packages or archives, takes the module versions of `go.mod` alone, so
@@ -797,6 +798,15 @@ they need a CA that `ca create` makes first. Purge removes the user `simple-ca` 
 The programs of the image are compiled on the host too, where the caches of Go are warm and
 cross-compiling needs no emulation, and `src/Dockerfile` only packs them. They go to `.build/`, since
 `bin/` is for the programs of the host.
+
+## One local workflow builds the files for the type of the machine
+
+`.gitea/workflows/build-local.yml` is one job for the local runner, so that a development build needs no
+server. No single machine builds everything: the macOS files need Xcode and the Windows installers need
+Windows. The type of the machine alone therefore chooses the files, so that two machines of a type give the
+same files. The workflow neither looks for tools nor installs them: the `Makefile` and the scripts of
+`packaging/windows/` fail without the tools they need, `make dist` also when it cannot build
+`simple-ca-trust`, so that no archive lacks a program.
 
 ## The RPM packages are built with rpmbuild on Fedora, apart from the Debian ones
 

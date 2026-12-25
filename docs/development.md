@@ -19,8 +19,8 @@ files of a build to `.build/`, which `.gitignore` leaves out.
 | `make` | [the programs](#programs) | macOS, Linux |
 | `make migrations` | [the migration programs](#programs) | macOS, Linux |
 | `make dist` | [the release archives](#release-archives) | macOS, Linux |
-| `make deb` | [the Debian packages](#debian-packages) | Linux |
-| `make rpm` | [the RPM packages](#rpm-packages) | Fedora |
+| `make deb` | [the Debian packages](#debian-packages) | Ubuntu; with a builder image macOS, Linux |
+| `make rpm` | [the RPM packages](#rpm-packages) | Fedora; with a builder image macOS, Linux |
 | `make pkg` | [the macOS installers](#macos-installer) | macOS |
 | `make image` | [the container image](#container-image) | macOS, Linux |
 | `packaging\windows\build-binaries.ps1` | [the programs](#programs) | Windows |
@@ -28,6 +28,7 @@ files of a build to `.build/`, which `.gitignore` leaves out.
 | `packaging\windows\build-msi.ps1` | [the Windows installer](#windows-installer) of an archive | Windows |
 
 `GOOS` and `GOARCH` name another platform, as in `make GOOS=linux GOARCH=arm64 dist`.
+[The local build](#local-build) makes the archives, packages, installers and the image in one run.
 
 With a `go.work` in the root of the checkout, which `.gitignore` leaves out, the development builds,
 of `make` alone and of `build-binaries.ps1`, use its modules, such as a checkout of `simple-storage`
@@ -115,7 +116,7 @@ program of the platform's own toolset, which `make` and `make dist` build with t
 - for `windows/*` on any host with the .NET SDK 10 or newer, from `trust/windows/`, as a single
   `simple-ca-trust.exe` that runs on the .NET 10 runtime installed on the machine.
 
-Where it cannot be built, `make` prints a note, and `make dist` packs the archive without it. The
+Where it cannot be built, `make` prints a note and builds the other programs, and `make dist` fails. The
 project file of the Windows version, `trust/windows/simple-ca-trust.csproj`, is copied from
 `simple-ca-trust.csproj.in` for each build. [Trust stores](trust.md#building) has the commands for
 building it by hand.
@@ -142,13 +143,14 @@ and the programs report `vX.Y.Z`. A Mac with the .NET SDK builds complete archiv
 ```sh
 make deb                               # for the architecture of the host
 make GOOS=linux GOARCH=arm64 deb       # for this one
-make deb DEB_IMAGE="$REGISTRY/simple-ca-deb-builder:26.04"
+make GOOS=linux GOARCH=amd64 deb DEB_IMAGE="$REGISTRY/simple-ca-deb-builder:26.04"
 ```
 
-`make deb` compiles the programs on the host, which runs Linux and has Go, and packs them with
-`dpkg-buildpackage`: that of the host, an Ubuntu with `dpkg-dev` and `debhelper`, or with `DEB_IMAGE`
-that of a [builder image](#builder-images), run with Docker. The Docker engine mounts the directory of
-the package, so it has to be local. It writes two packages to `dist/`:
+`make deb` compiles the programs with the Go of the host and packs them with `dpkg-buildpackage`: that of
+the host, an Ubuntu with `dpkg-dev` and `debhelper`, or with `DEB_IMAGE` that of a
+[builder image](#builder-images). `ENGINE` runs the image, Apple `container` on a Mac and Docker on Linux
+by default. The engine mounts the directory of the package, so it has to be local. A Mac needs the image,
+and `GOOS=linux`. It writes two packages to `dist/`:
 
 - `simple-ca`, of `src/debian-package/`: `simple-ca_<version>_<arch>.deb` with `simple-ca`,
   `request-cert`, `token-setup`, `request-token`, `simple-ca-wif` and `simple-ca-trust`; its units
@@ -165,11 +167,14 @@ entry for each build. [systemd](systemd.md#debian-package) describes the install
 ## RPM packages
 
 ```sh
-make rpm
+make rpm                               # for the architecture of the host
+make GOOS=linux GOARCH=arm64 rpm RPM_IMAGE="$REGISTRY/simple-ca-rpm-builder:45"
 ```
 
-`make rpm` compiles the programs and packs them with `rpmbuild`, on Fedora with Go and the packages
-`rpm-build` and `systemd-rpm-macros`. It writes two packages to `dist/`:
+`make rpm` compiles the programs with the Go of the host and packs them with `rpmbuild`: that of the host,
+a Fedora with `rpm-build` and `systemd-rpm-macros`, or with `RPM_IMAGE` that of a
+[builder image](#builder-images), which `ENGINE` runs as for the [Debian packages](#debian-packages). It
+writes two packages to `dist/`:
 
 - `simple-ca`, of `src/rpm-package/`: `simple-ca-<version>.<dist>.<arch>.rpm`, with the programs of the
   Debian package `simple-ca`, the units of `src/systemd/` with `/usr/bin` paths, the user of
@@ -264,7 +269,8 @@ Three images hold the tools of the packages and of the apt repository:
 
 - `simple-ca-deb-builder`, of `deb-builder/`: an Ubuntu 26.04 image with `dpkg-buildpackage`,
   `debhelper` and the binutils of amd64 and arm64, which `make deb` runs as `DEB_IMAGE`;
-- `simple-ca-rpm-builder`, of `rpm-builder/`: a Fedora 45 image with `rpmbuild` and the systemd macros;
+- `simple-ca-rpm-builder`, of `rpm-builder/`: a Fedora 45 image with `rpmbuild` and the systemd macros,
+  which `make rpm` runs as `RPM_IMAGE`;
 - `simple-ca-builder`, of `simple-ca-builder/`: an Ubuntu 26.04 image with `apt-ftparchive`, gpg and
   `build-repo.sh`, which builds the [apt repository](#apt-repository).
 
@@ -289,6 +295,41 @@ The image of the apt repository is used where it is built:
 ```sh
 docker buildx build -t simple-ca-builder simple-ca-builder
 ```
+
+## Local build
+
+The workflow `.gitea/workflows/build-local.yml` builds the files for the type of the machine. The
+[Gitea runner](https://gitea.com/gitea/runner) runs it on the machine itself, without a Gitea server, and
+the scripts write the files to `dist/`:
+
+```sh
+gitea-workflows/build.sh               # on a Mac or on Linux
+```
+
+```powershell
+.\gitea-workflows\build.ps1            # on Windows, as an administrator
+```
+
+| Files, of `simple-ca` and `simple-ca-lite` | Mac | Linux | Windows |
+| --- | --- | --- | --- |
+| Archives for Linux, `amd64` and `arm64` | yes | yes | |
+| Archives for Windows, `amd64` and `arm64` | yes | yes | yes |
+| Archives and installers for macOS | yes | | |
+| Debian and RPM packages, `amd64` and `arm64` | yes | yes | |
+| Windows installers, `amd64` and `arm64` | | | yes |
+| Container image, in the image store of the engine | yes | yes | |
+
+A Mac and a Windows machine together build all of them. The build fails when a tool is missing:
+
+| Machine | Tools |
+| --- | --- |
+| Mac or Linux | Git, Go, GNU Make, `zip`, the .NET SDK 10 or newer, and `REGISTRY` in the environment, the registry of the [builder images](#builder-images) |
+| Mac, also | Xcode, and Apple `container` with its builder, both running |
+| Linux, also | a Docker engine on the machine itself, with buildx and the containerd image store |
+| Windows | Git, Go, the .NET SDK 10 or newer, and WiX, see [WiX and its EULA](#wix-and-its-eula) |
+
+The runner is `gitea-runner` on the `PATH`, and `C:\gitea-runner\gitea-runner.exe` on Windows. `build.sh` needs
+`unzip`. The runner copies the checkout without the files that Git ignores, such as a `go.work`.
 
 ## apt repository
 

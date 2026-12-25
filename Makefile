@@ -3,11 +3,12 @@
 #   make             the programs to bin/
 #   make migrations  the migration programs to migrations/bin/
 #   make dist        the release archives to dist/
-#   make deb         the Debian packages to dist/, on Ubuntu, or on Linux with docker and the image DEB_IMAGE
-#   make rpm         the RPM packages to dist/, on Fedora
+#   make deb         the Debian packages to dist/, on Ubuntu, or with ENGINE and the image DEB_IMAGE
+#   make rpm         the RPM packages to dist/, on Fedora, or with ENGINE and the image RPM_IMAGE
 #   make pkg         the macOS installers of the archives of dist/, on macOS
-#   make image       the container image, for the platforms IMAGE_PLATFORMS with ENGINE, docker or container
+#   make image       the container image, for the platforms IMAGE_PLATFORMS with ENGINE
 #
+# ENGINE is the container engine, container on macOS and docker on Linux by default.
 # GOOS and GOARCH name another platform: make GOOS=linux GOARCH=arm64
 #
 # packaging/windows/build-msi.ps1 builds the Windows installer of an archive of make GOOS=windows dist.
@@ -92,7 +93,8 @@ cp .build/trust-windows/simple-ca-trust.exe $1
 rm -rf .build/trust-windows
 endef
 else ifneq ($(GOOS),linux)
-native_trust = @echo "note: simple-ca-trust for $(GOOS)/$(GOARCH) is not built on this system; skipped" >&2
+# make goes on without it, and make dist fails.
+native_trust = @echo "$@: simple-ca-trust for $(GOOS)/$(GOARCH) cannot be built on this system" >&2$(if $(filter dist,$@),; exit 1)
 endif
 
 # ---- Programs and archives
@@ -126,8 +128,21 @@ dist:
 
 # ---- Packages and installers
 
+ENGINE ?= $(if $(filter darwin,$(HOST_OS)),container,docker)
+
 # End the build unless it runs on and for the system $1, with the command $2; $3 names both.
 need = @test $(HOST_OS)/$(GOOS) = $1/$1 && command -v $2 >/dev/null || { echo "make $@ needs $3" >&2; exit 1; }
+
+# End the build of a Linux package unless it is for Linux with ENGINE for the image $1, or without an image
+# also on Linux with the command $2 of the system $3.
+need_packer = $(if $1,@test $(GOOS) = linux && command -v $(ENGINE) >/dev/null || \
+	{ echo "make $@ with an image needs GOOS=linux and $(ENGINE)" >&2; exit 1; },$(call need,linux,$2,$3 with $2 or an image))
+
+# Start of a command that runs in the directory $2 of .build/$1: here, or with ENGINE in the image $3, where
+# .build/$1 is /build. In a job of a Gitea runner, GITEA_DOCKER_WORKSPACE is the path of this directory for
+# the Docker engine.
+pack_in = $(if $3,$(ENGINE) run --rm --user "$$(id -u):$$(id -g)" \
+	-v "$${GITEA_DOCKER_WORKSPACE:-$(CURDIR)}/.build/$1:/build" -w /build/$2 $3,cd .build/$1/$2 &&)
 
 PACKAGE_BUILD = $(call release_build,v$(UPSTREAM)$(RC:%=-%))
 PACKAGE_VERSION := $(UPSTREAM)$(RC:%=~%)
@@ -145,15 +160,10 @@ $(newest_entry) | awk '/^- / { if (!items++) print "\n"; print "  * " substr($$0
 	!items && NF { printf "%s%s", (words++ ? " " : "  "), $$0 }'
 endef
 
-# The image in which docker packs the compiled programs of the Debian packages. Without it, the
-# dpkg-buildpackage of this system packs them.
+# The images in which ENGINE packs the compiled programs of the Debian and the RPM packages. Without them, the
+# dpkg-buildpackage and the rpmbuild of this system pack them.
 DEB_IMAGE ?=
-DEB_TOOL := $(if $(DEB_IMAGE),docker,dpkg-buildpackage)
-
-# Run dpkg-buildpackage for the Debian package $1 in the directory .build/deb-$1. In a job of a Gitea runner,
-# GITEA_DOCKER_WORKSPACE is the path of this directory for the Docker engine.
-deb_pack = $(if $(DEB_IMAGE),docker run --rm --user "$$(id -u):$$(id -g)" \
-	-v "$${GITEA_DOCKER_WORKSPACE:-$(CURDIR)}/.build/deb-$1:/build" -w /build/src $(DEB_IMAGE),cd .build/deb-$1/src &&) dpkg-buildpackage -us -uc -b -d -a$(GOARCH)
+RPM_IMAGE ?=
 
 # Build the Debian package $1 of the directory src/$2 with the guide $3 and the programs $4.
 define deb_package
@@ -164,17 +174,19 @@ mkdir .build/deb-$1/src/guides && cp docs/$3 .build/deb-$1/src/guides/
 { echo '$1 ($(PACKAGE_VERSION)-$(REVISION)) unstable; urgency=medium'; echo; $(deb_entry); echo; \
 	echo " -- $(MAINTAINER)  $$(date -uR)"; } > .build/deb-$1/src/debian/changelog
 $(call compile,$4,.build/deb-$1/src/prebuilt,$(PACKAGE_BUILD))
-$(deb_pack)
+$(call pack_in,deb-$1,src,$(DEB_IMAGE)) dpkg-buildpackage -us -uc -b -d -a$(GOARCH)
 cp .build/deb-$1/*.deb dist/
 rm -rf .build/deb-$1
 endef
 
 deb:
-	$(call need,linux,$(DEB_TOOL),Linux with $(DEB_TOOL))
+	$(call need_packer,$(DEB_IMAGE),dpkg-buildpackage,Ubuntu)
 	$(call deb_package,simple-ca,debian-package,systemd.md,$(CA_PROGRAMS) $(GO_TRUST))
 	$(call deb_package,simple-ca-lite,debian-package-lite,simple-ca-lite.md,$(LITE_PROGRAMS))
 
 RPM_ARCH := $(patsubst arm64,aarch64,$(GOARCH:amd64=x86_64))
+# The directory of the RPM package $1 for rpmbuild.
+rpm_dir = $(if $(RPM_IMAGE),/build,$(CURDIR)/.build/rpm-$1)
 
 # Build the RPM package $1 of the directory src/$2 with the guide $3 and the programs $4.
 define rpm_package
@@ -186,15 +198,15 @@ for unit in simple-ca.service simple-ca-crl.service simple-ca-crl.timer; do \
 	echo "* $$(LC_ALL=C date -u '+%a %b %d %Y') $(MAINTAINER) - $(PACKAGE_VERSION)-$(REVISION)"; \
 	$(newest_entry) | sed -n 's/%/%%/g; /^- /p; /^  [^ ]/p'; } >> .build/rpm-$1/$1.spec
 $(call compile,$4,.build/rpm-$1/bin,$(PACKAGE_BUILD))
-rpmbuild -bb --target $(RPM_ARCH) --define "_topdir $(CURDIR)/.build/rpm-$1" \
-	--define "_sourcedir $(CURDIR)/.build/rpm-$1" --define "_rpmdir $(CURDIR)/.build/rpm-$1/rpms" \
-	--define "rpm_version $(PACKAGE_VERSION)" --define "rpm_release $(REVISION)" .build/rpm-$1/$1.spec
+$(call pack_in,rpm-$1,,$(RPM_IMAGE)) rpmbuild -bb --target $(RPM_ARCH) --define "_topdir $(rpm_dir)" \
+	--define "_sourcedir $(rpm_dir)" --define "_rpmdir $(rpm_dir)/rpms" \
+	--define "rpm_version $(PACKAGE_VERSION)" --define "rpm_release $(REVISION)" $1.spec
 cp .build/rpm-$1/rpms/*/*.rpm dist/
 rm -rf .build/rpm-$1
 endef
 
 rpm:
-	$(call need,linux,rpmbuild,Fedora with rpmbuild)
+	$(call need_packer,$(RPM_IMAGE),rpmbuild,Fedora)
 	$(call rpm_package,simple-ca,rpm-package,systemd.md,$(CA_PROGRAMS) $(GO_TRUST))
 	$(call rpm_package,simple-ca-lite,rpm-package-lite,simple-ca-lite.md,$(LITE_PROGRAMS))
 
@@ -229,7 +241,6 @@ pkg:
 
 # ---- Container image
 
-ENGINE ?= $(if $(filter darwin,$(HOST_OS)),container,docker)
 IMAGE_PLATFORMS ?= linux/amd64,linux/arm64
 
 comma := ,

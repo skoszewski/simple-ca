@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.43.18
+
+fix: one local Gitea workflow builds the files for the type of the machine.
+
+- The workflow .gitea/workflows/build-local.yml builds the archives, installers, packages and the
+  container image that the type of the machine allows. A Mac and a Windows machine together build
+  all of them.
+- gitea-workflows/build.sh on macOS and Linux, and gitea-workflows/build.ps1 on Windows, run it with
+  the local Gitea runner and write the files to dist/.
+- make dist fails when it cannot build simple-ca-trust, such as for Windows without the .NET SDK, in
+  place of packing the archive without it.
+- make rpm packs the RPM packages in the builder image that RPM_IMAGE names, so that it no longer
+  needs a Fedora machine.
+- make deb and make rpm also run on a Mac with a builder image, with Apple container.
+
 ## 1.43.17
 
 fix: the build system is make and the scripts of packaging/windows alone.

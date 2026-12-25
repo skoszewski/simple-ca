@@ -31,9 +31,6 @@ jobs:
           dotnet-version: 10.0.x
       - name: Build the archives for amd64
         run: make GOOS=windows GOARCH=amd64 dist
-      # make packs the archive without simple-ca-trust.exe when it finds no .NET SDK.
-      - name: Check that simple-ca-trust.exe is in the archive
-        run: unzip -l dist/simple-ca-[0-9]*-windows-amd64.zip simple-ca-trust.exe
       - name: Shorten the commit hash
         id: hash
         run: echo "short=$(printf '%.8s' "$GITHUB_SHA")" >> "$GITHUB_OUTPUT"
