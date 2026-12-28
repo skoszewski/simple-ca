@@ -60,8 +60,10 @@ sudo -u simple-ca simple-ca ca create --ca-dir /etc/simple-ca --issuing-ca serve
 sudo systemctl enable --now simple-ca.service simple-ca-crl.timer
 ```
 
-`dpkg --purge simple-ca` removes the user and group `simple-ca` but leaves `/etc/simple-ca`, with
-the keys and certificates of the CA.
+`sudo dpkg -i NEW.deb` installs a newer package and restarts `simple-ca.service` and
+`simple-ca-crl.timer` when they run. `sudo dpkg --remove simple-ca` stops them. `dpkg --purge simple-ca`
+removes the user and group `simple-ca` but leaves `/etc/simple-ca`, with the keys and certificates of
+the CA.
 
 ## RPM package
 

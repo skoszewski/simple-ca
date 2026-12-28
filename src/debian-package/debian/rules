@@ -22,7 +22,7 @@ override_dh_strip:
 
 override_dh_dwz:
 
-# The units are neither enabled nor started.
+# The units are neither enabled nor started; an upgrade restarts the running ones.
 override_dh_installsystemd:
-	dh_installsystemd --no-enable --no-start --name=simple-ca
-	dh_installsystemd --no-enable --no-start --name=simple-ca-crl
+	dh_installsystemd --no-enable --no-start --restart-after-upgrade --name=simple-ca
+	dh_installsystemd --no-enable --no-start --restart-after-upgrade --name=simple-ca-crl

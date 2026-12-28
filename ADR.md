@@ -820,7 +820,7 @@ The user comes from a `sysusers.d` file, which rpm reads itself. `/etc/simple-ca
 `%post` only when it is missing, and is not a file of the package, so an existing directory keeps
 its owner and mode and a removal leaves it, with the user that owns it. A running server restarts
 on upgrade and the units stop on removal, as Fedora requires of a package with units; the Debian
-package does neither.
+package does the same.
 
 ## The audit log is slog lines in one file, copied to the journal or stderr by serve
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.43.19
+
+fix: an upgrade of the Debian package restarts the running server.
+
+- An upgrade of the Debian package simple-ca restarts simple-ca.service and simple-ca-crl.timer when
+  they run. It stopped them and did not start them again. Units that do not run stay stopped.
+
 ## 1.43.18
 
 fix: one local Gitea workflow builds the files for the type of the machine.
