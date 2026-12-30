@@ -812,7 +812,7 @@ cross-compiling needs no emulation, and `src/Dockerfile` only packs them. They g
 
 ## One local workflow builds the files for the type of the machine
 
-`.gitea/workflows/build-local.yml` is one job for the local runner, so that a development build needs no
+`gitea-workflows/build-local.yml` is one job for the local runner, so that a development build needs no
 server. No single machine builds everything: the macOS files need Xcode and the Windows installers need
 Windows. The type of the machine alone therefore chooses the files, so that two machines of a type give the
 same files. The workflow neither looks for tools nor installs them: the `Makefile` and the scripts of

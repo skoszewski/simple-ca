@@ -3,7 +3,7 @@
 
 <#
 .SYNOPSIS
-Runs the job msi of the workflow .gitea/workflows/windows.yml on this Windows computer with the local
+Runs the job msi of the workflow gitea-workflows/windows.yml on this Windows computer with the local
 Gitea runner.
 
 .DESCRIPTION
@@ -33,7 +33,7 @@ try {
     $env:PSModulePath = $null
     try {
         # Git ignores dist, and the job needs its archives.
-        & 'C:\gitea-runner\gitea-runner.exe' exec -W '.gitea/workflows/windows.yml' -j msi -E workflow_dispatch `
+        & 'C:\gitea-runner\gitea-runner.exe' exec -W 'gitea-workflows/windows.yml' -j msi -E workflow_dispatch `
             '--image=-self-hosted' '--use-gitignore=false' --var 'ARCHIVES_IN_DIST=true' `
             --artifact-server-addr '127.0.0.1' --artifact-server-path $uploads
     } finally {

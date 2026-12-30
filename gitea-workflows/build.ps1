@@ -3,7 +3,7 @@
 
 <#
 .SYNOPSIS
-Runs the workflow .gitea/workflows/build-local.yml on this Windows computer with the local Gitea runner.
+Runs the workflow gitea-workflows/build-local.yml on this Windows computer with the local Gitea runner.
 
 .DESCRIPTION
 Builds the Windows archives and installers, for amd64 and arm64, and writes them to dist\. It needs the
@@ -28,7 +28,7 @@ try {
     $modulePath = $env:PSModulePath
     $env:PSModulePath = $null
     try {
-        & 'C:\gitea-runner\gitea-runner.exe' exec -W '.gitea/workflows/build-local.yml' -E workflow_dispatch `
+        & 'C:\gitea-runner\gitea-runner.exe' exec -W 'gitea-workflows/build-local.yml' -E workflow_dispatch `
             '--image=-self-hosted' --artifact-server-addr '127.0.0.1' --artifact-server-path $uploads
     } finally {
         $env:PSModulePath = $modulePath

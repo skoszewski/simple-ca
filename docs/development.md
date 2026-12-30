@@ -298,7 +298,7 @@ docker buildx build -t simple-ca-builder simple-ca-builder
 
 ## Local build
 
-The workflow `.gitea/workflows/build-local.yml` builds the files for the type of the machine. The
+The workflow `gitea-workflows/build-local.yml` builds the files for the type of the machine. The
 [Gitea runner](https://gitea.com/gitea/runner) runs it on the machine itself, without a Gitea server, and
 the scripts write the files to `dist/`:
 

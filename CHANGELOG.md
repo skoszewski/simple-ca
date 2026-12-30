@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.43.21
+
+fix: the workflows of the local Gitea runner are in gitea-workflows.
+
+- The workflows build-local.yml, linux.yml, macos.yml and windows.yml are in gitea-workflows/,
+  beside the scripts that run them, in place of .gitea/workflows/. A Gitea server no longer lists
+  them.
+
 ## 1.43.20
 
 fix: request-cert requests a certificate only when it is needed, and uses the existing key.
