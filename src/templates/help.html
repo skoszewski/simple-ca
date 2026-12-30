@@ -86,8 +86,11 @@ CODE=K7QF-M2XA-JP4D-W5ZR
 request-cert --setup-code "$CODE" --token-file token.txt "$CA_URL" web.example.com
 `)}}
           <p><code class="font-mono">--type</code> names the certificate type, when the token allows more than one;
-            without it, the first type of the token is used. An existing key or token file is overwritten only
-            with <code class="font-mono">--force</code>. A refused request prints the status and the error, as
+            without it, the type is <code class="font-mono">server</code>. The certificate is for the existing key,
+            when there is one; <code class="font-mono">--force</code> overwrites it with a new key, and the existing
+            token file of a setup code. With <code class="font-mono">--if-needed</code>, for a timer, a certificate
+            is requested only when a third of the validity of the current one or less is left, or when it no longer
+            fits the command, the key or the CA. A refused request prints the status and the error, as
             listed under <a class="text-link hover:underline" href="#errors">Errors</a>, and exits with 1.
             <code class="font-mono">request-cert -h</code> lists the options.</p>
           <p>Where the server offers the OIDC sign-in for <code class="font-mono">request-cert</code>, a person gets

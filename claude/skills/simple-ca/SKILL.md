@@ -129,7 +129,7 @@ no `audit` group, no session), so a host with `simple-ca-lite` alone cannot make
 | A new root or issuing CA | `simple-ca ca create` | - |
 | TLS certificate with a new key | `simple-ca cert create` | `request-cert CA_URL CN [DNS_NAME ...]` with a `sign` token |
 | Certificate for an existing CSR | `simple-ca cert sign` | `POST CA_URL/api/sign` with a `sign` token |
-| Renewal without a person | - | `request-cert --force` on a timer, or an ACME client |
+| Renewal without a person | - | `request-cert --if-needed` on a timer, or an ACME client |
 | PKCS#12 bundle | `simple-ca cert pfx` | - |
 | Revoke, publish the CRL | `cert revoke`, `crl create` | `crl create --ca-url` (`crl` token); the certificate page API (`certs` token) |
 | A token | `simple-ca token create` | the token page API (`tokens` token) |

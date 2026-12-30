@@ -2,21 +2,15 @@
 title: Signing API clients
 ---
 
-Each of these programs requests a server certificate from the [signing API](signing-api.md) of
-`simple-ca serve`, the same way in Python, Node.js, Go and the shell; the Go one is a command of
-the module, in `src/cmd/request-cert/`, and the others are in `examples/`:
-
-| File | Language | Requirements |
-|---|---|---|
-| `examples/request_cert.py` | Python 3 | the `openssl` command |
-| `examples/request-cert.mjs` | Node.js 18 or later | the `openssl` command |
-| `src/cmd/request-cert/main.go` | Go | none, the standard library |
-| `examples/request-cert.sh` | Bash | `openssl`, `curl` and `jq` |
+`request-cert`, a Go command of the module in `src/cmd/request-cert/`, requests a server certificate
+from the [signing API](signing-api.md) of `simple-ca serve` and renews it. It needs no other
+program. To call the signing API from code of your own, start from the
+[scripts](#the-api-in-python-nodejs-and-the-shell) in `examples/`.
 
 ```text
-SIMPLE_CA_TOKEN=TOKEN request-cert [--force] [--key-type TYPE] CA_URL CN [DNS_NAME ...]
-SIMPLE_CA_TOKEN_FILE=FILE request-cert [--force] [--key-type TYPE] CA_URL CN [DNS_NAME ...]
-[SIMPLE_CA_TOKEN_FILE=FILE] request-cert [--force] [--key-type TYPE] --setup-code CODE CA_URL CN [DNS_NAME ...]
+SIMPLE_CA_TOKEN=TOKEN request-cert [--if-needed] [--force] [--key-type TYPE] CA_URL CN [DNS_NAME ...]
+SIMPLE_CA_TOKEN_FILE=FILE request-cert [--if-needed] [--force] [--key-type TYPE] CA_URL CN [DNS_NAME ...]
+[SIMPLE_CA_TOKEN_FILE=FILE] request-cert [--if-needed] [--force] [--key-type TYPE] --setup-code CODE CA_URL CN [DNS_NAME ...]
 ```
 
 - `CA_URL` is the URL of a CA, `https://pki.example.com` for the root CA or
@@ -27,59 +21,95 @@ SIMPLE_CA_TOKEN_FILE=FILE request-cert [--force] [--key-type TYPE] CA_URL CN [DN
   names a file holding it, such as a systemd credential or a container secret; the whitespace
   around the token in the file is left out. One of them is set, not both, and an empty file is an
   error. The token is read from the environment or the file, so it does not show in the process
-  list; the shell version hands it to `curl` in a file of its private temporary directory.
-- `--setup-code CODE`, the first argument, is a
+  list.
+- `--force` makes a new key and overwrites the existing one, and the existing token file of a setup
+  code; `--if-needed` requests a certificate only when the current one has to be replaced. See
+  [Renewing a certificate](#renewing-a-certificate).
+- `--setup-code CODE` is a
   [one-time setup code](signing-api.md#one-time-setup-codes) in place of the token: the program
   exchanges it first at `/api/token-setup` of the server of `CA_URL`, then requests the
   certificate with the token. With `SIMPLE_CA_TOKEN_FILE` also set, the token is written to that
-  file, mode 0600, for later requests; the file must not exist yet, which is checked before the
-  code is used. It is not given together with `SIMPLE_CA_TOKEN`.
+  file, mode 0600, for later requests; without `--force`, the file must not exist yet, which is
+  checked before the code is used. It is not given together with `SIMPLE_CA_TOKEN`.
 - `SIMPLE_CA_TYPE` is the certificate type, `server` without it, and `SIMPLE_CA_DAYS` the validity
   in days, 365 without it, as `cert sign` defaults them; the signing API takes no defaults, so the
-  programs send them. The CA keeps its copy of the certificate under the name the files written
+  program sends them. The CA keeps its copy of the certificate under the name the files written
   here have, the CN, or `wildcard.NAME` for `*.NAME`.
 - `CN` is the CN of the certificate and its first DNS name; the `DNS_NAME`s are its other DNS
   names. All of them must be domains of the token or below them.
 
-The program makes a key and a certificate signing request, sends it, and writes, in the working
-directory:
+The program makes a certificate signing request with the existing key, or with a new one when there
+is none, sends it, and writes, in the working directory:
 
-- `CN_key.pem` - the key, PKCS#8, mode 0600, of `--key-type`, `rsa` (RSA 4096), `ec` (ECDSA
+- `CN_key.pem` - a new key, PKCS#8, mode 0600, of `--key-type`, `rsa` (RSA 4096), `ec` (ECDSA
   P-256) or `mldsa65` (ML-DSA-65), or without it of the type of the key of the CA of `CA_URL`,
-  which the program reads from `CA_URL/ca_cert.pem` before it uses a setup code; an ML-DSA-65 key
-  of the programs that run `openssl` needs OpenSSL 3.5 or later;
+  which the program reads from `CA_URL/ca_cert.pem` before it uses a setup code;
 - `CN_cert.pem` - the certificate;
 - `CN_chain.pem` - the certificate and, from an issuing CA, the issuing CA certificate.
 
 A wildcard CN `*.NAME` gives the files `wildcard.NAME_...`. The key is written only once the
-certificate is signed. An existing key, or the token file of a setup code, is overwritten only
-with `--force`, and is refused before the setup code is used. A refused request prints the
+certificate is signed. A refused request prints the
 status and the error of the API, such as
 `403 the token does not allow 'web.example.org'`, and exits with 1.
 
-Python, Node.js and the shell make the key and the request with `openssl`, as their standard
-libraries cannot make a certificate signing request; Go makes them with `crypto/x509`.
+## Renewing a certificate
 
-## Options of the Go command
+`--if-needed` decides when a certificate is requested, and `--force` which key it is for:
 
-The Go `request-cert` also takes options, each of which replaces its environment variable:
+| Certificate | Options |
+|---|---|
+| The first one, with a new key | none |
+| At once, for the existing key | none |
+| At once, with a new key | `--force` |
+| Only when needed, for the existing key | `--if-needed` |
+| Only when needed, with a new key | `--if-needed --force` |
+
+With `--if-needed`, a certificate is needed when one of these is true:
+
+- the certificate, the chain or the key is missing or cannot be read, or the key or the chain is not
+  that of the certificate;
+- a third of its validity or less is left: a certificate of 365 days is renewed in its last 122 days;
+- its CN, its DNS names or its validity in days are not those of the command, or its key is not of the
+  type `--key-type` gives;
+- it is not signed by the CA of `CA_URL`, or it is in the CRL of that CA, `CA_URL/crl.pem`.
+
+Otherwise the program prints until when the certificate is valid and exits with 0; it writes no
+file, and uses no setup code. The same command therefore runs daily from a timer, and gets the first
+certificate too:
+
+```sh
+SIMPLE_CA_TOKEN_FILE=web.token request-cert --if-needed "$CA_URL" web.example.com www.example.com
+```
+
+A certificate does not name its type, so a change of `SIMPLE_CA_TYPE` alone is not noticed; a run
+without `--if-needed` requests the certificate of the new type.
+
+Without `--force`, the existing key is kept, also when the key of the CA is of another type. It is an
+error when it cannot be read, is encrypted or is not of the type of `--key-type`, and, with
+`--if-needed`, when its certificate is revoked for key compromise; `--force` replaces the key.
+
+## Options of request-cert
+
+An option replaces its environment variable:
 
 ```text
 SIMPLE_CA_TOKEN=TOKEN request-cert [options] CA_URL CN [DNS_NAME ...]
 request-cert --token-file FILE [options] CA_URL CN [DNS_NAME ...]
 request-cert --setup-code CODE [--token-file FILE] [options] CA_URL CN [DNS_NAME ...]
-request-cert --oidc [--oidc-provider ID] [--no-browser] [--type TYPE] [--key-type TYPE] [--name NAME] [--out-dir DIR] SERVE_URL
-request-cert --oidc-device [--oidc-provider ID] [--type TYPE] [--key-type TYPE] [--name NAME] [--out-dir DIR] SERVE_URL
+request-cert --oidc [--oidc-provider ID] [--no-browser] [--type TYPE] [--key-type TYPE] [--name NAME] [--out-dir DIR] [--if-needed] [--force] SERVE_URL
+request-cert --oidc-device [--oidc-provider ID] [--type TYPE] [--key-type TYPE] [--name NAME] [--out-dir DIR] [--if-needed] [--force] SERVE_URL
 ```
 
-- `--force` - overwrites the existing key and, with `--setup-code`, the existing token file.
-- `--key-type TYPE` - the type of the key, `rsa`, `ec` or `mldsa65`; without it, the type of the
+- `--force` - overwrites the existing key with a new one and, with `--setup-code`, the existing token
+  file.
+- `--if-needed` - requests a certificate only when the current one has to be replaced, as
+  [above](#renewing-a-certificate).
+- `--key-type TYPE` - the type of a new key, `rsa`, `ec` or `mldsa65`; without it, the type of the
   key of the CA that signs the certificate, with `--oidc` the CA the profile names.
 - `--token-file FILE` - the file holding the token, or, with `--setup-code`, the file the token is
   written to, `SIMPLE_CA_TOKEN_FILE` by default. The token is read only from
   `SIMPLE_CA_TOKEN` or the file, never from the command line.
-- `--setup-code CODE` - a one-time setup code, exchanged for the token; with the Go command it may
-  come anywhere among the options.
+- `--setup-code CODE` - a one-time setup code, exchanged for the token.
 - `--type TYPE` - the certificate type, `SIMPLE_CA_TYPE` by default, else `server`.
 - `--days DAYS` - the validity in days, `SIMPLE_CA_DAYS` by default, else 365.
 - `--name NAME` - the name of the copy of the certificate the CA keeps, `NAME_cert.pem`; the CN of
@@ -97,7 +127,9 @@ request-cert --oidc-device [--oidc-provider ID] [--type TYPE] [--key-type TYPE] 
 With `--oidc` and `--oidc-device`, `SERVE_URL` is the URL of `serve`, `--type` names one of the
 types of the profile of the user, needed when it offers several, `--name` names the files written
 here, the local part of the email address by default, and `--token-file`, `--setup-code` and
-`--days` are refused. The sign-in gives `request-cert` a token of the scope `self-cert` of its own,
+`--days` are refused. `--if-needed` needs `--name` there, and checks before the sign-in that the files
+belong together and that more than a third of the validity is left, but not the CA nor its CRL, as
+the CA is known only after the sign-in. The sign-in gives `request-cert` a token of the scope `self-cert` of its own,
 which requests the certificate at `/api/self-cert`, as "Get my certificate" of the index page
 does; see [User certificates](oidc.md#user-certificates).
 - `--version` prints the version, and `-h` the usage. Wrong arguments print the usage and exit
@@ -111,10 +143,9 @@ does; see [User certificates](oidc.md#user-certificates).
 export SIMPLE_CA_TOKEN_FILE=deploy.token
 
 CA_URL=https://pki.example.com:8443/servers
-examples/request_cert.py "$CA_URL" web.example.com www.example.com
-examples/request-cert.mjs "$CA_URL" api.example.com
-examples/request-cert.sh "$CA_URL" '*.apps.example.com'
-go -C src run ./cmd/request-cert --out-dir /etc/ssl/db "$CA_URL" db.example.com
+request-cert "$CA_URL" web.example.com www.example.com
+request-cert "$CA_URL" '*.apps.example.com'
+request-cert --out-dir /etc/ssl/db "$CA_URL" db.example.com
 ```
 
 With a setup code, the administrator hands out the code of `token create --otc`, and the first
@@ -130,8 +161,7 @@ request-cert --setup-code "$CODE" "$CA_URL" web.example.com
 request-cert "$CA_URL" www.example.com
 ```
 
-The commands run from the repository root. `make` builds the Go program as
-`bin/request-cert` beside `bin/simple-ca`, and with `GOOS` and `GOARCH` as
+`make` builds the program as `bin/request-cert` beside `bin/simple-ca`, and with `GOOS` and `GOARCH` as
 `bin/request-cert-<goos>-<goarch>` (see
 [Development](development.md#programs)). The release archives of
 `simple-ca` hold it too. With Go installed, it is also installed on its own:
@@ -139,6 +169,34 @@ The commands run from the repository root. `make` builds the Go program as
 ```sh
 go install github.com/skoszewski/simple-ca/src/cmd/request-cert@latest
 ```
+
+## The API in Python, Node.js and the shell
+
+Three short scripts show one request to the signing API, to copy into other code:
+
+| File | Language | Requirements |
+|---|---|---|
+| `examples/request_cert.py` | Python 3 | the `openssl` command |
+| `examples/request-cert.mjs` | Node.js | the `openssl` command |
+| `examples/request-cert.sh` | Bash | `openssl`, `curl` and `jq` |
+
+```sh
+export SIMPLE_CA_TOKEN=$(cat deploy.token)
+export SIMPLE_CA_URL=https://pki.example.com:8443/servers
+examples/request_cert.py web.example.com www.example.com
+examples/request-cert.mjs api.example.com
+examples/request-cert.sh db.example.com
+```
+
+They take the URL of the CA from `--ca-url`, or else `SIMPLE_CA_URL`, and the token from `--token`, or
+else `SIMPLE_CA_TOKEN`. A token given with `--token` shows in the process list, and the shell script
+shows the token there in any case, as an argument of `curl`.
+
+Each makes an EC P-256 key and a certificate signing request with `openssl`, sends the request to
+`CA_URL/api/sign` with the token, and writes `CN_key.pem`, `CN_cert.pem` and
+`CN_chain.pem` to the working directory. The type `server` and the validity of 365 days are in the
+code. An existing key is an error, and a refused request prints the answer of the API and leaves no
+key.
 
 ## Exchanging a setup code alone
 

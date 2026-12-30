@@ -1,124 +1,172 @@
 #!/usr/bin/env python3
-# Created by Claude Agent using changelog skill.
-#
 # (C) 2026 Sławomir Koszewski
 #
 # License: MIT (https://opensource.org/license/mit)
-"""Write the entries of CHANGELOG.md: add an entry above the newest one, or replace the newest one."""
+"""Write the entries of CHANGELOG.md: add an entry above the newest one, or replace the newest one.
 
-import datetime
-import importlib.util
+An entry of CHANGELOG.md is a "## x.y.z", "## x.y.z-n" or "## x.y.z-PRE" heading, a blank line, a
+summary paragraph, another blank line and "- " items. The version is x.y.z for a release of the
+code, x.y.z-n, n from 2, for a later release of the same code with changes that are not code
+changes, and x.y.z-PRE, such as x.y.z-rc.1, for a pre-release. An entry is released when its
+heading has a date, vVERSION is tagged, or a commit has its summary as the message.
+
+A TEXT starting with "-" is given as --item=TEXT.
+"""
+
+import argparse
+import os
 import pathlib
 import re
+import subprocess
 import sys
 
-sys.dont_write_bytecode = True
+CHANGELOG = pathlib.Path("CHANGELOG.md")
 
-from lib import changelog
-from lib.changelog import (
-    CHANGELOG,
-    VERSION,
-    apply,
-    entry,
-    fail,
-    higher,
-    read,
-    read_lines,
-    released,
-    tag_name,
-    wrap,
-)
+#: A version: "x.y.z", "x.y.z-n" with n from 2, or "x.y.z-PRE" with a pre-release such as "rc.1".
+VERSION = (r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}"
+           r"(?:-(?:[2-9]|[1-9][0-9]+|[0-9]*[a-zA-Z-][0-9a-zA-Z-]*(?:\.(?:0|[1-9][0-9]*|[0-9]*[a-zA-Z-][0-9a-zA-Z-]*))*))?")
 
-#: The modules of the package that are present, each adding a companion changelog written with CHANGELOG.md.
-MODULES = []
-if importlib.util.find_spec("lib.changelog.debian"):
-    from lib.changelog import debian
+#: A heading: its version, and its date once the entry is released.
+HEADING = re.compile(rf"## ({VERSION})( - [0-9]{{4}}-[0-9]{{2}}-[0-9]{{2}} [0-9]{{2}}:[0-9]{{2}}:[0-9]{{2}} [+-][0-9]{{4}})?")
 
-    MODULES.append(debian.Debian())
+#: A word that Markdown reads as a list, a heading or a quote at the start of a line.
+MARKER = re.compile(r"[-*+#>]|[0-9]+\.\Z")
+
+parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter,
+                                 allow_abbrev=False)
+parser.add_argument("-n", "--dry-run", action="store_true", help="print the entry instead of writing it")
+action = parser.add_mutually_exclusive_group(required=True)
+action.add_argument("--add-entry", metavar="VERSION",
+                    help="add an entry for VERSION above the newest entry, which has to be released")
+action.add_argument("--modify-entry", action="store_true",
+                    help="replace the newest entry, which must not be released")
+parser.add_argument("--version", help="with --modify-entry, the new version of the entry")
+parser.add_argument("--summary", metavar="TEXT", required=True,
+                    help="the summary of the entry, the commit message of its release")
+parser.add_argument("--item", metavar="TEXT", action="append", required=True,
+                    help="one change of the entry; repeat the option for further changes")
+
+
+def fail(message):
+    """Print the message on standard error and stop with the exit status 1."""
+    sys.exit(f"changelog: {message}")
+
+
+def read(*args):
+    """The stripped output of git; the empty string when git fails."""
+    result = subprocess.run(["git", *args], capture_output=True, encoding="utf-8", errors="replace")
+    return result.stdout.strip() if result.returncode == 0 else ""
+
+
+def tagged(version):
+    """Whether the tag of the version exists."""
+    return read("rev-parse", "-q", "--verify", f"refs/tags/v{version}") != ""
+
+
+def parse_heading(line):
+    """The version and the date of a heading, the date None when it has none."""
+    heading = HEADING.fullmatch(line)
+    if not heading:
+        fail(f'{CHANGELOG}: "{line}" is not a heading such as "## 0.8.0", "## 0.8.0-rc.1" or '
+             '"## 0.8.0-2 - 2026-03-02 10:00:00 +0100"')
+    return heading[1], heading[2]
+
+
+def released(lines, start):
+    """Whether the entry with its heading at start has a date, its version is tagged, or a commit has its summary
+    as the message."""
+    version, date = parse_heading(lines[start])
+    summary = []
+    for line in lines[start + 2:]:
+        if not line.strip():
+            break
+        summary.append(line.strip())
+    return bool(date) or tagged(version) or " ".join(summary) in read("log", "--format=%s").split("\n")
+
+
+def order(version):
+    """The parts a version compares by: x.y.z-PRE is below x.y.z, which counts as x.y.z-1, below x.y.z-n, and in
+    a pre-release a number is below a word."""
+    core, _, suffix = version.partition("-")
+    numbers = [int(number) for number in core.split(".")]
+    if not suffix or suffix.isdigit():
+        return [*numbers, 1, int(suffix or 1)]
+    return [*numbers, 0, *[(0, int(part)) if part.isdigit() else (1, part) for part in suffix.split(".")]]
+
+
+def wrap(text, first, rest):
+    """The text as lines of at most 100 columns where its words allow it, the first line indented by first and the
+    others by rest. A word matching MARKER stays on the line of the word before it."""
+    words = []
+    for word in text.split():
+        if words and MARKER.match(word):
+            words[-1] += f" {word}"
+        else:
+            words.append(word)
+    lines = [first + words[0]]
+    for word in words[1:]:
+        if len(f"{lines[-1]} {word}") <= 100:
+            lines[-1] += f" {word}"
+        else:
+            lines.append(rest + word)
+    return lines
 
 
 def main():
     """Write an entry as the options ask."""
-    args = changelog.arguments(MODULES)
-    adding = args.add_entry is not None
+    args = parser.parse_args()
+    if args.add_entry and args.version:
+        parser.error("--version goes with --modify-entry")
+    if not args.summary.strip() or args.summary.strip().startswith(("-", "#")):
+        fail('the summary is empty or starts with "-" or "#"')
+    if not all(item.strip() for item in args.item):
+        fail("an item is empty")
 
     top = read("rev-parse", "--show-toplevel")
     if not top:
         fail("not in a Git repository")
-    root = changelog.ROOT = pathlib.Path(top)
+    os.chdir(top)
 
-    # The changelogs written with CHANGELOG.md.
-    companions = [module.companion(args) for module in MODULES]
-    companions = [companion for companion in companions if companion]
+    lines = CHANGELOG.read_text(encoding="utf-8").rstrip().split("\n")
+    starts = [number for number, line in enumerate(lines) if line.startswith("## ")]
+    newest = parse_heading(lines[starts[0]])[0] if starts else None
 
-    summary = " ".join(args.summary.split())
-    items = [" ".join(item.split()) for item in args.item]
-    if not summary or summary.startswith(("-", "#")):
-        fail('the summary is empty or starts with "-" or "#"')
-    if not all(items):
-        fail("an item is empty")
-
-    # Without CHANGELOG.md, the first companion changelog holds the entries.
-    lines = None
-    if not companions or (root / CHANGELOG).exists():
-        lines = read_lines(CHANGELOG)
-    newest = companions[0].entry(0) if lines is None else entry(lines, 0)
-
-    if adding:
-        version, previous, replaces = args.add_entry, newest, None
-        if newest and not released(*newest):
-            fail(f"{newest[0]} is not released; change it with --modify-entry")
-    else:
-        if newest is None:
+    # The entry goes between the lines before the newest entry and the older entries, which start at older.
+    if args.modify_entry:
+        if not starts:
             fail("there is no entry; add one with --add-entry")
-        if released(*newest):
-            fail(f"{newest[0]} is released; add a new entry with --add-entry")
-        replaces = newest[0]
-        version = replaces if args.version is None else args.version
-        previous = None
-        if version != replaces:
-            previous = companions[0].entry(1) if lines is None else entry(lines, 1)
+        if released(lines, starts[0]):
+            fail(f"{newest} is released; add a new entry with --add-entry")
+        version = args.version or newest
+        older = starts[1] if len(starts) > 1 else len(lines)
+    else:
+        if starts and not released(lines, starts[0]):
+            fail(f"{newest} is not released; change it with --modify-entry")
+        version = args.add_entry
+        older = starts[0] if starts else len(lines)
+
     if not re.fullmatch(VERSION, version):
         fail(f'"{version}" is not a version such as 0.8.0, 0.8.0-2 or 0.8.0-rc.1')
-    if previous and not higher(version, previous[0]):
-        fail(f"version {version} is not higher than {previous[0]}")
-    if read("rev-parse", "-q", "--verify", f"refs/tags/{tag_name(version)}"):
-        fail(f"tag {tag_name(version)} exists; choose another version")
+    if older < len(lines):
+        previous = parse_heading(lines[older])[0]
+        if order(version) <= order(previous):
+            fail(f"version {version} is not higher than {previous}")
+    if tagged(version):
+        fail(f"tag v{version} exists; choose another version")
 
-    changes = []
-    if lines is not None:
-        block = [f"## {version}", "", *wrap(summary, 100, "", ""), ""]
-        block += [line for item in items for line in wrap(item, 100, "- ", "  ")]
-        # The new lines end as the lines of the file do.
-        ending = "\r" if any(line.endswith("\r") for line in lines) else ""
-        ended = [line + ending for line in block]
-        starts = [number for number, line in enumerate(lines) if line.startswith("## ")]
-        if not starts:
-            head = "\n".join(lines).rstrip()
-            head = (
-                [line.removesuffix("\r") + ending for line in head.split("\n")]
-                + [ending]
-                if head
-                else []
-            )
-            result = [*head, *ended, ""]
-        elif adding:
-            result = [*lines[: starts[0]], *ended, ending, *lines[starts[0] :]]
-        else:
-            rest = [ending, *lines[starts[1] :]] if len(starts) > 1 else [""]
-            result = [*lines[: starts[0]], *ended, *rest]
-        changes.append((CHANGELOG, "\n".join([f"# {CHANGELOG}:", *block]), result))
-    moment = datetime.datetime.now().astimezone()
-    changes += [
-        companion.change(version, summary, items, replaces, moment)
-        for companion in companions
-    ]
-    apply(changes)
-    return 0
+    entry = [f"## {version}", "", *wrap(args.summary, "", ""), ""]
+    for item in args.item:
+        entry += wrap(item, "- ", "  ")
+    if args.dry_run:
+        print("\n".join([f"# {CHANGELOG}:", *entry]))
+        return
+    before = lines[:starts[0]] if starts else [*lines, ""]
+    after = ["", *lines[older:]] if older < len(lines) else []
+    CHANGELOG.write_text("\n".join([*before, *entry, *after]) + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":
     try:
-        sys.exit(main())
-    except changelog.Failure as error:
-        fail(str(error))
+        main()
+    except (OSError, UnicodeDecodeError) as error:
+        fail(error)

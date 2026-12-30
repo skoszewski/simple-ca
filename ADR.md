@@ -286,6 +286,16 @@ a setup code; with `--oidc`, the answer of `/api/oidc-token` names the CA of the
 names, the generation and the detection of the key types are the package `pkg/keytype`, which
 imports nothing of the CA, so the client programs share it with the CA instead of keeping a copy.
 
+`request-cert` keeps two questions apart. `--force` allows overwriting the key and the token file,
+so without it an existing key is used for the request, and with it a new one is made. When to request
+is the question of `--if-needed` alone, so `--force` never makes a valid certificate be replaced on a
+timer, nor kept when a person asks for a new one. A certificate is due with a third of its validity
+left, as for lego, which renews the ACME certificates of the same CA. The check reads the certificate
+and not a state file, so it also notices files changed by hand or by an interrupted run, a new CA key
+and, from the CRL, a revocation. A certificate revoked for key compromise stops it without `--force`:
+a new certificate for that key would undo the revocation. The check comes before the sign-in and the
+setup code, so a kept certificate costs neither.
+
 An ECDSA key cannot encipher keys (RFC 5480), so the
 certificate of any EC key leaves out `keyEncipherment`, whatever its type or `--ku` names,
 also for requests signed by the API, the form and ACME.
@@ -619,7 +629,8 @@ The client programs (request-cert, token-setup, request-token and `request-token
 `simple-ca-wif google machine` writes) and the history of the interactive session write outside any CA directory, with no other writer to
 keep apart, so they use plain `os` calls with no lock and no temporary file: before a step that
 cannot be repeated, such as the use of a setup code, `client.CheckFile` refuses a directory, a
-missing directory and an existing file without `--force`, and the file is then written with
+missing directory and an existing file without `--force`, except for the key of `request-cert`, which
+is then used and not written, and the file is then written with
 `os.WriteFile`; the history is appended to.
 
 `certificates-db.json` and `crl-db.json` are `records` collections of one document each, keyed by

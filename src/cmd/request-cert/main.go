@@ -25,8 +25,11 @@
 package main
 
 import (
+	"bytes"
 	"cmp"
+	"crypto"
 	"crypto/rand"
+	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/json"
@@ -41,6 +44,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/skoszewski/simple-ca/src/pkg/client"
 	"github.com/skoszewski/simple-ca/src/pkg/keytype"
@@ -54,18 +58,113 @@ var buildVersion string
 // errUsage reports wrong arguments, after the usage has been printed.
 var errUsage = errors.New("usage")
 
+// reasonKeyCompromise is the reason keyCompromise of a revocation (RFC 5280, 5.3.1).
+const reasonKeyCompromise = 1
+
+// readKey returns the private key in the file path, PKCS#8, PKCS#1 or SEC 1 in PEM, or an error of
+// os.ErrNotExist when there is no such file.
+func readKey(path string) (crypto.Signer, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	for block, rest := pem.Decode(data); block != nil; block, rest = pem.Decode(rest) {
+		var key any
+		switch block.Type {
+		case "PRIVATE KEY":
+			key, err = x509.ParsePKCS8PrivateKey(block.Bytes)
+		case "RSA PRIVATE KEY":
+			key, err = x509.ParsePKCS1PrivateKey(block.Bytes)
+		case "EC PRIVATE KEY":
+			key, err = x509.ParseECPrivateKey(block.Bytes)
+		default:
+			continue
+		}
+		if err != nil {
+			return nil, fmt.Errorf("%q: %w", path, err)
+		}
+		if signer, ok := key.(crypto.Signer); ok {
+			return signer, nil
+		}
+	}
+	return nil, fmt.Errorf("%q holds no unencrypted private key", path)
+}
+
+// currentCert returns the certificate of the files prefix_cert.pem, prefix_chain.pem and
+// prefix_key.pem, or nil when a new one is needed: when a file is missing or unreadable, the key or
+// the chain is not that of the certificate, a third of its validity or less is left, or its key is
+// not of keyType, unless that is empty. With a request, which a sign-in has not, a new one is also
+// needed when the certificate has another CN, other DNS names or another validity than days, and
+// when the CA at caURL has not signed it or has revoked it.
+//
+// A certificate revoked for key compromise is an error without force, which a new key needs.
+func currentCert(prefix, keyType, caURL string, request *x509.CertificateRequest, days int, force bool) (*x509.Certificate, error) {
+	pair, err := tls.LoadX509KeyPair(prefix+"_cert.pem", prefix+"_key.pem")
+	if err != nil {
+		return nil, nil
+	}
+	crt := pair.Leaf
+	chainPEM, err := os.ReadFile(prefix + "_chain.pem")
+	chain, _ := pem.Decode(chainPEM)
+	needed := err != nil || chain == nil || !bytes.Equal(chain.Bytes, crt.Raw) ||
+		time.Until(crt.NotAfter) <= crt.NotAfter.Sub(crt.NotBefore)/3 ||
+		keyType != "" && keytype.Of(crt.PublicKey) != keyType
+	if request != nil {
+		needed = needed || crt.Subject.CommonName != request.Subject.CommonName ||
+			!slices.Equal(slices.Sorted(slices.Values(crt.DNSNames)), slices.Sorted(slices.Values(request.DNSNames))) ||
+			!crt.NotAfter.Equal(crt.NotBefore.AddDate(0, 0, days))
+	}
+	switch {
+	case needed && (force || request == nil):
+		return nil, nil
+	case request == nil:
+		return crt, nil
+	}
+	// The CRL is read also for a certificate to replace, as its key is used again without force.
+	caCert, err := client.CACert(caURL)
+	if err != nil {
+		return nil, err
+	}
+	if crt.CheckSignatureFrom(caCert) != nil {
+		return nil, nil
+	}
+	crl, err := client.CRL(caURL, caCert)
+	if err != nil {
+		return nil, err
+	}
+	for _, revoked := range crl.RevokedCertificateEntries {
+		if revoked.SerialNumber.Cmp(crt.SerialNumber) != 0 {
+			continue
+		}
+		if revoked.ReasonCode == reasonKeyCompromise && !force {
+			return nil, fmt.Errorf("the certificate of %q is revoked for key compromise; use --force to overwrite the key",
+				prefix+"_key.pem")
+		}
+		return nil, nil
+	}
+	if needed {
+		return nil, nil
+	}
+	return crt, nil
+}
+
 func run() error {
 	flag.Usage = func() {
 		fmt.Fprint(flag.CommandLine.Output(), `Usage: SIMPLE_CA_TOKEN=TOKEN request-cert [options] CA_URL CN [DNS_NAME ...]
        request-cert --token-file FILE [options] CA_URL CN [DNS_NAME ...]
        request-cert --setup-code CODE [--token-file FILE] [options] CA_URL CN [DNS_NAME ...]
-       request-cert --oidc [--oidc-provider ID] [--no-browser] [--type TYPE] [--key-type TYPE] [--name NAME] [--out-dir DIR] SERVE_URL
-       request-cert --oidc-device [--oidc-provider ID] [--type TYPE] [--key-type TYPE] [--name NAME] [--out-dir DIR] SERVE_URL
+       request-cert --oidc [--oidc-provider ID] [--no-browser] [--type TYPE] [--key-type TYPE] [--name NAME] [--out-dir DIR] [--if-needed] [--force] SERVE_URL
+       request-cert --oidc-device [--oidc-provider ID] [--type TYPE] [--key-type TYPE] [--name NAME] [--out-dir DIR] [--if-needed] [--force] SERVE_URL
 
 Requests a certificate for CN and the DNS names from the signing API of simple-ca serve at CA_URL,
-with the token, or with the token the one-time setup code is exchanged for. An existing key, or
-the token file of --setup-code, is overwritten only with --force. The key is of the type of the
-key of the CA that signs the certificate, unless --key-type gives one.
+with the token, or with the token the one-time setup code is exchanged for. The certificate is
+requested for the existing key, or for a new one when there is none or with --force, which
+overwrites the key, and the token file of --setup-code. A new key is of the type of the key of the
+CA that signs the certificate, unless --key-type gives one.
+
+With --if-needed, the certificate is requested only when a third of the validity of the current one
+or less is left, or when the current one is missing, revoked, of another CA, or not for this key,
+these names or these days.
 
 With --oidc or --oidc-device, signs in at the OIDC provider of serve at SERVE_URL and requests a
 user certificate of the signed-in person, named by the ID token, of a type of the profile of the
@@ -80,8 +179,10 @@ Options:
 		"`file` holding the token, instead of SIMPLE_CA_TOKEN, or the token of --setup-code is\n"+
 			"written to (default: SIMPLE_CA_TOKEN_FILE)")
 	setupCode := flag.String("setup-code", "", "one-time setup `code` exchanged for the token")
-	force := flag.Bool("force", false, "overwrite the key file, and with --setup-code the token file, when\n"+
-		"they exist")
+	force := flag.Bool("force", false, "overwrite the key file with a new key, and with --setup-code the token\n"+
+		"file, when they exist")
+	ifNeeded := flag.Bool("if-needed", false, "request a certificate only when the current one has to be replaced;\n"+
+		"with --oidc or --oidc-device, --name names its files")
 	certType := flag.String("type", cmp.Or(os.Getenv("SIMPLE_CA_TYPE"), "server"),
 		"certificate `type` (default: SIMPLE_CA_TYPE, else server)")
 	envDays := 365
@@ -140,6 +241,8 @@ Options:
 		return keytype.Error("--key-type", *keyType)
 	case signIn && len(given) > 0:
 		return fmt.Errorf("%s does not go with --oidc or --oidc-device", strings.Join(given, " and "))
+	case signIn && *ifNeeded && *name == "":
+		return errors.New("--if-needed needs --name with --oidc or --oidc-device")
 	case signIn && flag.NArg() != 1:
 		fmt.Fprintln(flag.CommandLine.Output(), "request-cert: SERVE_URL is the one argument of --oidc and --oidc-device")
 		flag.Usage()
@@ -161,7 +264,23 @@ Options:
 	caURL := flag.Arg(0)
 	request := &x509.CertificateRequest{}
 	code := strings.TrimSpace(*setupCode)
+	// keep reports whether --if-needed keeps the certificate of the files of prefix.
+	keep := func(prefix string, request *x509.CertificateRequest) (bool, error) {
+		if !*ifNeeded {
+			return false, nil
+		}
+		prefix = filepath.Join(*outDir, prefix)
+		crt, err := currentCert(prefix, *keyType, caURL, request, *days, *force)
+		if crt == nil || err != nil {
+			return false, err
+		}
+		fmt.Printf("Certificate %q is valid until %s and is kept\n", prefix+"_cert.pem", crt.NotAfter.Format(time.RFC3339))
+		return true, nil
+	}
 	if signIn {
+		if kept, err := keep(*name, nil); kept || err != nil {
+			return err
+		}
 		settings, err := signInSettings(srv, *provider)
 		if err != nil {
 			return err
@@ -239,10 +358,32 @@ Options:
 				request.DNSNames = append(request.DNSNames, n)
 			}
 		}
+		if kept, err := keep(prefix, request); kept || err != nil {
+			return err
+		}
 	}
 
-	// The key type is that of the CA key without --key-type.
-	if *keyType == "" {
+	prefix = filepath.Join(*outDir, prefix)
+	keyPath, certPath, chainPath := prefix+"_key.pem", prefix+"_cert.pem", prefix+"_chain.pem"
+	// The key file is checked before the setup code is used and the request sent.
+	if err := client.CheckFile(keyPath, true); err != nil {
+		return err
+	}
+	var key crypto.Signer
+	if !*force {
+		key, err = readKey(keyPath)
+		switch {
+		case errors.Is(err, os.ErrNotExist):
+			key = nil
+		case err != nil:
+			return fmt.Errorf("the existing key cannot be used: %w; use --force to overwrite it", err)
+		case *keyType != "" && keytype.Of(key.Public()) != *keyType:
+			return fmt.Errorf("the existing key %q is not of the type %s; use --force to overwrite it", keyPath, *keyType)
+		}
+	}
+
+	// The type of a new key is that of the CA key without --key-type.
+	if key == nil && *keyType == "" {
 		caCert, err := client.CACert(caURL)
 		if err != nil {
 			return err
@@ -251,13 +392,6 @@ Options:
 			return fmt.Errorf("the key of the CA at %q is of none of the types %s; give --key-type",
 				caURL, strings.Join(keytype.Types, ", "))
 		}
-	}
-
-	prefix = filepath.Join(*outDir, prefix)
-	keyPath, certPath, chainPath := prefix+"_key.pem", prefix+"_cert.pem", prefix+"_chain.pem"
-	// The key file is checked before the setup code is used and the request sent.
-	if err := client.CheckFile(keyPath, *force); err != nil {
-		return err
 	}
 
 	if code != "" {
@@ -279,9 +413,14 @@ Options:
 		}
 	}
 
-	key, err := keytype.New(*keyType)
-	if err != nil {
-		return err
+	var newKey []byte
+	if key == nil {
+		if key, err = keytype.New(*keyType); err != nil {
+			return err
+		}
+		if newKey, err = x509.MarshalPKCS8PrivateKey(key); err != nil {
+			return err
+		}
 	}
 	csr, err := x509.CreateCertificateRequest(rand.Reader, request, key)
 	if err != nil {
@@ -315,18 +454,18 @@ Options:
 		}
 	}
 
-	der, err := x509.MarshalPKCS8PrivateKey(key)
-	if err != nil {
-		return err
-	}
 	if err := os.WriteFile(certPath, []byte(result.Certificate), 0o644); err != nil {
 		return err
 	}
 	if err := os.WriteFile(chainPath, []byte(result.Chain), 0o644); err != nil {
 		return err
 	}
+	if newKey == nil {
+		fmt.Printf("Certificate %q for the key in %q written to %q and its chain to %q\n", result.Serial, keyPath, certPath, chainPath)
+		return nil
+	}
 	// The key file is readable by its owner alone.
-	if err := os.WriteFile(keyPath, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}), 0o600); err != nil {
+	if err := os.WriteFile(keyPath, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: newKey}), 0o600); err != nil {
 		return err
 	}
 	fmt.Printf("Certificate %q written to %q, its chain to %q and its key to %q\n", result.Serial, certPath, chainPath, keyPath)

@@ -50,22 +50,25 @@ with `--force`. Later runs read it:
 
 ```sh
 SIMPLE_CA_TOKEN_FILE=/etc/simple-ca-client/web-01.token \
-  request-cert --force --out-dir /etc/ssl/web "$CA_URL" web.example.com www.example.com
+  request-cert --if-needed --out-dir /etc/ssl/web "$CA_URL" web.example.com www.example.com
 ```
 
 What to know before scheduling it:
 
-- `--force` is needed because the key exists; each run makes a new key and a new certificate.
-  The key is written only after the certificate is signed, so a refused request leaves the
-  current files in place.
-- `request-cert` does not look at the expiry of the current certificate: every run issues a
-  certificate, recorded in the CA's `certificates-db.json` with the JWT ID of the token.
-  Schedule it at a fraction of the validity (`--days`, 365 by default), such as every 30 days for
-  a 90-day certificate, not daily.
-- Each run makes the key of the type of the signing CA's key (or of `--key-type`), so a CA whose
-  key type changed changes the type of the renewed keys.
-- After a successful run the service that uses the certificate has to load it (a reload of the
-  web server, for example). Run that only when `request-cert` exits with 0.
+- `--if-needed` requests a certificate only when a third of the validity of the current one or less
+  is left, or when it is missing, revoked, of another CA or not for this key, these names or these
+  `--days`. Otherwise the run exits with 0 and writes nothing, so schedule it daily.
+- Without `--if-needed`, every run issues a certificate, recorded in the CA's
+  `certificates-db.json`; never put that on a timer.
+- The renewed certificate is for the existing key. Add `--force` to make a new key with each renewal,
+  of the type of the signing CA's key or of `--key-type`; it does not make a renewal happen earlier.
+- A key is written only after the certificate is signed, so a refused request leaves the current
+  files in place.
+- With `--if-needed` and without `--force`, a certificate revoked for key compromise is an error: the
+  key has to be replaced, with `--force`.
+- The service that uses the certificate has to load a renewed one (a reload of the web server, for
+  example). The exit status is 0 also when nothing was renewed, so compare the certificate file before
+  and after the run, and reload only when it changed.
 - Schedule it with the machine's scheduler, a systemd timer or cron.
 - A run that fails with 401 must not be retried in a loop (see the refused-credentials rules in
   [remote.md](remote.md#errors-and-refused-credentials)); let it fail and be noticed.

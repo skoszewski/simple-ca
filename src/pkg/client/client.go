@@ -321,6 +321,28 @@ func PostCA(caURL, path, bearer string, body []byte, result any) error {
 	return err
 }
 
+// getPEM returns the bytes of the PEM block of the type blockType in the answer of target; an
+// answer of another status than 200 is a *StatusError.
+func getPEM(target, blockType string) ([]byte, error) {
+	resp, err := Client.Get(target)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	answer, err := io.ReadAll(io.LimitReader(resp.Body, MaxAnswer))
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, &StatusError{Target: target, Code: resp.StatusCode, Message: strings.TrimSpace(string(answer))}
+	}
+	block, _ := pem.Decode(answer)
+	if block == nil || block.Type != blockType {
+		return nil, fmt.Errorf("%q: the answer holds no PEM block %s", target, blockType)
+	}
+	return block.Bytes, nil
+}
+
 // CACert returns the certificate of the CA at the CA URL caURL, from its ca_cert.pem; an answer
 // 404 of an issuing CA is the error that the server has no such issuing CA.
 func CACert(caURL string) (*x509.Certificate, error) {
@@ -332,29 +354,43 @@ func CACert(caURL string) (*x509.Certificate, error) {
 	if ca != "" {
 		target = srv + "/" + ca + "/ca_cert.pem"
 	}
-	resp, err := Client.Get(target)
+	der, err := getPEM(target, "CERTIFICATE")
+	if e, ok := errors.AsType[*StatusError](err); ok && e.Code == http.StatusNotFound && ca != "" {
+		return nil, fmt.Errorf("%q has no issuing CA %s", srv, ca)
+	}
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
-	answer, err := io.ReadAll(io.LimitReader(resp.Body, MaxAnswer))
-	switch {
-	case err != nil:
-		return nil, err
-	case resp.StatusCode == http.StatusNotFound && ca != "":
-		return nil, fmt.Errorf("%q has no issuing CA %s", srv, ca)
-	case resp.StatusCode != http.StatusOK:
-		return nil, &StatusError{Target: target, Code: resp.StatusCode, Message: strings.TrimSpace(string(answer))}
-	}
-	block, _ := pem.Decode(answer)
-	if block == nil || block.Type != "CERTIFICATE" {
-		return nil, fmt.Errorf("%q: the answer is no PEM certificate", target)
-	}
-	crt, err := x509.ParseCertificate(block.Bytes)
+	crt, err := x509.ParseCertificate(der)
 	if err != nil {
 		return nil, fmt.Errorf("%q: %w", target, err)
 	}
 	return crt, nil
+}
+
+// CRL returns the CRL of the CA at the CA URL caURL, from its crl.pem, signed by the CA of the
+// certificate caCert.
+func CRL(caURL string, caCert *x509.Certificate) (*x509.RevocationList, error) {
+	srv, ca, err := weburl.CA(caURL)
+	if err != nil {
+		return nil, err
+	}
+	target := srv + "/crl.pem"
+	if ca != "" {
+		target = srv + "/" + ca + "/crl.pem"
+	}
+	der, err := getPEM(target, "X509 CRL")
+	if err != nil {
+		return nil, err
+	}
+	crl, err := x509.ParseRevocationList(der)
+	if err != nil {
+		return nil, fmt.Errorf("%q: %w", target, err)
+	}
+	if err := crl.CheckSignatureFrom(caCert); err != nil {
+		return nil, fmt.Errorf("%q: %w", target, err)
+	}
+	return crl, nil
 }
 
 // Exchange exchanges the setup code at /api/token-setup of the server of the CA at caURL, and

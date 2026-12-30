@@ -71,8 +71,8 @@ works once. The raw API is `POST /api/token-setup` with `{"code": "..."}`, answe
 ## A certificate with request-cert
 
 ```text
-SIMPLE_CA_TOKEN_FILE=FILE request-cert [--force] CA_URL CN [DNS_NAME ...]
-[SIMPLE_CA_TOKEN_FILE=FILE] request-cert [--force] --setup-code CODE CA_URL CN [DNS_NAME ...]
+SIMPLE_CA_TOKEN_FILE=FILE request-cert [--if-needed] [--force] CA_URL CN [DNS_NAME ...]
+[SIMPLE_CA_TOKEN_FILE=FILE] request-cert [--if-needed] [--force] --setup-code CODE CA_URL CN [DNS_NAME ...]
 request-cert --token-file FILE [--type TYPE] [--days DAYS] [--key-type TYPE] [--name NAME] [--out-dir DIR] CA_URL CN [DNS_NAME ...]
 ```
 
@@ -83,18 +83,19 @@ request-cert --token-file FILE [--type TYPE] [--days DAYS] [--key-type TYPE] [--
   `--force`.
 - `--type` / `SIMPLE_CA_TYPE` default `server`; `--days` / `SIMPLE_CA_DAYS` default 365.
 - `CN` and every `DNS_NAME` must be within the token's domains.
-- It makes a key and a CSR locally and writes `CN_key.pem` (mode 0600, only after the
-  certificate is signed), `CN_cert.pem` and `CN_chain.pem` (certificate plus issuing CA) in the
-  working directory or `--out-dir`. `*.example.com` gives `wildcard.example.com_...`. An existing
-  key is overwritten only with `--force`.
-- The key is of the type of the key of the CA that signs the certificate, or of `--key-type
-  rsa|ec|mldsa65`; so a CA whose key type changed changes the type of every renewed key. An
-  ML-DSA-65 key needs OpenSSL 3.5 or later in the programs that run `openssl`.
-- The Go `request-cert` also has `--version` and `--oidc`, `--oidc-device`, `--oidc-provider ID`,
+- It makes a CSR locally and writes `CN_cert.pem` and `CN_chain.pem` (certificate plus issuing CA)
+  in the working directory or `--out-dir`. `*.example.com` gives `wildcard.example.com_...`.
+- An existing `CN_key.pem` is used for the request and left as it is. When there is none, or with
+  `--force`, it makes a new key and writes it (mode 0600, only after the certificate is signed).
+- Every run requests a certificate; with `--if-needed`, only one that is needed, as
+  [renewal.md](renewal.md#with-request-cert-and-a-sign-token) describes.
+- A new key is of the type of the key of the CA that signs the certificate, or of `--key-type
+  rsa|ec|mldsa65`; an existing key of another type than `--key-type` is an error without `--force`.
+- `request-cert` also has `--version` and `--oidc`, `--oidc-device`, `--oidc-provider ID`,
   `--no-browser` (a user
-  certificate after an OIDC sign-in, see below). The Python, Node.js and shell versions in
-  `examples/` take `--force`, `--setup-code` and `--key-type`, and the environment variables for
-  the rest.
+  certificate after an OIDC sign-in, see below). The Python, Node.js and shell scripts in
+  `examples/` only show one request to the signing API, for code of your own, with
+  `--ca-url` or `SIMPLE_CA_URL` and `--token` or `SIMPLE_CA_TOKEN`; they do not renew.
 
 ```sh
 export SIMPLE_CA_TOKEN_FILE=web.token

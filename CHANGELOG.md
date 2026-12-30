@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.43.20
+
+fix: request-cert requests a certificate only when it is needed, and uses the existing key.
+
+- The new option --if-needed of request-cert keeps a valid certificate: a new one is requested only
+  when a third of the validity or less is left, or when the certificate is missing, revoked, of
+  another CA, or not for the key, the names or the days of the command.
+- Without --force, an existing key is used for the request; it was an error. --force makes a new key
+  and overwrites the existing one, and the token file of a setup code, as before.
+- A service that renews on a timer adds --if-needed to its command; without it, every run requests a
+  certificate.
+- The Python, Node.js and shell scripts in examples/ are short examples of one request to the
+  signing API. They take the token, the URL of the CA and the names; request-cert has the other
+  options, the setup code and the token file.
+- The three scripts take the URL of the CA from --ca-url or SIMPLE_CA_URL, no longer as their first
+  argument, and the token from --token or SIMPLE_CA_TOKEN.
+- The help page of serve names server as the certificate type request-cert requests without --type.
+- release.py and changelog.py are single files, without the modules of lib/, and argparse writes
+  their help. Their options and what they write, commit, tag and push are the same.
+
 ## 1.43.19
 
 fix: an upgrade of the Debian package restarts the running server.
