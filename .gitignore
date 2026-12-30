@@ -29,7 +29,6 @@ go.work.sum
 # Build outputs
 /simple-ca
 /simple-ca-*
-!/simple-ca-builder/
 /request-cert
 /request-cert-*
 /token-setup
@@ -54,6 +53,7 @@ DerivedData/
 /.build/
 /dist/
 /apt/
+/dnf/
 /site/
 /tmp/
 /ca/

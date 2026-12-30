@@ -85,8 +85,8 @@ func runServeContext(ctx context.Context, args []string) (err error) {
 		"(default: $SIMPLE_CA_TLS_KEY_PASSWORD_FILE; $SIMPLE_CA_TLS_KEY_PASSWORD holds the password itself,\n"+
 		"and is not given with a file)")
 	cli.KeyPasswordFileFlag(fs)
-	site := fs.String("site", "", "the `site` of the guides, the downloads and the apt repository: the directory tools/site\n"+
-		"--serve wrote, served at /docs/, /downloads/ and /apt/, or the http:// or https://\n"+
+	site := fs.String("site", "", "the `site` of the guides, the downloads and the apt and dnf repositories: the directory\n"+
+		"tools/site --serve wrote, served at /docs/, /downloads/, /apt/ and /dnf/, or the http:// or https://\n"+
 		"address of the site on another web server, which the pages link (default: serve.site of\n"+
 		"simple-ca.json)")
 	logRequests := fs.Bool("request-log", false, "log each request (default: serve.request_log of simple-ca.json)")
@@ -184,7 +184,7 @@ func runServeContext(ctx context.Context, args []string) (err error) {
 	if !given["site"] {
 		siteValue, option = cfg.Serve.Site, fmt.Sprintf("serve.site of %q", cfg.Path)
 	}
-	siteDir, siteURL, siteURLBinaries = "", "", false
+	siteDir, siteURL, siteURLParts = "", "", nil
 	switch {
 	case siteValue == "":
 	case strings.HasPrefix(siteValue, "http://") || strings.HasPrefix(siteValue, "https://"):
@@ -241,21 +241,19 @@ func runServeContext(ctx context.Context, args []string) (err error) {
 		for _, p := range pages {
 			slog.Info("serve.page", "page", p[0], "url", origin+p[1])
 		}
-		// The pages of the site, those of the downloads and the apt repository when it has them.
+		// The pages of the site, those of the downloads and the repositories when it has them.
 		if siteURL != "" {
 			var err error
-			if siteURLBinaries, err = checkSiteURL(); err != nil {
-				slog.Warn("serve.warning", "message", "could not learn whether the site has the downloads", "error", err.Error())
+			if siteURLParts, err = checkSiteURL(); err != nil {
+				slog.Warn("serve.warning", "message", "could not learn which downloads and repositories the site has", "error", err.Error())
 			}
 		}
-		binaries := siteHasBinaries() || siteURLBinaries
-		for _, p := range [][2]string{{"docs", docsPath}, {"downloads", downloadsPath}, {"apt", aptPath}} {
+		for _, dir := range append([]string{docsPath}, siteParts...) {
 			switch {
-			case p[1] != docsPath && !binaries:
-			case siteDir != "":
-				slog.Info("serve.page", "page", p[0], "url", origin+p[1])
-			case siteURL != "":
-				slog.Info("serve.page", "page", p[0], "url", siteLink(p[1]))
+			case siteHas(dir):
+				slog.Info("serve.page", "page", strings.Trim(dir, "/"), "url", origin+dir)
+			case siteURL != "" && (dir == docsPath || siteURLParts[dir]):
+				slog.Info("serve.page", "page", strings.Trim(dir, "/"), "url", siteLink(dir))
 			}
 		}
 		if *webui {

@@ -1,7 +1,7 @@
 // Command site writes the web pages of simple-ca to a site directory: the guides, the Markdown files
 // of a docs directory, to docs/; the page of the archives of downloads/ to downloads/index.html; the
-// page of the apt repository of apt/ to apt/index.html; and, for a web server of its own, the
-// landing page index.html. Each guide has the menu of the guides, in the order of the list under
+// pages of the apt repository of apt/ and the dnf repository of dnf/ to their index.html; and, for a web
+// server of its own, the landing page index.html. Each guide has the menu of the guides, in the order of the list under
 // "## Documentation" of README.md beside the docs directory, and the outline of its own headings.
 // The pages share the colours and the footer of the pages of serve, the templates of theme.html.
 //
@@ -376,8 +376,8 @@ func outlineList(g *guide) string {
 }
 
 // pageFiles are the templates of the pages besides the guides' own: guide.html, a guide with the
-// menu and its outline; downloads.html, the archives; apt.html, the apt repository; and index.html,
-// the landing page.
+// menu and its outline; downloads.html, the archives; apt.html and dnf.html, the repositories; and
+// index.html, the landing page.
 //
 //go:embed templates/*.html
 var pageFiles embed.FS
@@ -421,8 +421,8 @@ func (s *site) themeLink() string {
 // write executes the template tmpl with data to the page at the path name below dir, with the
 // templates parsed for its root: asset and tailwind give the addresses of the scripts below
 // assets/ from there, version the version of the site, themeLink the stylesheet of the colours of
-// the root CA that serve writes, with --serve alone, and helpLink, docsLink, downloadsLink and
-// aptLink nothing, so that the footer of theme.html shows the version and the theme switch alone.
+// the root CA that serve writes, with --serve alone, and helpLink, docsLink, downloadsLink,
+// aptLink and dnfLink nothing, so that the footer of theme.html shows the version and the theme switch alone.
 func (s *site) write(dir, name, tmpl string, data any) error {
 	root := s.root(name)
 	t := s.templates[root]
@@ -438,6 +438,7 @@ func (s *site) write(dir, name, tmpl string, data any) error {
 			"docsLink":      empty,
 			"downloadsLink": empty,
 			"aptLink":       empty,
+			"dnfLink":       empty,
 		}).Parse(s.theme)
 		if err == nil {
 			t, err = t.ParseFS(pageFiles, "templates/*.html")
@@ -568,10 +569,46 @@ func aptCommands(packages []string) string {
 	return commands
 }
 
+// readRPMs returns the names of the packages of the .rpm files of dir, NAME-VERSION-RELEASE.ARCH.rpm,
+// sorted, each once.
+func readRPMs(dir string) ([]string, error) {
+	files, err := filepath.Glob(filepath.Join(dir, "*.rpm"))
+	if err != nil {
+		return nil, err
+	}
+	var packages []string
+	for _, file := range files {
+		parts := strings.Split(filepath.Base(file), "-")
+		if len(parts) < 3 {
+			return nil, fmt.Errorf("%s: not a file NAME-VERSION-RELEASE.ARCH.rpm", file)
+		}
+		packages = append(packages, strings.Join(parts[:len(parts)-2], "-"))
+	}
+	slices.Sort(packages)
+	return slices.Compact(packages), nil
+}
+
+// dnfCommands returns the commands adding the repository below $BASE_URL/dnf and installing
+// packages, after the line setting BASE_URL, which the page writes.
+func dnfCommands(packages []string) string {
+	commands := "sudo tee /etc/yum.repos.d/simple-ca.repo <<EOF\n" +
+		"[simple-ca]\n" +
+		"name=simple-ca\n" +
+		"baseurl=$BASE_URL/dnf\n" +
+		"gpgkey=$BASE_URL/dnf/key.asc\n" +
+		"gpgcheck=1\n" +
+		"repo_gpgcheck=1\n" +
+		"EOF\n"
+	if len(packages) > 0 {
+		commands += "sudo dnf install " + strings.Join(packages, " ") + "\n"
+	}
+	return commands
+}
+
 // run compiles the guides of docsDir and writes the pages of the site to siteDir: the guides to
 // docs/, replacing it, with the page of the first guide of the menu again as docs/index.html; the
-// downloads page when siteDir has downloads/, the apt page when it has apt/Packages, and the landing
-// page without --serve. It checks first that every relative link of the guides points to a file,
+// downloads page when siteDir has downloads/, the apt page when it has apt/Packages, the dnf page
+// when it has dnf/repodata/repomd.xml, and the landing page without --serve. It checks first that every relative link of the guides points to a file,
 // guide or heading that exists, that the menu of README.md beside docsDir lists every guide, and
 // that the sum files of downloads/ are sound, and writes nothing when one check fails.
 func run(s *site, docsDir, siteDir string) error {
@@ -640,6 +677,15 @@ func run(s *site, docsDir, siteDir string) error {
 	if err != nil && hasApt {
 		return err
 	}
+	_, err = os.Stat(filepath.Join(siteDir, "dnf", "repodata", "repomd.xml"))
+	hasDnf := !errors.Is(err, fs.ErrNotExist)
+	if err != nil && hasDnf {
+		return err
+	}
+	rpms, err := readRPMs(filepath.Join(siteDir, "dnf"))
+	if err != nil {
+		return err
+	}
 
 	if err := os.RemoveAll(filepath.Join(siteDir, "docs")); err != nil {
 		return err
@@ -662,11 +708,20 @@ func run(s *site, docsDir, siteDir string) error {
 			return err
 		}
 	}
+	type repositoryPage struct {
+		Version, Home, Root, Commands string
+		Packages                      []string
+	}
 	if hasApt {
-		err := s.write(siteDir, "apt/index.html", "apt.html", struct {
-			Version, Home, Root, Commands string
-			Packages                      []string
-		}{s.version, s.home(), s.root("apt/index.html"), aptCommands(packages), packages})
+		err := s.write(siteDir, "apt/index.html", "apt.html",
+			repositoryPage{s.version, s.home(), s.root("apt/index.html"), aptCommands(packages), packages})
+		if err != nil {
+			return err
+		}
+	}
+	if hasDnf {
+		err := s.write(siteDir, "dnf/index.html", "dnf.html",
+			repositoryPage{s.version, s.home(), s.root("dnf/index.html"), dnfCommands(rpms), rpms})
 		if err != nil {
 			return err
 		}
@@ -675,9 +730,9 @@ func run(s *site, docsDir, siteDir string) error {
 		return nil
 	}
 	return s.write(siteDir, "index.html", "index.html", struct {
-		Version, Root string
-		Downloads     bool
-	}{s.version, "", hasDownloads && hasApt})
+		Version, Root       string
+		Downloads, Apt, Dnf bool
+	}{s.version, "", hasDownloads, hasApt, hasDnf})
 }
 
 func main() {

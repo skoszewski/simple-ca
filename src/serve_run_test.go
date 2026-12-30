@@ -603,14 +603,14 @@ func TestRunServe(t *testing.T) {
 		t.Fatal(err)
 	}
 	// site makes in dir, a new directory without it, the pages of a site of the guides, with binaries
-	// its downloads/ and apt/ too, and returns dir.
+	// its downloads/, apt/ and dnf/ too, and returns dir.
 	site := func(dir string, binaries bool) string {
 		if dir == "" {
 			dir = t.TempDir()
 		}
 		dirs := []string{"docs"}
 		if binaries {
-			dirs = append(dirs, "downloads", "apt")
+			dirs = append(dirs, "downloads", "apt", "dnf")
 		}
 		for _, sub := range dirs {
 			if err := os.MkdirAll(filepath.Join(dir, sub), 0o755); err != nil {
@@ -670,7 +670,7 @@ func TestRunServe(t *testing.T) {
 		"--request-log", "--trusted-proxy", "10.0.0.0/8", "--site", site("", true))
 	log.Print("a line of the log package")
 	srvWaitFor(t, stderr, "event=serve.start", "request_log=true", "page=index", "page=tokens", "page=certificates",
-		"page=audit", "page=help", "page=docs", "page=downloads", "page=apt", "event=serve.warning", "event=http.request",
+		"page=audit", "page=help", "page=docs", "page=downloads", "page=apt", "page=dnf", "event=serve.warning", "event=http.request",
 		"a line of the log package", "event=token.purge", "count=1")
 	if len(trustedProxies) != 1 || trustedProxies[0].String() != "10.0.0.0/8" {
 		t.Errorf("trusted proxies %v, want 10.0.0.0/8", trustedProxies)
@@ -689,9 +689,9 @@ func TestRunServe(t *testing.T) {
 	remote := httptest.NewServer(http.FileServer(http.Dir(site("", true))))
 	defer remote.Close()
 	srvServe(t, stderr, srvFreePort(t), "--ca-dir", srvMakeCA(t, `{"serve": {"site": "`+remote.URL+`/"}}`))
-	srvWaitFor(t, stderr, "url="+remote.URL+"/docs/", "url="+remote.URL+"/downloads/", "url="+remote.URL+"/apt/")
-	if siteURL != remote.URL+"/" || siteDir != "" || !siteURLBinaries {
-		t.Errorf("serve.site of an address: siteDir %q, siteURL %q, binaries %v", siteDir, siteURL, siteURLBinaries)
+	srvWaitFor(t, stderr, "url="+remote.URL+"/docs/", "url="+remote.URL+"/downloads/", "url="+remote.URL+"/apt/", "url="+remote.URL+"/dnf/")
+	if siteURL != remote.URL+"/" || siteDir != "" || len(siteURLParts) != 3 {
+		t.Errorf("serve.site of an address: siteDir %q, siteURL %q, parts %v", siteDir, siteURL, siteURLParts)
 	}
 	relative := srvMakeCA(t, `{"serve": {"site": "site"}}`)
 	site(filepath.Join(relative, "site"), false)

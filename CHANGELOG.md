@@ -1,5 +1,33 @@
 # Changelog
 
+## 1.43.23
+
+fix: make builds the packages on a Mac without further options, the signed apt and dnf repositories
+and the site.
+
+- On a Mac, make deb and make rpm build the packages for Linux when GOOS is not named, and take the
+  builder images from the registry REGISTRY of the environment when DEB_IMAGE and RPM_IMAGE are not
+  set. GOARCH=amd64 names the other architecture.
+- make apt builds the signed apt repository apt/ from the Debian packages of the version in dist/,
+  with the image simple-ca-deb-builder of REGISTRY and the key of SIMPLE_CA_GPG_KEY_FILE.
+- make dnf builds the signed dnf repository dnf/ from the RPM packages of the version in dist/, with
+  the image simple-ca-rpm-builder of REGISTRY and the same key. The packages of the repository are
+  signed too.
+- The image simple-ca-builder is dropped: simple-ca-deb-builder and simple-ca-rpm-builder hold the
+  tools of the repositories.
+- make site writes the site to site/, with the guides, the files of the version in dist/ and the apt
+  and dnf repositories, for simple-ca serve --site, or with STANDALONE=1 for a web server of its
+  own.
+- make clean deletes everything the builds wrote, dist/ included.
+- gitea-workflows/build.ps1 and windows.ps1 run without the rights of an administrator.
+- packaging/windows/validate-msi.ps1 validates a Windows installer, which build-msi.ps1 and the
+  workflows no longer do.
+- The site has the page /dnf/ with the commands that add the dnf repository to a Fedora machine, and
+  simple-ca serve --site serves it and links it.
+- serve shows the downloads, the apt repository and the dnf repository of a site each when the site
+  has it, where it showed the first two only together.
+- dnf cannot be the name of an issuing CA, as it is a path of serve.
+
 ## 1.43.22
 
 update: a Gitea server builds and publishes the Debian and RPM packages and the container image of a

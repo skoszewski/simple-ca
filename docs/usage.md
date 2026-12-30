@@ -90,7 +90,7 @@ Without `--issuing-ca`, creates the root CA in the CA directory. With `--issuing
 creates an issuing CA in `CA_DIR/NAME/`, signed by the root CA in the CA directory, and adds it
 to `ca_bundle.pem` and to `certificates-db.json` of the root CA. `NAME` is a **kebab-case** name: words of
 lower-case letters and digits joined by hyphens, such as `servers` or `lab-servers`, but not
-`help`, `docs`, `tokens`, `certificates`, `audit`, `secrets`, `downloads` or `apt`, the routes of the pages of
+`help`, `docs`, `tokens`, `certificates`, `audit`, `secrets`, `downloads`, `apt` or `dnf`, the routes of the pages of
 [serve](serve.md). The CA directory must not hold an issuing CA. `ca create` stops, writing
 nothing, when a file it would create exists; [`--force`](#replacing-a-ca-with-one-of-a-new-key)
 replaces the CA. `--days` defaults to `days.ca` of `simple-ca.json`, 3650 without it; an issuing CA without

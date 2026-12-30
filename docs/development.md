@@ -19,13 +19,21 @@ files of a build to `.build/`, which `.gitignore` leaves out.
 | `make` | [the programs](#programs) | macOS, Linux |
 | `make migrations` | [the migration programs](#programs) | macOS, Linux |
 | `make dist` | [the release archives](#release-archives) | macOS, Linux |
-| `make deb` | [the Debian packages](#debian-packages) | Ubuntu; with a builder image macOS, Linux |
-| `make rpm` | [the RPM packages](#rpm-packages) | Fedora; with a builder image macOS, Linux |
+| `make deb` | [the Debian packages](#debian-packages) | macOS, Ubuntu; with a builder image Linux |
+| `make rpm` | [the RPM packages](#rpm-packages) | macOS, Fedora; with a builder image Linux |
 | `make pkg` | [the macOS installers](#macos-installer) | macOS |
 | `make image` | [the container image](#container-image) | macOS, Linux |
+| `make apt` | [the apt repository](#apt-and-dnf-repositories) | macOS, Linux |
+| `make dnf` | [the dnf repository](#apt-and-dnf-repositories) | macOS, Linux |
+| `make site` | [the web site](#site) | macOS, Linux |
 | `packaging\windows\build-binaries.ps1` | [the programs](#programs) | Windows |
 | `packaging\windows\create-archive.ps1` | [archives of these programs](#programs) | Windows |
 | `packaging\windows\build-msi.ps1` | [the Windows installer](#windows-installer) of an archive | Windows |
+| `packaging\windows\validate-msi.ps1` | nothing, it [validates an installer](#windows-installer) | Windows |
+
+`make clean` deletes everything the builds wrote: `bin/`, `migrations/bin/`, `dist/`, `apt/`, `dnf/`, `site/`
+and `.build/`, with every file in them, also the installers built on Windows and the files of other versions.
+The container images stay.
 
 `GOOS` and `GOARCH` name another platform, as in `make GOOS=linux GOARCH=arm64 dist`.
 [The local build](#local-build) makes the archives, packages, installers and the image in one run.
@@ -142,15 +150,17 @@ and the programs report `vX.Y.Z`. A Mac with the .NET SDK builds complete archiv
 
 ```sh
 make deb                               # for the architecture of the host
-make GOOS=linux GOARCH=arm64 deb       # for this one
-make GOOS=linux GOARCH=amd64 deb DEB_IMAGE="$REGISTRY/simple-ca-deb-builder:26.04"
+make GOARCH=amd64 deb                  # for this one
+make deb DEB_IMAGE="$REGISTRY/simple-ca-deb-builder:26.04"    # on a Linux other than Ubuntu
 ```
 
 `make deb` compiles the programs with the Go of the host and packs them with `dpkg-buildpackage`: that of
 the host, an Ubuntu with `dpkg-dev` and `debhelper`, or with `DEB_IMAGE` that of a
 [builder image](#builder-images). `ENGINE` runs the image, Apple `container` on a Mac and Docker on Linux
-by default. The engine mounts the directory of the package, so it has to be local. A Mac needs the image,
-and `GOOS=linux`. It writes two packages to `dist/`:
+by default. The engine mounts the directory of the package, so it has to be local. On a Mac, `DEB_IMAGE` is
+by default the image `simple-ca-deb-builder:26.04` of the registry `REGISTRY`, which has to be in the
+environment, and Apple `container` has to be running (`container system start`). `make deb` writes two
+packages to `dist/`:
 
 - `simple-ca`, of `src/debian-package/`: `simple-ca_<version>_<arch>.deb` with `simple-ca`,
   `request-cert`, `token-setup`, `request-token`, `simple-ca-wif` and `simple-ca-trust`; its units
@@ -168,13 +178,15 @@ entry for each build. [systemd](systemd.md#debian-package) describes the install
 
 ```sh
 make rpm                               # for the architecture of the host
-make GOOS=linux GOARCH=arm64 rpm RPM_IMAGE="$REGISTRY/simple-ca-rpm-builder:45"
+make GOARCH=amd64 rpm                  # for this one
+make rpm RPM_IMAGE="$REGISTRY/simple-ca-rpm-builder:45"       # on a Linux other than Fedora
 ```
 
 `make rpm` compiles the programs with the Go of the host and packs them with `rpmbuild`: that of the host,
 a Fedora with `rpm-build` and `systemd-rpm-macros`, or with `RPM_IMAGE` that of a
-[builder image](#builder-images), which `ENGINE` runs as for the [Debian packages](#debian-packages). It
-writes two packages to `dist/`:
+[builder image](#builder-images), which `ENGINE` runs as for the [Debian packages](#debian-packages). On a
+Mac, `RPM_IMAGE` is by default the image `simple-ca-rpm-builder:45` of `REGISTRY`. It writes two packages to
+`dist/`:
 
 - `simple-ca`, of `src/rpm-package/`: `simple-ca-<version>.<dist>.<arch>.rpm`, with the programs of the
   Debian package `simple-ca`, the units of `src/systemd/` with `/usr/bin` paths, the user of
@@ -192,17 +204,22 @@ is not tagged, followed by the distribution tag, such as `.fc45`. The packages a
 
 ```powershell
 .\packaging\windows\build-msi.ps1 dist\simple-ca-X.Y.Z-windows-amd64.zip
+.\packaging\windows\validate-msi.ps1 dist\simple-ca-X.Y.Z-windows-amd64.msi
 ```
 
 `build-msi.ps1` writes the installer of a Windows [archive](#release-archives), of `simple-ca` or
 `simple-ca-lite`, for `amd64` or `arm64`, next to it, with its name and `.msi`, and removes the older
-installers of the program and the architecture there. It runs on Windows alone, since Windows Installer
-validates the installer, and needs the WiX tool 7.0.1, installed for all users with
+installers of the program and the architecture there. It runs on Windows alone,
+and needs the WiX tool 7.0.1, installed for all users with
 `wix-cli-x64.msi` of its [release](https://github.com/wixtoolset/wix/releases/tag/v7.0.1), with its
 EULA accepted, see [WiX and its EULA](#wix-and-its-eula); it adds the extensions `WixToolset.Util.wixext` and
 `WixToolset.UI.wixext` itself, and writes `LICENSE` as the RTF file of the license page. See
 [Windows service](windows-service.md#installer) for what the installer of `simple-ca` does, and
 [Simple CA Lite](simple-ca-lite.md#windows-installer) for that of `simple-ca-lite`.
+
+`validate-msi.ps1` validates an installer with WiX and Windows Installer, and fails when it finds errors. The
+workflows build the installers without it. A service account without the rights of an administrator typically
+cannot run the validation.
 
 ### WiX and its EULA
 
@@ -265,17 +282,17 @@ how to run it.
 
 ## Builder images
 
-Three images hold the tools of the packages and of the apt repository:
+Two images hold the tools of the packages and of their repositories, each with a script
+`build-repo.sh` that builds the repository:
 
 - `simple-ca-deb-builder`, of `deb-builder/`: an Ubuntu 26.04 image with `dpkg-buildpackage`,
-  `debhelper` and the binutils of amd64 and arm64, which `make deb` runs as `DEB_IMAGE`;
-- `simple-ca-rpm-builder`, of `rpm-builder/`: a Fedora 45 image with `rpmbuild` and the systemd macros,
-  which `make rpm` runs as `RPM_IMAGE`;
-- `simple-ca-builder`, of `simple-ca-builder/`: an Ubuntu 26.04 image with `apt-ftparchive`, gpg and
-  `build-repo.sh`, which builds the [apt repository](#apt-repository).
+  `debhelper`, the binutils of amd64 and arm64, `apt-ftparchive` and gpg, which `make deb` runs as
+  `DEB_IMAGE` and `make apt` as `APT_IMAGE`;
+- `simple-ca-rpm-builder`, of `rpm-builder/`: a Fedora 45 image with `rpmbuild`, the systemd macros,
+  `rpmsign`, `createrepo_c` and gpg, which `make rpm` runs as `RPM_IMAGE` and `make dnf` as `DNF_IMAGE`.
 
-The images of the packages take the version of their base image as `IMAGE_VERSION`, which also tags
-them. They are built for both architectures and pushed to `REGISTRY`, a registry of builder images:
+They take the version of their base image as `IMAGE_VERSION`, which also tags them. Both are built for
+both architectures and pushed to `REGISTRY`, a registry of builder images:
 
 ```sh
 REGISTRY=registry.example.com
@@ -290,12 +307,6 @@ docker image push "$REGISTRY/simple-ca-rpm-builder:45"
 
 Docker holds an image of two platforms in the containerd image store.
 
-The image of the apt repository is used where it is built:
-
-```sh
-docker buildx build -t simple-ca-builder simple-ca-builder
-```
-
 ## Local build
 
 The workflow `gitea-workflows/build-local.yml` builds the files for the type of the machine. The
@@ -307,7 +318,7 @@ gitea-workflows/build.sh               # on a Mac or on Linux
 ```
 
 ```powershell
-.\gitea-workflows\build.ps1            # on Windows, as an administrator
+.\gitea-workflows\build.ps1            # on Windows
 ```
 
 | Files, of `simple-ca` and `simple-ca-lite` | Mac | Linux | Windows |
@@ -388,45 +399,33 @@ and `arm64` in one job. It is started by hand like that of the packages, for a t
 The job needs a runner with the label `ubuntu-latest` as above, whose Docker engine has the containerd image
 store. A run for a tag moves `latest` to the version of this tag.
 
-## apt repository
-
-The flat apt repository that the [site](#site) holds is built from the Debian packages of one version
-in `dist/`, in a container of the [builder image](#builder-images) `simple-ca-builder`, and written to
-`apt/`, which it replaces:
+## apt and dnf repositories
 
 ```sh
-VERSION=X.Y.Z-1
-SIMPLE_CA_GPG_KEY_FILE=$HOME/.config/simple-ca/apt-signing-key.asc
-SIMPLE_CA_GPG_PASSPHRASE_FILE=$HOME/.config/simple-ca/apt-signing-key.pass
-
-(
-  set -eu
-  container=
-  trap 'rm -rf .build/apt; [ -z "$container" ] || docker rm -f "$container"' EXIT
-  rm -rf .build/apt
-  mkdir -p .build/apt/repo
-  mkdir -m 700 .build/apt/secrets
-  cp "dist/simple-ca_${VERSION}_"*.deb "dist/simple-ca-lite_${VERSION}_"*.deb .build/apt/repo/
-  install -m 600 "$SIMPLE_CA_GPG_KEY_FILE" .build/apt/secrets/gpg_key
-  install -m 600 "$SIMPLE_CA_GPG_PASSPHRASE_FILE" .build/apt/secrets/gpg_passphrase
-  container=$(docker create --tmpfs /tmp simple-ca-builder \
-    sh -c 'cd /repo && exec sh /usr/local/bin/build-repo.sh')
-  docker cp .build/apt/repo "$container:/repo"
-  docker cp .build/apt/secrets "$container:/run/secrets"
-  docker start -a "$container"
-  rm -rf apt
-  docker cp "$container:/repo" apt
-)
+make apt
+make dnf
 ```
 
-`simple-ca-builder/build-repo.sh` runs `apt-ftparchive` for `Packages`, `Packages.gz` and
-`Release`, signs `Release` with gpg as `InRelease` and `Release.gpg`, and exports the public key
-as `key.asc`. The key file is the armored secret key, as `gpg --export-secret-keys --armor` writes it.
-For a key without a passphrase, the line with `gpg_passphrase` is left out.
+They build the signed repositories that the [site](#site) holds, `make apt` the flat apt repository `apt/` and
+`make dnf` the dnf repository `dnf/`, and replace what is there. They take the
+[Debian packages](#debian-packages) and the [RPM packages](#rpm-packages) of the version from `dist/`, of each
+architecture that is there.
 
-The packages and both files are copied into the container with `docker cp`, so that a remote Docker
-engine builds the repository too. The files are in no layer of the image, and the container and the
-copies of the files in `.build/` are removed at the end, also when a command fails.
+Each runs in a container of the [builder image](#builder-images) of its packages. `ENGINE` runs the image, as
+for the packages, and mounts the directory of the repository, so it has to be local. The variables are
+read from the environment:
+
+| Variable | Value |
+| --- | --- |
+| `REGISTRY` | the registry of the builder images; `APT_IMAGE` and `DNF_IMAGE` name other images |
+| `SIMPLE_CA_GPG_KEY_FILE` | the file of the armored secret key, as `gpg --export-secret-keys --armor` writes it |
+| `SIMPLE_CA_GPG_PASSPHRASE_FILE` | the file of its passphrase, for a key that has one |
+
+`deb-builder/build-repo.sh` runs `apt-ftparchive` for `Packages`, `Packages.gz` and
+`Release`, and signs `Release` with gpg as `InRelease` and `Release.gpg`. `rpm-builder/build-repo.sh` signs
+the packages of the repository with `rpmsign`, while those of `dist/` stay as they are, runs `createrepo_c` for
+`repodata/`, and signs `repodata/repomd.xml` with gpg as `repomd.xml.asc`. Both export the public key
+as `key.asc`. The copies of the two key files in `.build/` are removed at the end, also when a command fails.
 
 ### Signing key
 
@@ -436,8 +435,8 @@ primary key and a subkey of gpg's default algorithms that do not expire. A key w
 passphrase:
 
 ```sh
-SIMPLE_CA_GPG_KEY_UID='simple-ca apt repository <apt@example.com>'
-SIMPLE_CA_GPG_KEY_FILE=$HOME/.config/simple-ca/apt-signing-key.asc
+SIMPLE_CA_GPG_KEY_UID='simple-ca packages <packages@example.com>'
+SIMPLE_CA_GPG_KEY_FILE=$HOME/.config/simple-ca/package-signing-key.asc
 
 mkdir -p "$(dirname "$SIMPLE_CA_GPG_KEY_FILE")"
 gpg --batch --pinentry-mode loopback --passphrase '' \
@@ -449,9 +448,9 @@ gpg --batch --pinentry-mode loopback --passphrase '' \
 A key with a passphrase, a random one in a file of its own, which gpg reads its first line of:
 
 ```sh
-SIMPLE_CA_GPG_KEY_UID='simple-ca apt repository <apt@example.com>'
-SIMPLE_CA_GPG_KEY_FILE=$HOME/.config/simple-ca/apt-signing-key.asc
-SIMPLE_CA_GPG_PASSPHRASE_FILE=$HOME/.config/simple-ca/apt-signing-key.pass
+SIMPLE_CA_GPG_KEY_UID='simple-ca packages <packages@example.com>'
+SIMPLE_CA_GPG_KEY_FILE=$HOME/.config/simple-ca/package-signing-key.asc
+SIMPLE_CA_GPG_PASSPHRASE_FILE=$HOME/.config/simple-ca/package-signing-key.pass
 
 mkdir -p "$(dirname "$SIMPLE_CA_GPG_KEY_FILE")"
 (umask 077 && openssl rand -base64 32 > "$SIMPLE_CA_GPG_PASSPHRASE_FILE")
@@ -462,47 +461,28 @@ gpg --batch --pinentry-mode loopback --passphrase-file "$SIMPLE_CA_GPG_PASSPHRAS
   --export-secret-keys "$SIMPLE_CA_GPG_KEY_UID")
 ```
 
-The same key signs every later build, so the clients that trust its `key.asc` keep trusting the
-repository.
+The same key signs both repositories and every later build, so the clients that trust its `key.asc` keep
+trusting them.
 
 ## Site
 
-The [site](serve.md#site) is a directory, `site/` here, that `tools/site` writes the pages to. The
-guides alone, for `simple-ca serve --site`:
-
 ```sh
-VERSION=X.Y.Z
-
-rm -rf site
-(cd tools/site && GOWORK=off go run . --serve "$VERSION" ../../docs ../../site ../../src/templates/theme.html)
+make site                 # for simple-ca serve --site
+make site STANDALONE=1    # for a web server of its own
 ```
 
-With the downloads and the [apt repository](#apt-repository), the files of the version in `dist/` and the
-directory `apt/` are copied to the site first, with a sum file for each download, `NAME.sha256` holding
-the line `sha256sum` writes for it:
+`make site` writes the [site](serve.md#site) to `site/`, which it replaces. It holds the pages of the guides,
+and these parts when they are there:
 
-```sh
-VERSION=X.Y.Z
+- the archives, installers and packages of the version in `dist/`, as downloads, with a sum file for each,
+  `NAME.sha256`, holding the line `sha256sum` writes for it;
+- the [apt and dnf repositories](#apt-and-dnf-repositories) of `apt/` and `dnf/`, which have to be of the same
+  version.
 
-rm -rf site
-mkdir -p site/downloads
-cp dist/*[-_]"$VERSION"[-~]* site/downloads/
-(cd site/downloads && for file in *; do shasum -a 256 "$file" > "$file.sha256"; done)
-cp -R apt site/apt
-(cd tools/site && GOWORK=off go run . --serve "$VERSION" ../../docs ../../site ../../src/templates/theme.html)
-```
+With `STANDALONE=1`, every link of the pages is relative and the landing page is `site/index.html`. The scripts
+the pages load, Tailwind CSS and those of `src/assets/webui/`, are copied to `site/assets/`.
 
-For a web server of its own, `--serve` is left out: every link of the pages is then relative and the
-landing page is `site/index.html`. The scripts the pages load, Tailwind CSS and those of
-`src/assets/webui/`, are copied to `site/assets/`:
-
-```sh
-mkdir -p site/assets/webui
-cp src/assets/tailwindcss-browser-4.3.3.js site/assets/
-cp src/assets/webui/theme.js src/assets/webui/time.js src/assets/webui/copy.js \
-  src/assets/webui/outline.js site/assets/webui/
-```
-
+The program `tools/site` writes the pages, with `--serve` for `simple-ca serve`.
 With `--serve`, the links start at `/`, there is no landing page, and the pages link to the index page
 of `serve` as "All CAs".
 
@@ -511,8 +491,8 @@ module of `src/` does not depend on its Markdown library,
 [goldmark](https://github.com/yuin/goldmark). It compiles each guide of `docs/` to a page of
 `docs/` of the site, as `docs/usage.md` to `docs/usage.html`, and writes the page of the first guide of
 the menu again as `docs/index.html`; it writes `downloads/index.html` from the sum files of
-`downloads/`, `apt/index.html` from `apt/Packages`, when they are there, and the
-landing page, with the buttons of the downloads and the apt repository when the site has them. The pages take
+`downloads/`, `apt/index.html` from `apt/Packages`, `dnf/index.html` from the `.rpm` files of `dnf/`, when they
+are there, and the landing page, with a button for each of the three that the site has. The pages take
 the theme and the footer of `src/templates/theme.html`, as the pages of `serve` do. The title of a
 guide is `title:` of its front matter. A link to another guide becomes a link to its page, and a
 relative link leaving `docs/` one to the file on GitHub. Each guide has the menu of the guides and

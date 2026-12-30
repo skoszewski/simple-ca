@@ -118,7 +118,7 @@ writes it, and it can be written or edited by hand. A setting not described here
     replaces them;
   - `request_log` - `true` logs each request, `false` by default; `serve --request-log` sets it;
   - `site` - the [site](serve.md#site) of the guides, and of the release archives and the apt
-    repository when it has them: a directory written by `tools/site --serve`, absolute or relative to the root
+    and dnf repositories when it has them: a directory written by `tools/site --serve`, absolute or relative to the root
     CA directory, or the `http://` or `https://` address of the site on another web server;
     `serve --site` replaces it.
 - `tokens` - the defaults of [token create](signing-api.md#token-create-list-renew-revoke-and-purge);
@@ -179,7 +179,7 @@ name. A role left out keeps its built-in colour, and a setting not described her
 | `/sign`, `/NAME/sign` | those of the CA of the form |
 | the token and certificate pages | those of the CA chosen in their selector, changing with it |
 | the audit page | those of the root CA, or of its own CA for an issuing CA token |
-| the pages of a [site](serve.md#site) directory, `/docs/`, `/downloads/` and `/apt/` | those of the root CA, from the stylesheet `/assets/theme.css` |
+| the pages of a [site](serve.md#site) directory, `/docs/`, `/downloads/`, `/apt/` and `/dnf/` | those of the root CA, from the stylesheet `/assets/theme.css` |
 
 `serve` refuses to start with an unknown role or a value that is not a colour in the
 `theme.json` of any CA, and the pages read the colours on each request, so a change shows

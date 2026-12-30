@@ -208,14 +208,16 @@ var templateFiles embed.FS
 
 // pageFuncs are the functions of the templates of the pages: json, which writes a value as JSON,
 // version, the version of simple-ca, tailwind, tailwindPath, asset, the address of a file below
-// /assets/, helpLink, the route of the help page, and docsLink, downloadsLink and aptLink, the
-// addresses of the guides, the downloads and the apt repository of siteURL, each empty without it.
+// /assets/, helpLink, the route of the help page, and docsLink, downloadsLink, aptLink and
+// dnfLink, the addresses of the guides, the downloads and the apt and dnf repositories of siteURL, each
+// empty when it has none.
 var pageFuncs = template.FuncMap{"json": func(v any) (string, error) {
 	b, err := json.Marshal(v)
 	return string(b), err
 }, "version": version, "tailwind": func() string { return tailwindPath }, "asset": func(name string) string { return "/assets/" + name },
 	"helpLink": func() string { return helpPath }, "docsLink": func() string { return siteLink(docsPath) },
-	"downloadsLink": func() string { return siteBinariesLink(downloadsPath) }, "aptLink": func() string { return siteBinariesLink(aptPath) }}
+	"downloadsLink": func() string { return sitePartLink(downloadsPath) }, "aptLink": func() string { return sitePartLink(aptPath) },
+	"dnfLink": func() string { return sitePartLink(dnfPath) }}
 
 // pageTemplates are templateFiles parsed with pageFuncs, each named after its file.
 var pageTemplates = template.Must(template.New("").Funcs(pageFuncs).ParseFS(templateFiles, "templates/*.html"))
@@ -262,7 +264,7 @@ func issuingCADir(rootDir string, r *http.Request) (string, bool) {
 // acme.domains in simple-ca.json, it also serves the ACME server of each CA whose key is there.
 // The signing API and form take the client of a request from the X-Forwarded-For header of
 // trustedProxies. It shows the help of the signing API at helpPath and, with siteDir, the guides,
-// the downloads and the apt repository of the site at docsPath, downloadsPath and aptPath, the
+// the downloads and the apt and dnf repositories of the site at docsPath and siteParts, the
 // colours of the root CA for its pages at siteThemePath, and the introduction of simple-ca on the
 // root page. With webui, it serves the token
 // page at tokensPath and the certificate page at certsPath. The setup codes of the tokens are
@@ -345,10 +347,10 @@ func newServeMux(rootDir string, webui bool) *serveMux {
 			}
 			cas = append(cas, ca)
 		}
-		// The introduction of simple-ca leads to the downloads and the apt repository of a site directory.
+		// The introduction of simple-ca leads to the downloads and the repositories of a site directory.
 		var intro *landing
-		if siteHasBinaries() {
-			intro = &landing{Root: "/", Downloads: true}
+		if parts := (landing{"/", siteHas(downloadsPath), siteHas(aptPath), siteHas(dnfPath)}); parts.Downloads || parts.Apt || parts.Dnf {
+			intro = &parts
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		if err := pageTemplates.ExecuteTemplate(w, "index.html", struct {
@@ -680,10 +682,10 @@ func newServeMux(rootDir string, webui bool) *serveMux {
 	})
 	top.Handle("GET "+strings.TrimSuffix(helpPath, "/"), http.RedirectHandler(helpPath, http.StatusTemporaryRedirect))
 	if siteDir != "" {
-		for _, path := range []string{docsPath, downloadsPath, aptPath} {
+		for _, path := range append([]string{docsPath}, siteParts...) {
 			top.Handle("GET "+path, siteHandler)
 			top.HandleFunc("GET "+strings.TrimSuffix(path, "/"), func(w http.ResponseWriter, r *http.Request) {
-				if path != docsPath && !siteHasBinaries() {
+				if !siteHas(path) {
 					http.NotFound(w, r)
 					return
 				}

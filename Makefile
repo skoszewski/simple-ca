@@ -5,20 +5,27 @@
 #   make dist        the release archives to dist/
 #   make deb         the Debian packages to dist/, on Ubuntu, or with ENGINE and the image DEB_IMAGE
 #   make rpm         the RPM packages to dist/, on Fedora, or with ENGINE and the image RPM_IMAGE
+#                    On macOS both are for Linux, with the images of the registry REGISTRY.
 #   make pkg         the macOS installers of the archives of dist/, on macOS
 #   make image       the container image, for the platforms IMAGE_PLATFORMS with ENGINE
+#   make apt         the signed apt repository apt/ of the Debian packages of dist/, with ENGINE
+#   make dnf         the signed dnf repository dnf/ of the RPM packages of dist/, with ENGINE
+#   make site        the web site site/ of the guides, the files of dist/, apt/ and dnf/, for simple-ca serve
+#                    --site, or with STANDALONE=1 for a web server of its own
+#   make clean       deletes all of these directories, with everything in them
 #
 # ENGINE is the container engine, container on macOS and docker on Linux by default.
 # GOOS and GOARCH name another platform: make GOOS=linux GOARCH=arm64
 #
 # packaging/windows/build-msi.ps1 builds the Windows installer of an archive of make GOOS=windows dist.
 
-.PHONY: binaries migrations dist deb rpm pkg image
+.PHONY: binaries migrations dist deb rpm pkg image apt dnf site clean
 .NOTPARALLEL:
 
 # ---- Platform
 
 HOST_OS := $(shell go env GOHOSTOS)
+NAMED_OS := $(GOOS)
 NAMED := $(GOOS)$(GOARCH)
 GOOS ?= $(HOST_OS)
 GOARCH ?= $(shell go env GOHOSTARCH)
@@ -160,10 +167,12 @@ $(newest_entry) | awk '/^- / { if (!items++) print "\n"; print "  * " substr($$0
 	!items && NF { printf "%s%s", (words++ ? " " : "  "), $$0 }'
 endef
 
-# The images in which ENGINE packs the compiled programs of the Debian and the RPM packages. Without them, the
-# dpkg-buildpackage and the rpmbuild of this system pack them.
-DEB_IMAGE ?=
-RPM_IMAGE ?=
+# The images in which ENGINE packs the compiled programs of the Debian and the RPM packages, on macOS those of
+# the registry REGISTRY by default. Without them, the dpkg-buildpackage and the rpmbuild of this system pack them.
+ifeq ($(HOST_OS),darwin)
+DEB_IMAGE ?= $(REGISTRY)/simple-ca-deb-builder:26.04
+RPM_IMAGE ?= $(REGISTRY)/simple-ca-rpm-builder:45
+endif
 
 # Build the Debian package $1 of the directory src/$2 with the guide $3 and the programs $4.
 define deb_package
@@ -178,11 +187,6 @@ $(call pack_in,deb-$1,src,$(DEB_IMAGE)) dpkg-buildpackage -us -uc -b -d -a$(GOAR
 cp .build/deb-$1/*.deb dist/
 rm -rf .build/deb-$1
 endef
-
-deb:
-	$(call need_packer,$(DEB_IMAGE),dpkg-buildpackage,Ubuntu)
-	$(call deb_package,simple-ca,debian-package,systemd.md,$(CA_PROGRAMS) $(GO_TRUST))
-	$(call deb_package,simple-ca-lite,debian-package-lite,simple-ca-lite.md,$(LITE_PROGRAMS))
 
 RPM_ARCH := $(patsubst arm64,aarch64,$(GOARCH:amd64=x86_64))
 # The directory of the RPM package $1 for rpmbuild.
@@ -205,10 +209,21 @@ cp .build/rpm-$1/rpms/*/*.rpm dist/
 rm -rf .build/rpm-$1
 endef
 
+# On macOS, the packages are for Linux when GOOS is not named.
+ifeq ($(HOST_OS)/$(NAMED_OS),darwin/)
+deb rpm:
+	@$(MAKE) --no-print-directory GOOS=linux $@
+else
+deb:
+	$(call need_packer,$(DEB_IMAGE),dpkg-buildpackage,Ubuntu)
+	$(call deb_package,simple-ca,debian-package,systemd.md,$(CA_PROGRAMS) $(GO_TRUST))
+	$(call deb_package,simple-ca-lite,debian-package-lite,simple-ca-lite.md,$(LITE_PROGRAMS))
+
 rpm:
 	$(call need_packer,$(RPM_IMAGE),rpmbuild,Fedora)
 	$(call rpm_package,simple-ca,rpm-package,systemd.md,$(CA_PROGRAMS) $(GO_TRUST))
 	$(call rpm_package,simple-ca-lite,rpm-package-lite,simple-ca-lite.md,$(LITE_PROGRAMS))
+endif
 
 PKG_SUFFIX := $(UPSTREAM)-darwin-arm64
 
@@ -257,3 +272,72 @@ image: $(IMAGE_DIRS)
 	$(if $(filter docker,$(ENGINE)),docker buildx,$(ENGINE)) build --platform $(IMAGE_PLATFORMS) \
 		--label org.opencontainers.image.title=simple-ca --label org.opencontainers.image.version=$(VERSION) \
 		$(foreach name,$(IMAGE_NAMES),-t $(name):$(VERSION) -t $(name):latest) -f src/Dockerfile .build
+
+# ---- apt and dnf repositories
+
+# The version of the packages of both kinds.
+FULL_VERSION := $(PACKAGE_VERSION)-$(REVISION)
+# The images whose build-repo.sh indexes and signs the repositories.
+APT_IMAGE ?= $(REGISTRY)/simple-ca-deb-builder:26.04
+DNF_IMAGE ?= $(REGISTRY)/simple-ca-rpm-builder:45
+
+# Build the repository $1/ of the packages $2 in the image $3. The signing key and its passphrase are the files
+# SIMPLE_CA_GPG_KEY_FILE and SIMPLE_CA_GPG_PASSPHRASE_FILE. The copies for the container are removed also when a
+# command fails.
+define repository
+rm -rf .build/$1
+mkdir -p .build/$1/repo
+cp $2 .build/$1/repo/
+set -e; trap 'rm -rf .build/$1/secrets' EXIT; \
+mkdir -m 700 .build/$1/secrets; \
+install -m 600 "$$SIMPLE_CA_GPG_KEY_FILE" .build/$1/secrets/gpg_key; \
+if [ -n "$$SIMPLE_CA_GPG_PASSPHRASE_FILE" ]; then \
+	install -m 600 "$$SIMPLE_CA_GPG_PASSPHRASE_FILE" .build/$1/secrets/gpg_passphrase; \
+fi; \
+$(ENGINE) run --rm --user "$$(id -u):$$(id -g)" --tmpfs /tmp -v "$(CURDIR)/.build/$1/repo:/repo" \
+	-v "$(CURDIR)/.build/$1/secrets:/run/secrets" -w /repo $3 sh /usr/local/bin/build-repo.sh
+rm -rf $1
+mv .build/$1/repo $1
+rm -rf .build/$1
+endef
+
+apt:
+	$(call repository,apt,dist/simple-ca_$(FULL_VERSION)_*.deb dist/simple-ca-lite_$(FULL_VERSION)_*.deb,$(APT_IMAGE))
+
+dnf:
+	$(call repository,dnf,dist/simple-ca-$(FULL_VERSION).*.rpm dist/simple-ca-lite-$(FULL_VERSION).*.rpm,$(DNF_IMAGE))
+
+# ---- Site
+
+# The archives and installers, and the packages, of the version.
+DOWNLOADS := dist/*-$(UPSTREAM)-*-* dist/*[-_]$(FULL_VERSION)[._]*
+
+# End the build when the repository $1/ is there without the files $2 of the version.
+same_version = @test ! -f $1/key.asc || ls $2 >/dev/null 2>&1 || \
+	{ echo "$1/ is not of the version $(FULL_VERSION); build it with: make $1" >&2; exit 1; }
+
+site:
+	$(call same_version,apt,apt/simple-ca_$(FULL_VERSION)_*.deb)
+	$(call same_version,dnf,dnf/simple-ca-$(FULL_VERSION).*.rpm)
+	rm -rf site
+	mkdir site
+	for file in $(DOWNLOADS); do \
+		if [ -f "$$file" ]; then mkdir -p site/downloads && cp "$$file" site/downloads/ || exit 1; fi; \
+	done
+	if [ -d site/downloads ]; then \
+		cd site/downloads && for file in *; do shasum -a 256 "$$file" > "$$file.sha256" || exit 1; done; \
+	fi
+	if [ -f apt/key.asc ]; then cp -R apt site/apt; fi
+	if [ -f dnf/key.asc ]; then cp -R dnf site/dnf; fi
+	cd tools/site && env -u GOOS -u GOARCH GOWORK=off go run . $(if $(STANDALONE),,--serve) $(VERSION) \
+		../../docs ../../site ../../src/templates/theme.html
+ifdef STANDALONE
+	mkdir -p site/assets/webui
+	cp src/assets/tailwindcss-browser-4.3.3.js site/assets/
+	cp $(addprefix src/assets/webui/,theme.js time.js copy.js outline.js) site/assets/webui/
+endif
+
+# ---- Clean
+
+clean:
+	rm -rf bin migrations/bin dist apt dnf site .build

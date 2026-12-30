@@ -352,10 +352,10 @@ per-process key unnecessary, and the pages share its trusted proxies and its log
 are off by default, as they change the CA directories, and their paths are names an issuing CA
 cannot take, as `help` and `docs` are.
 
-## The guides, downloads and apt repository are a site built apart from serve, and the help is a page of serve
+## The guides, downloads and package repositories are a site built apart from serve, and the help is a page of serve
 
-The guides of `docs/`, and the pages of the release archives and the apt repository when the site has
-them, are a directory of finished pages and files, which `tools/site` writes from the Markdown with goldmark.
+The guides of `docs/`, and the pages of the release archives and the apt and dnf repositories when the
+site has them, are a directory of finished pages and files, which `tools/site` writes from the Markdown with goldmark.
 The executable and the image carry none of it, so they do not grow with the archives and the
 repository of every release, and need no rebuild when a guide changes; one site serves every
 instance of a version. The tool is a Go module of its own, so the module of `src/` and its
@@ -368,8 +368,8 @@ archives and the repository need a release and a signing key, so a site of the g
 built and published without them.
 
 `serve` follows what the site holds rather than a setting of its own: in a directory it looks for
-`downloads/` and `apt/` on each request, and of an address it asks for the downloads page once at
-start, so a site with or without the binaries needs no change to `serve`.
+`downloads/`, `apt/` and `dnf/` on each request, and of an address it asks for the page of each once at
+start, so a site with or without one of them needs no change to `serve`.
 
 The site has two forms, chosen at build time rather than by a script of the pages: for a web
 server of its own, every link is relative and `index.html` describes simple-ca, so it works at any
@@ -379,12 +379,12 @@ page of its own. The pages take the theme and the footer of `src/templates/theme
 template of the pages of `serve`, so the two look alike. `serve` serves the directory as it is
 through `os.OpenRoot` and `http.FileServerFS`, so a link out of it is refused and a site copied
 over it is served at once. With `--site URL`, `serve` links the guides, and the downloads and the
-apt repository when the other server has them, below every page, as it cannot know which of its pages a reader
+repositories when the other server has them, below every page, as it cannot know which of its pages a reader
 starts on.
 
 The one page clients of an instance need, `/help/`, is an `html/template` page of `serve`, drawn
 with the theme of the other pages, whose commands hold the origin of the request, so every
-`serve` has it, also one without a site. `docs`, `downloads` and `apt` stay names an issuing CA
+`serve` has it, also one without a site. `docs`, `downloads`, `apt` and `dnf` stay names an issuing CA
 cannot take.
 
 ## A setup code is exchanged for a token made at the exchange
@@ -1186,7 +1186,7 @@ refuses what it would have to replace, such as a provider with another issuer, b
 existing provider are replaced when they differ from those of the CA, so running it again after
 a key change uploads the new keys.
 
-## Downloads carry SHA-256 sum files, and the apt repository is built in a container
+## Downloads carry SHA-256 sum files, and the package repositories are built in containers
 
 The downloads page of the site lists each archive with the SHA-256 of `NAME.sha256` beside it, as
 GitHub shows a SHA-256 digest beside each release asset, rather than an OpenPGP signature. The sum
@@ -1196,11 +1196,18 @@ client trusts.
 The apt repository is a prepared directory: the control files of the `.deb` files are compressed
 with xz or zstd, which the Go standard library cannot read, and apt needs a `Release` signed with
 OpenPGP. The repository is built and signed in a
-container of `simple-ca-builder`, an Ubuntu image, with `apt-ftparchive` and gpg instead. The repository is flat, one directory
-and one channel, with the sources line `deb URL/apt ./`. The packages and the signing key are
-copied into the container with `docker cp`, and the repository out of it, in place of bind mounts,
-which a remote Docker engine cannot make of the host's directories; the key stays out of the image
-layers, and its copy is removed at the end, also when a command fails.
+container of the Ubuntu builder image with `apt-ftparchive` and gpg instead. The repository is flat, one directory
+and one channel, with the sources line `deb URL/apt ./`. The container mounts the
+packages and the signing key, as that of `make deb` mounts the package, so one local engine builds both. The
+key stays out of the image layers, and its copy is removed at the end, also when a command fails.
+
+The dnf repository is built the same way on Fedora, with `createrepo_c`. dnf has two separate checks, of
+the metadata of a repository and of each package, and Fedora signs its packages, so both the metadata and the
+packages are signed, and the `.repo` file of the page turns both checks on. Only the copies in the repository
+are signed: the packages of `dist/` are built without the key.
+
+There is one builder image for each distribution, which holds the tools of its packages and of its
+repository, so each has one Dockerfile and one tag to keep up to date.
 
 ## The Go module is src/, the build context of the tests and the packages
 
@@ -1381,7 +1388,8 @@ a second function of the script, folder by folder, since `icacls /t` follows a j
 `/l`, and would rewrite the rights outside the CA directory.
 
 The installer is built on Windows alone, by `build-msi.ps1` from the zip of `dist/`, so that the
-installer holds the programs of the archive, and Windows Installer validates it.
+installer holds the programs of the archive. `validate-msi.ps1` validates it with Windows
+Installer, apart from the build, since the validation depends on the rights of the account that runs it.
 
 The dialogs of the installer are those of `WixUI_InstallDir`, copied into `simple-ca.wxs` with the
 dialog of the CA data folder inserted before `VerifyReadyDlg`: the dialogs of the WiX set cannot be

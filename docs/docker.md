@@ -117,7 +117,7 @@ docker run -d --rm -p 8080:8080 -v simple-ca:/data \
 
 ## Site
 
-The image holds no guides, release archives or apt repository. `serve` serves those of a
+The image holds no guides, release archives or package repositories. `serve` serves those of a
 [site](serve.md#site) directory written by `tools/site --serve`, mounted read-only into the
 container and readable by the user of the container, with `--site`:
 

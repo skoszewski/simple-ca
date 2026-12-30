@@ -51,11 +51,15 @@ func TestRun(t *testing.T) {
 	})
 	digest := strings.Repeat("ab", 32)
 	siteFiles := map[string]string{
-		"docs/stale.html":             "old",
-		"downloads/a-1.tar.gz":        "12345",
-		"downloads/a-1.tar.gz.sha256": digest + "  a-1.tar.gz\n",
-		"downloads/unsummed.zip":      "x",
-		"apt/Packages":                "Package: simple-ca\nVersion: 1\n\nPackage: simple-ca-lite\n\nPackage: simple-ca\n",
+		"docs/stale.html":                                "old",
+		"downloads/a-1.tar.gz":                           "12345",
+		"downloads/a-1.tar.gz.sha256":                    digest + "  a-1.tar.gz\n",
+		"downloads/unsummed.zip":                         "x",
+		"apt/Packages":                                   "Package: simple-ca\nVersion: 1\n\nPackage: simple-ca-lite\n\nPackage: simple-ca\n",
+		"dnf/repodata/repomd.xml":                        "<repomd/>",
+		"dnf/simple-ca-1.2.3-1.fc45.aarch64.rpm":         "x",
+		"dnf/simple-ca-1.2.3-1.fc45.x86_64.rpm":          "x",
+		"dnf/simple-ca-lite-1.2.3~rc-1.fc45.aarch64.rpm": "x",
 	}
 
 	for _, serve := range []bool{false, true} {
@@ -150,9 +154,16 @@ func TestRun(t *testing.T) {
 			!strings.Contains(apt, `href="key.asc"`) {
 			t.Errorf("serve %v: apt/index.html:\n%s", serve, apt)
 		}
+		dnf := read("dnf/index.html")
+		if !strings.Contains(dnf, "<li>simple-ca</li>\n              <li>simple-ca-lite</li>") || strings.Count(dnf, "<li>simple-ca</li>") != 1 ||
+			!strings.Contains(dnf, "baseurl=$BASE_URL/dnf\ngpgkey=$BASE_URL/dnf/key.asc\ngpgcheck=1\nrepo_gpgcheck=1\n") ||
+			!strings.Contains(dnf, "sudo dnf install simple-ca simple-ca-lite\n") || !strings.Contains(dnf, aptRoot) ||
+			!strings.Contains(dnf, `href="key.asc"`) || strings.Contains(strings.ToLower(dnf), "apt") {
+			t.Errorf("serve %v: dnf/index.html:\n%s", serve, dnf)
+		}
 
 		// With --serve, the pages load the colours of the root CA that serve writes.
-		for name, page := range map[string]string{"docs/usage.html": usage, "downloads/index.html": downloads, "apt/index.html": apt} {
+		for name, page := range map[string]string{"docs/usage.html": usage, "downloads/index.html": downloads, "apt/index.html": apt, "dnf/index.html": dnf} {
 			if linked := strings.Contains(page, `<link rel="stylesheet" href="/assets/theme.css">`); linked != serve {
 				t.Errorf("serve %v: %s links the theme of serve: %v", serve, name, linked)
 			}
@@ -164,8 +175,8 @@ func TestRun(t *testing.T) {
 		}
 		if !serve {
 			landing := read("index.html")
-			for _, want := range []string{`href="docs/">Documentation</a>`, `href="downloads/"`, `href="apt/"`,
-				`src="assets/webui/theme.js"`, "sm:grid-cols-[repeat(2,minmax(0,33rem))]"} {
+			for _, want := range []string{`href="docs/">Documentation</a>`, `href="downloads/"`, `href="apt/"`, `href="dnf/"`,
+				`src="assets/webui/theme.js"`} {
 				if !strings.Contains(landing, want) {
 					t.Errorf("index.html lacks %q:\n%s", want, landing)
 				}
@@ -173,24 +184,42 @@ func TestRun(t *testing.T) {
 		}
 	}
 
-	// A site without downloads/ and apt/ gets the guides alone; a sum file of another file fails the run.
+	// A site with one part alone gets its page, and its button on the landing page.
+	single := t.TempDir()
+	writeTree(t, single, map[string]string{"dnf/repodata/repomd.xml": "<repomd/>", "dnf/simple-ca-1.2.3-1.fc45.x86_64.rpm": "x"})
+	if err := run(newSite(t, false), docs, single); err != nil {
+		t.Fatalf("run with dnf/ alone: %v", err)
+	}
+	if b, err := os.ReadFile(filepath.Join(single, "index.html")); err != nil || !strings.Contains(string(b), `href="dnf/"`) ||
+		strings.Contains(string(b), `href="downloads/"`) || strings.Contains(string(b), `href="apt/"`) {
+		t.Errorf("index.html with dnf/ alone: %v, want its button alone:\n%s", err, b)
+	}
+	if _, err := os.Stat(filepath.Join(single, "dnf", "index.html")); err != nil {
+		t.Error(err)
+	}
+	writeTree(t, single, map[string]string{"dnf/odd.rpm": "x"})
+	if err := run(newSite(t, false), docs, single); err == nil || !strings.Contains(err.Error(), "odd.rpm: not a file NAME-VERSION-RELEASE.ARCH.rpm") {
+		t.Errorf("run with a package file of another name: %v", err)
+	}
+
+	// A site without downloads/, apt/ and dnf/ gets the guides alone; a sum file of another file fails the run.
 	out := t.TempDir()
 	if err := run(newSite(t, true), docs, out); err != nil {
-		t.Fatalf("run without downloads/ and apt/: %v", err)
+		t.Fatalf("run without downloads/, apt/ and dnf/: %v", err)
 	}
-	for _, name := range []string{"downloads", "apt", "index.html"} {
+	for _, name := range []string{"downloads", "apt", "dnf", "index.html"} {
 		if _, err := os.Stat(filepath.Join(out, name)); !os.IsNotExist(err) {
-			t.Errorf("run without downloads/ and apt/ wrote %s: %v", name, err)
+			t.Errorf("run without downloads/, apt/ and dnf/ wrote %s: %v", name, err)
 		}
 	}
 	// Its landing page, on a web server of its own, has the introduction without the buttons.
 	alone := t.TempDir()
 	if err := run(newSite(t, false), docs, alone); err != nil {
-		t.Fatalf("run without downloads/ and apt/, without --serve: %v", err)
+		t.Fatalf("run without downloads/, apt/ and dnf/, without --serve: %v", err)
 	}
 	if b, err := os.ReadFile(filepath.Join(alone, "index.html")); err != nil || !strings.Contains(string(b), "creates and manages") ||
 		strings.Contains(string(b), `href="downloads/"`) || strings.Contains(string(b), `href="apt/"`) {
-		t.Errorf("index.html without downloads/ and apt/: %v, want the introduction without the buttons:\n%s", err, b)
+		t.Errorf("index.html without downloads/, apt/ and dnf/: %v, want the introduction without the buttons:\n%s", err, b)
 	}
 	writeTree(t, out, map[string]string{"downloads/b.zip": "x", "downloads/b.zip.sha256": digest + "  c.zip\n"})
 	if err := run(newSite(t, true), docs, out); err == nil || !strings.Contains(err.Error(), "b.zip.sha256: not the SHA-256 line of b.zip") {

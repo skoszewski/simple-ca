@@ -22,7 +22,7 @@ certificate may not be one of the CA: from `SIMPLE_CA_TLS_KEY_PASSWORD`, else th
 a file never together; the password of the CA keys is never used for it. `serve` writes its records to the standard error, or
 to the systemd journal it runs under, or as a [Windows service](windows-service.md) to the Windows
 Event Log; with `--log-file FILE`, it appends them to the file instead. With `--site`, it serves the guides of `simple-ca`, the
-release archives and the apt repository of a [site](#site), or links to them on another web server.
+release archives and the apt and dnf repositories of a [site](#site), or links to them on another web server.
 
 Over HTTPS, the key exchange is the default of Go's `crypto/tls`, which includes the hybrid
 post-quantum key exchanges X25519MLKEM768, SecP256r1MLKEM768 and SecP384r1MLKEM1024, used with
@@ -39,8 +39,8 @@ without a token send the browser to the index page, which signs in with a token 
 [OIDC sign-in](oidc.md) when `simple-ca.json` sets it up. Over
 plain HTTP, the tokens cross the network in clear, which `serve` mentions at start for an address
 other than a loopback one; `--tls-cert` and `--tls-key` serve the pages over HTTPS where that
-matters. The names `help`, `docs`, `tokens`, `certificates`, `audit`, `secrets`, `downloads` and
-`apt` cannot be issuing CA names, because the pages use those paths.
+matters. The names `help`, `docs`, `tokens`, `certificates`, `audit`, `secrets`, `downloads`,
+`apt` and `dnf` cannot be issuing CA names, because the pages use those paths.
 
 The index page draws the links of its header from `/api/links`. A request without a token gets
 those of the public pages: "Documentation" first when `--site` is a directory, then "Set up a
@@ -105,7 +105,7 @@ request comes from.
 
 The `X-Forwarded-Proto` header of a trusted proxy gives the scheme the client used, so that a
 proxy that terminates HTTPS and forwards plain HTTP to `serve` gets `https://` URLs on the index
-page, in the [ACME](acme.md) directory and on the apt page: its last value, `http` or `https`,
+page, in the [ACME](acme.md) directory and on the apt and dnf pages: its last value, `http` or `https`,
 is taken. Without it, and for any other peer, the scheme is `https` when `serve` itself serves
 HTTPS, and `http` otherwise. nginx sends the header with
 `proxy_set_header X-Forwarded-Proto $scheme;`.
@@ -154,8 +154,8 @@ simple-ca serve --ca-dir /etc/simple-ca --trusted-proxy 127.0.0.1
 | `/self-cert` | "Get my certificate", the page of the user certificate of the OIDC user signed in | `text/html` |
 | `/help/` | the help of the signing API for its clients | `text/html` |
 | `/help` | a redirect (`307 Temporary Redirect`) to `/help/` | |
-| `/docs/`, `/downloads/`, `/apt/` | with `--site DIR`, the files of `DIR/docs/`, `DIR/downloads/` and `DIR/apt/`, the last two when the site has them, see [Site](#site) | |
-| `/docs`, `/downloads`, `/apt` | with `--site DIR`, a redirect (`307 Temporary Redirect`) to the path with a slash, `404 Not Found` for the last two when the site has no downloads | |
+| `/docs/`, `/downloads/`, `/apt/`, `/dnf/` | with `--site DIR`, the files of `DIR/docs/`, `DIR/downloads/`, `DIR/apt/` and `DIR/dnf/`, each of the last three when the site has it, see [Site](#site) | |
+| `/docs`, `/downloads`, `/apt`, `/dnf` | with `--site DIR`, a redirect (`307 Temporary Redirect`) to the path with a slash, `404 Not Found` for each that the site does not have | |
 
 An [external CA](usage.md#signing-the-ca-of-another-authority) is listed on the index page with
 the role External CA, and has its `/NAME` redirect, `ca_cert.pem` and `ca_cert.crt`; every other
@@ -219,8 +219,8 @@ does not exist is `404 Not Found`. No other file is served, but those of a site 
 
 `/help/` shows the clients of the [signing API](signing-api.md) how to request a certificate with
 `request-cert`, step by step with `openssl`, `curl` and `jq`, or with the signing form. Its
-commands hold the URL of the server the page was requested from, as the apt page of a
-[site](#site) does, with a button copying each of them. The index page, the token, certificate, audit and
+commands hold the URL of the server the page was requested from, as the apt and dnf pages of a
+[site](#site) do, with a button copying each of them. The index page, the token, certificate, audit and
 secret pages, the signing forms and `/token-setup` link to it as "Signing help" below the page,
 beside the version and the theme button, and its "All CAs" link leads back to the index page.
 
@@ -247,8 +247,8 @@ once; a file it was writing then stays as it was, as
 ## Site
 
 The site of simple-ca is a directory of finished web pages and files, which `tools/site` of a
-checkout writes, see [Development](development.md#site): the guides always, and the downloads and the
-apt repository when they are copied to it:
+checkout writes, see [Development](development.md#site): the guides always, and the downloads, the
+apt repository and the dnf repository when they are copied to it:
 
 - `docs/`, the guides as HTML pages: each has the menu of the guides on its left, in the order of
   the documentation list of the README with the guide shown marked, and the outline of its sections
@@ -264,22 +264,26 @@ apt repository when they are copied to it:
   repository: the commands below with `BASE_URL` set to the address the page was opened at, a copy
   button for them, and the packages, the names of the `Package:` lines of `Packages`. It warns when
   the page is read over plain HTTP.
+- `dnf/`, the signed dnf repository of the RPM packages, which are signed too, with its key `key.asc`, and
+  `dnf/index.html`, the page like that of `apt/` for the admin of a Fedora machine: its commands write
+  `/etc/yum.repos.d/simple-ca.repo`, with which dnf checks the signatures of the repository and of the
+  packages, and install the packages. dnf shows the fingerprint of the key and asks before it trusts it.
 
 `--site` takes the site, as a directory or as an address; without it, `site` of the `serve` section
 of [simple-ca.json](configuration.md) does, where a relative directory is one of the CA directory.
 
 - **A directory**, written by `tools/site --serve`, which `serve` refuses without
-  `docs/index.html`: `serve` serves its `docs/`, `downloads/` and `apt/` at `/docs/`,
-  `/downloads/` and `/apt/`, as they are, with the scripts
+  `docs/index.html`: `serve` serves its `docs/`, `downloads/`, `apt/` and `dnf/` at `/docs/`,
+  `/downloads/`, `/apt/` and `/dnf/`, as they are, with the scripts
   of its own pages; their pages take the colours of the `theme.json` of the root CA (see
   [Configuration](configuration.md#themejson)) from the stylesheet `/assets/theme.css`, which
   `serve` writes on each request. A symbolic link is followed only within the directory, and
   the files are read on each request, so a new site copied over the directory is served at once.
   The header of the index page starts with "Documentation", and the pages of the guides link
-  back to the index page as "All CAs". When the site has `downloads/` and `apt/`, the index page
-  of the root CA also shows a short description of simple-ca with the buttons "Downloads" and
-  "Apt Repository" above the CA bundle; `serve` looks for them on each request, so they show
-  once a site with them is copied over the directory.
+  back to the index page as "All CAs". When the site has `downloads/`, `apt/` or `dnf/`, the
+  index page of the root CA also shows a short description of simple-ca above the CA bundle, with a
+  button for each that is there, "Downloads", "Apt Repository" and "Dnf Repository"; `serve` looks for
+  them on each request, so they show once a site with them is copied over the directory.
 
   ```sh
   rsync -a --delete site/ "pki.example.com:/srv/simple-ca/site/"
@@ -287,12 +291,12 @@ of [simple-ca.json](configuration.md) does, where a relative directory is one of
   ```
 
 - **An address**, `http://` or `https://`, of a site that `tools/site` wrote, without `--serve`, for a web
-  server of its own: its `index.html` is the page of simple-ca with the description, and with
-  the downloads the two buttons, and every link of its pages is relative, so it works at any path
+  server of its own: its `index.html` is the page of simple-ca with the description, and the
+  buttons of the parts it has, and every link of its pages is relative, so it works at any path
   of the server. `serve` serves none of it, and every page of `serve` links to its guides below
-  the page as "Documentation", to `URL/docs/`. At start `serve` requests `URL/downloads/` once:
-  when it answers `200 OK`, the pages also link "Downloads" and "Apt", to `URL/downloads/` and
-  `URL/apt/`; an answer other than `200 OK` or `404 Not Found`, or no answer, is logged as a
+  the page as "Documentation", to `URL/docs/`. At start `serve` requests `URL/downloads/`,
+  `URL/apt/` and `URL/dnf/` once: the pages also link each that answers `200 OK`, as "Downloads",
+  "Apt" and "Dnf"; an answer other than `200 OK` or `404 Not Found`, or no answer, is logged as a
   `serve.warning`.
 
   ```sh
@@ -300,8 +304,8 @@ of [simple-ca.json](configuration.md) does, where a relative directory is one of
   simple-ca serve --ca-dir /etc/simple-ca --site https://www.example.com/simple-ca/
   ```
 
-The start log of `serve` names the pages of the site, `page=docs`, and `page=downloads` and
-`page=apt` when the site has them, with their URLs.
+The start log of `serve` names the pages of the site, `page=docs`, and `page=downloads`,
+`page=apt` and `page=dnf` when the site has them, with their URLs.
 
 A client checks an archive it downloaded with its sum file:
 

@@ -482,8 +482,8 @@ func TestHelpPage(t *testing.T) {
 		t.Error("the index page with webui has the button login-oidc, which the SSO dialog replaced")
 	}
 
-	// Without --site, the guides, the downloads and the apt repository are neither served nor linked.
-	for _, path := range []string{docsPath, downloadsPath, aptPath} {
+	// Without --site, the guides, the downloads and the repositories are neither served nor linked.
+	for _, path := range append([]string{docsPath}, siteParts...) {
 		if status, _ := get(without, path); status != http.StatusNotFound {
 			t.Errorf("%s without --site: status %d, want 404", path, status)
 		}

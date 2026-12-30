@@ -23,6 +23,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -32,65 +33,69 @@ import (
 	"time"
 )
 
-// docsPath, downloadsPath and aptPath are the routes of the guides, the downloads and the apt
-// repository of serve --site with a directory.
+// docsPath, downloadsPath, aptPath and dnfPath are the routes of the guides, the downloads and the apt
+// and dnf repositories of serve --site with a directory.
 const (
 	docsPath      = "/docs/"
 	downloadsPath = "/downloads/"
 	aptPath       = "/apt/"
+	dnfPath       = "/dnf/"
 )
+
+// siteParts are the routes of the parts a site may lack, all but the guides.
+var siteParts = []string{downloadsPath, aptPath, dnfPath}
 
 // siteThemePath is the stylesheet of the colours of theme.json of the root CA, which the pages of a
 // site directory load, so that they follow the theme of the pages of serve.
 const siteThemePath = "/assets/theme.css"
 
-// siteDir is the directory of the site serve serves at docsPath, downloadsPath and aptPath, written
+// siteDir is the directory of the site serve serves at docsPath and siteParts, written
 // by tools/site --serve, and siteURL the address of the site on another web server, ending in
 // /, that the footer of the pages links; at most one of them is set.
 var siteDir, siteURL string
 
-// siteURLBinaries is whether the site of siteURL has the downloads and the apt repository, which
-// serve asks it once at start.
-var siteURLBinaries bool
+// siteURLParts are the siteParts that the site of siteURL has, which serve asks it once at start.
+var siteURLParts map[string]bool
 
 // landing is the data of the landing template of theme.html: the address of the top of the site,
-// and whether the site has the downloads and the apt repository, whose buttons it shows.
+// and whether the site has the downloads, the apt and the dnf repository, whose buttons it shows.
 type landing struct {
-	Root      string
-	Downloads bool
+	Root                string
+	Downloads, Apt, Dnf bool
 }
 
-// siteHasBinaries reports whether siteDir holds downloads/ and apt/, which a site of the guides
-// alone lacks, read on each call.
-func siteHasBinaries() bool {
+// siteHas reports whether siteDir holds the directory of the route dir, read on each call.
+func siteHas(dir string) bool {
 	if siteDir == "" {
 		return false
 	}
-	for _, dir := range []string{downloadsPath, aptPath} {
-		if info, err := os.Stat(filepath.Join(siteDir, filepath.FromSlash(dir))); err != nil || !info.IsDir() {
-			return false
-		}
-	}
-	return true
+	info, err := os.Stat(filepath.Join(siteDir, filepath.FromSlash(dir)))
+	return err == nil && info.IsDir()
 }
 
-// checkSiteURL asks the site of siteURL for its downloads page and returns whether it answers
-// 200 OK, with an error when it cannot be asked or answers other than 200 OK or 404 Not Found.
-func checkSiteURL() (bool, error) {
+// checkSiteURL asks the site of siteURL for the pages of siteParts and returns those that answer
+// 200 OK, with an error when the site cannot be asked or a page answers other than 200 OK or 404 Not
+// Found.
+func checkSiteURL() (map[string]bool, error) {
 	client := &http.Client{Timeout: 10 * time.Second}
-	address := siteLink(downloadsPath)
-	resp, err := client.Get(address)
-	if err != nil {
-		return false, err
+	parts := map[string]bool{}
+	var failed error
+	for _, dir := range siteParts {
+		address := siteLink(dir)
+		resp, err := client.Get(address)
+		if err != nil {
+			return parts, errors.Join(failed, err)
+		}
+		resp.Body.Close()
+		switch resp.StatusCode {
+		case http.StatusOK:
+			parts[dir] = true
+		case http.StatusNotFound:
+		default:
+			failed = errors.Join(failed, fmt.Errorf("%s: %s", address, resp.Status))
+		}
 	}
-	resp.Body.Close()
-	switch resp.StatusCode {
-	case http.StatusOK:
-		return true, nil
-	case http.StatusNotFound:
-		return false, nil
-	}
-	return false, fmt.Errorf("%s: %s", address, resp.Status)
+	return parts, failed
 }
 
 // siteHandler serves the files and directories of siteDir, opened on each request, at their paths
@@ -106,10 +111,10 @@ var siteHandler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) 
 	http.FileServerFS(root.FS()).ServeHTTP(w, r)
 })
 
-// siteBinariesLink returns the address of the directory dir of siteURL when that site has the
-// downloads and the apt repository, else nothing.
-func siteBinariesLink(dir string) string {
-	if !siteURLBinaries {
+// sitePartLink returns the address of the directory dir, one of siteParts, of siteURL when that site
+// has it, else nothing.
+func sitePartLink(dir string) string {
+	if !siteURLParts[dir] {
 		return ""
 	}
 	return siteLink(dir)

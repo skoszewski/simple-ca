@@ -104,7 +104,7 @@ them.
 - [Development](docs/development.md) - building, testing and releasing.
 
 `tools/site` writes the guides of `docs/` as web pages, with this list as their menu, and the pages of
-the release archives and the apt repository beside them, for a web server or
+the release archives and the apt and dnf repositories beside them, for a web server or
 for `simple-ca serve --site`; see [serve](docs/serve.md#site).
 
 ## Licence
