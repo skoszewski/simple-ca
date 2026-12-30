@@ -819,6 +819,21 @@ same files. The workflow neither looks for tools nor installs them: the `Makefil
 `packaging/windows/` fail without the tools they need, `make dist` also when it cannot build
 `simple-ca-trust`, so that no archive lacks a program.
 
+## The workflow of the Gitea server starts by hand alone
+
+`.gitea/workflows/` holds the workflows of a Gitea server, and `gitea-workflows/` those of the local runner,
+so that the server lists only what it can run. Releases are frequent, the packages of each take about 100 MB,
+and the space of the server is limited, so neither a tag nor a branch starts a build: whoever starts it chooses
+the release that is worth storing.
+
+Only the packages of a tag are published. Every release candidate of a version has the same package version,
+and Gitea refuses a package it has already. A package is stored once, in the registry or as a download. The
+packages go to the registries of Gitea itself, which sign them and serve both `apt` and `dnf`, so the workflow
+holds no signing key.
+
+One job builds the container image for both architectures. Go compiles the programs of each on any machine, and
+`src/Dockerfile` only copies them, so a native machine of each architecture would save no emulation.
+
 ## The RPM packages are built with rpmbuild on Fedora, apart from the Debian ones
 
 `rpmbuild` packs the compiled programs, with a spec file for each package, as the

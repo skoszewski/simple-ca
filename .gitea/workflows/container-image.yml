@@ -1,0 +1,30 @@
+# Builds the container image of simple-ca, for amd64 and arm64, on a Gitea server. Go compiles the programs in the
+# container of the job, and the Docker engine of the runner packs them. It is started by hand, for a tag or a
+# branch. The image of a tag is pushed to the registry of the variable SIMPLE_CA_REGISTRY, that of a branch stays
+# in the image store of the engine.
+
+name: container-image
+
+on:
+  workflow_dispatch:
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    env:
+      SIMPLE_CA_REGISTRY: ${{ vars.SIMPLE_CA_REGISTRY }}
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
+      - name: Install Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: src/go.mod
+          cache: false
+      - name: Build the image for amd64 and arm64
+        run: make image
+      - name: Push the image of a tag
+        if: github.ref_type == 'tag'
+        run: |
+          docker image push "$SIMPLE_CA_REGISTRY/simple-ca:${GITHUB_REF_NAME#v}"
+          docker image push "$SIMPLE_CA_REGISTRY/simple-ca:latest"

@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.43.22
+
+update: a Gitea server builds and publishes the Debian and RPM packages and the container image of a
+release.
+
+- The workflow .gitea/workflows/linux-packages.yml, started by hand for a tag or a branch, builds
+  the Debian and RPM packages of simple-ca and simple-ca-lite for amd64 and arm64 on a Gitea server.
+- The packages of a tag are published in the Debian and RPM registries of Gitea, which sign them, so
+  that apt and dnf install them from there. It needs the variable PACKAGES_USER and the secret
+  PACKAGES_TOKEN, a personal access token that may write packages.
+- The packages of a branch are one download of the run, named after the commit.
+- The workflow .gitea/workflows/container-image.yml, started by hand too, builds the container image
+  for amd64 and arm64. The image of a tag is pushed to the registry of the variable
+  SIMPLE_CA_REGISTRY; that of a branch stays in the image store of the Docker engine.
+
 ## 1.43.21
 
 fix: the workflows of the local Gitea runner are in gitea-workflows.

@@ -1,0 +1,60 @@
+# Builds the Debian and RPM packages of simple-ca and simple-ca-lite, for amd64 and arm64, on a Gitea server.
+# Go compiles the programs in the container of the job, and the images simple-ca-deb-builder and
+# simple-ca-rpm-builder of the registry of the variable REGISTRY pack them. It is started by hand, for a tag or a
+# branch. The packages of a tag are published in the Debian and RPM registries of the owner of the repository, with
+# the personal access token of the secret PACKAGES_TOKEN, which belongs to the user of the variable PACKAGES_USER.
+# Those of a branch are a download of the run.
+
+name: linux-packages
+
+on:
+  workflow_dispatch:
+
+jobs:
+  packages:
+    runs-on: ubuntu-latest
+    env:
+      DEB_IMAGE: ${{ vars.REGISTRY }}/simple-ca-deb-builder:26.04
+      RPM_IMAGE: ${{ vars.REGISTRY }}/simple-ca-rpm-builder:45
+    steps:
+      # The whole history, as the packages of a version without a tag are release candidates.
+      - name: Check out the repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Install Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: src/go.mod
+          cache: false
+      - name: Build the packages for amd64
+        run: make GOOS=linux GOARCH=amd64 deb rpm
+      - name: Build the packages for arm64
+        run: make GOOS=linux GOARCH=arm64 deb rpm
+      - name: Shorten the commit hash
+        if: github.ref_type != 'tag'
+        id: hash
+        run: echo "short=$(printf '%.8s' "$GITHUB_SHA")" >> "$GITHUB_OUTPUT"
+      - name: Upload the packages of a branch
+        if: github.ref_type != 'tag'
+        uses: actions/upload-artifact@v7
+        with:
+          name: simple-ca-linux-packages-${{ steps.hash.outputs.short }}
+          path: dist/*
+          if-no-files-found: error
+      - name: Publish the packages of a tag
+        if: github.ref_type == 'tag'
+        env:
+          PACKAGES_URL: ${{ github.server_url }}/api/packages/${{ github.repository_owner }}
+          PACKAGES_LOGIN: ${{ vars.PACKAGES_USER }}:${{ secrets.PACKAGES_TOKEN }}
+        run: |
+          for file in dist/*.deb; do
+            echo "$file"
+            curl -sS --fail-with-body --user "$PACKAGES_LOGIN" --upload-file "$file" \
+              "$PACKAGES_URL/debian/pool/stable/main/upload"
+          done
+          for file in dist/*.rpm; do
+            echo "$file"
+            curl -sS --fail-with-body --user "$PACKAGES_LOGIN" --upload-file "$file" \
+              "$PACKAGES_URL/rpm/upload?sign=true"
+          done

@@ -331,6 +331,63 @@ A Mac and a Windows machine together build all of them. The build fails when a t
 The runner is `gitea-runner` on the `PATH`, and `C:\gitea-runner\gitea-runner.exe` on Windows. `build.sh` needs
 `unzip`. The runner copies the checkout without the files that Git ignores, such as a `go.work`.
 
+## Build on a Gitea server
+
+The workflow `.gitea/workflows/linux-packages.yml` builds the Debian and RPM packages, for `amd64` and
+`arm64`, on a Gitea server. It is started by hand on the page "Actions" of the repository, which
+lists the workflows of the default branch, for a tag or a branch that holds the workflow:
+
+- the packages of a tag `vX.Y.Z` are published in the Debian and the RPM registry of the owner of the
+  repository, which Gitea signs;
+- those of a branch are the download `simple-ca-linux-packages-COMMIT` of the run. While the newest
+  `CHANGELOG.md` entry has no tag, they are release candidates, `X.Y.Z~rc-N`.
+
+The job needs a runner with the label `ubuntu-latest`, which runs it in a container with access to the
+Docker engine, and these settings of the repository, under Settings, Actions:
+
+| Setting | Value |
+| --- | --- |
+| variable `REGISTRY` | the registry of the [builder images](#builder-images) |
+| variable `PACKAGES_USER` | the user of the token |
+| secret `PACKAGES_TOKEN` | a personal access token of this user with the permission to write packages, for the owner of the repository |
+
+The packages of a version take about 100 MB. A cleanup rule for each of the two package types, in the package
+settings of the owner, limits how many versions Gitea keeps. Gitea refuses a package that it has already, so a
+tag is published again only after its packages are deleted there.
+
+A machine installs the packages of the registries with its package manager. On Debian and Ubuntu:
+
+```sh
+PACKAGES=https://gitea.example.com/api/packages/OWNER
+
+sudo curl -o /etc/apt/keyrings/gitea-simple-ca.asc "$PACKAGES/debian/repository.key"
+echo "deb [signed-by=/etc/apt/keyrings/gitea-simple-ca.asc] $PACKAGES/debian stable main" \
+  | sudo tee /etc/apt/sources.list.d/gitea-simple-ca.list
+sudo apt update
+sudo apt install simple-ca
+```
+
+On Fedora:
+
+```sh
+PACKAGES=https://gitea.example.com/api/packages/OWNER
+
+sudo dnf config-manager addrepo --from-repofile="$PACKAGES/rpm.repo"
+sudo dnf install simple-ca
+```
+
+### Container image on a Gitea server
+
+The workflow `.gitea/workflows/container-image.yml` builds the [container image](#container-image) for `amd64`
+and `arm64` in one job. It is started by hand like that of the packages, for a tag or a branch:
+
+- the image of a tag `vX.Y.Z` is pushed as `simple-ca:X.Y.Z` and `simple-ca:latest` to the registry of the
+  variable `SIMPLE_CA_REGISTRY` of the repository, which takes it without a login;
+- that of a branch stays in the image store of the runner's Docker engine, under the same names.
+
+The job needs a runner with the label `ubuntu-latest` as above, whose Docker engine has the containerd image
+store. A run for a tag moves `latest` to the version of this tag.
+
 ## apt repository
 
 The flat apt repository that the [site](#site) holds is built from the Debian packages of one version
