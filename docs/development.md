@@ -218,17 +218,19 @@ EULA accepted, see [WiX and its EULA](#wix-and-its-eula); it adds the extensions
 [Simple CA Lite](simple-ca-lite.md#windows-installer) for that of `simple-ca-lite`.
 
 `validate-msi.ps1` validates an installer with WiX and Windows Installer, and fails when it finds errors. The
-workflows build the installers without it. A service account without the rights of an administrator typically
-cannot run the validation.
+[workflow on GitHub](#releases-on-github) runs it, and those of the Gitea runner build the installers without it.
+A service account without the rights of an administrator typically cannot run the validation.
 
 ### WiX and its EULA
 
 **Read this before building the Windows installer.** The official binary releases of WiX 7 are
 offered under the [Open Source Maintenance Fee EULA](https://github.com/wixtoolset/wix/blob/main/OSMFEULA.txt):
 
-- WiX 7 does not build until its EULA is accepted. Nothing in this repository accepts it for you:
+- WiX 7 does not build until its EULA is accepted. The scripts of this repository do not accept it for you:
   after reading it, accept it yourself with `wix eula accept wix7`, as the user who builds the
   installer, since the acceptance counts only for the user who runs the command.
+- The [workflow on GitHub](#releases-on-github) accepts it for the releases of this project, so **a fork that
+  runs this workflow accepts it too**.
 - The EULA requires a maintenance fee from users who use WiX as part of revenue-generating
   activities and have an annual gross revenue of US$10,000 or more. Whether it applies to you or
   your organization is for you to determine. The license of simple-ca, MIT, does not cover or waive
@@ -306,6 +308,16 @@ docker image push "$REGISTRY/simple-ca-rpm-builder:45"
 ```
 
 Docker holds an image of two platforms in the containerd image store.
+
+The [releases on GitHub](#releases-on-github) take them from `SIMPLE_CA_REGISTRY`, the registry of the
+[container image](#container-image), to which the finished images are copied:
+
+```sh
+docker buildx imagetools create -t "$SIMPLE_CA_REGISTRY/simple-ca-deb-builder:26.04" \
+  "$REGISTRY/simple-ca-deb-builder:26.04"
+docker buildx imagetools create -t "$SIMPLE_CA_REGISTRY/simple-ca-rpm-builder:45" \
+  "$REGISTRY/simple-ca-rpm-builder:45"
+```
 
 ## Local build
 
@@ -398,6 +410,24 @@ and `arm64` in one job. It is started by hand like that of the packages, for a t
 
 The job needs a runner with the label `ubuntu-latest` as above, whose Docker engine has the containerd image
 store. A run for a tag moves `latest` to the version of this tag.
+
+## Releases on GitHub
+
+A tag `vX.Y.Z` or `vX.Y.Z-N` pushed to GitHub, as `./release.py --push` does, starts the workflow
+`.github/workflows/build.yml`. A tag of a pre-release, such as `vX.Y.Z-rc.1`, does not start it. The workflow
+checks that the tag is on `main` and is the newest `CHANGELOG.md` entry, and runs `gofmt` and `go vet`, but not
+the tests. It then builds these files of `simple-ca` and `simple-ca-lite`:
+
+- the archives for Linux and Windows, `amd64` and `arm64`, and for macOS, `arm64`;
+- the Debian and RPM packages for `amd64` and `arm64`;
+- the installers for Windows, `amd64` and `arm64`, which it validates, and for macOS.
+
+They become the release `vX.Y.Z`, with the message of the tag as its text. When the release exists, as for a tag
+`vX.Y.Z-N` or a workflow run again, only the files that it does not have are added, and none is replaced.
+
+The packages are built in the [builder images](#builder-images) of the registry named by the variable
+`SIMPLE_CA_REGISTRY` of the repository, under Settings, Secrets and variables, Actions. GitHub pulls them without a
+login, so they are public there.
 
 ## apt and dnf repositories
 

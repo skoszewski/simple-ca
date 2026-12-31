@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.44.0
+
+feature: a new build system, make and the scripts of packaging/windows, builds simple-ca locally, on
+Gitea and on GitHub.
+
+- The workflow .github/workflows/build.yml builds the archives, the Debian and RPM packages and the
+  installers for Windows and macOS of a pushed tag, and adds them to its release on GitHub.
+- The workflow takes the images simple-ca-deb-builder and simple-ca-rpm-builder from the registry of
+  the variable SIMPLE_CA_REGISTRY of the repository on GitHub.
+- The releases on GitHub also have the Windows and macOS installers of simple-ca-lite.
+- A tag of a pre-release, such as vX.Y.Z-rc.1, builds no release.
+
 ## 1.43.23
 
 fix: make builds the packages on a Mac without further options, the signed apt and dnf repositories

@@ -1,5 +1,7 @@
 # Simple CA
 
+[![build](https://github.com/skoszewski/simple-ca/actions/workflows/build.yml/badge.svg)](https://github.com/skoszewski/simple-ca/actions/workflows/build.yml)
+
 `simple-ca` creates and manages a simple Certificate Authority for testing and development: a
 root CA, issuing CAs, server and user certificates, PKCS#12 bundles, revocation and CRLs. It is a
 single executable using Go's native cryptography, and runs no other program. `simple-ca serve`
@@ -112,7 +114,8 @@ for `simple-ca serve --site`; see [serve](docs/serve.md#site).
 MIT, see [LICENSE](LICENSE).
 
 > **Building the Windows installer from these sources uses WiX 7, which has its own EULA and may
-> require you to pay a maintenance fee.** You have to accept that EULA yourself. Read
+> require you to pay a maintenance fee.** You have to accept that EULA yourself, and a fork that runs
+> the GitHub workflow of this repository accepts it. Read
 > [WiX and its EULA](docs/development.md#wix-and-its-eula) first. Installing a released MSI, and
 > building anything else in this repository, does not use WiX.
 

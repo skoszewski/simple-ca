@@ -834,6 +834,17 @@ holds no signing key.
 One job builds the container image for both architectures. Go compiles the programs of each on any machine, and
 `src/Dockerfile` only copies them, so a native machine of each architecture would save no emulation.
 
+## A tag on GitHub adds to the release of its version only what the release lacks
+
+An entry `x.y.z-N` holds the programs of `vx.y.z` with changes to the documentation or the packaging alone, so
+its tag adds its packages to the release `vx.y.z` instead of making a release of its own: there is one release
+for each version of the programs. Every tag builds all files, and the workflow uploads those that the release does
+not have, replacing none, so a first release, a run repeated after a failure and a tag `vx.y.z-N` take one path.
+
+The jobs are those of the Gitea workflows, with the same `make` commands and the same builder images. GitHub takes the
+images from `SIMPLE_CA_REGISTRY`, the public registry of the image `simple-ca`, since it cannot reach `REGISTRY`. The
+tag is checked before the builds, since `make` takes the version from `CHANGELOG.md` and not from the tag.
+
 ## The RPM packages are built with rpmbuild on Fedora, apart from the Debian ones
 
 `rpmbuild` packs the compiled programs, with a spec file for each package, as the
@@ -1360,8 +1371,8 @@ The release has `simple-ca-X.Y.Z-windows-<arch>.msi` beside the zip, since an MS
 administrator deploys, upgrades and removes with the tools of Windows, and the zip needs a script
 to do the same. The MSI registers the service itself with `ServiceInstall`, so it needs no
 `simple-ca.exe` run at installation; the Go installer stays for the options the MSI does not have
-(account, log file, password file). WiX is pinned to 7.0.1. Its EULA is accepted by each builder,
-and not by `build-msi.ps1`, so that running the build of a clone does not accept
+(account, log file, password file). WiX is pinned to 7.0.1. Its EULA is accepted by each builder
+and by the workflow on GitHub, and not by `build-msi.ps1`, so that running the build of a clone does not accept
 a license agreement for the person who runs it. The WiX schema has no attribute for the
 delayed start and no element for a task of the Task Scheduler, so deferred custom actions run
 `sc.exe config` and `schtasks.exe`; the task of the MSI is a plain daily task without the run

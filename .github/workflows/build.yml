@@ -1,0 +1,207 @@
+# Builds the files of a pushed tag vX.Y.Z or vX.Y.Z-N on GitHub and adds them to the release vX.Y.Z: the archives, the
+# Debian and RPM packages, and the installers for Windows and macOS. The images simple-ca-deb-builder and
+# simple-ca-rpm-builder of the registry of the variable SIMPLE_CA_REGISTRY pack the packages.
+
+name: build
+
+on:
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+"
+      - "v[0-9]+.[0-9]+.[0-9]+-[0-9]+"
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Check that the tag is a semantic version
+        run: |
+          number='(0|[1-9][0-9]*)'
+          if ! [[ "$GITHUB_REF_NAME" =~ ^v$number\.$number\.$number(-$number)?$ ]]; then
+            echo "$GITHUB_REF_NAME is not a semantic version with a leading v" >&2
+            exit 1
+          fi
+      - name: Check that the tag is on main
+        run: |
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "$GITHUB_REF_NAME is not on main" >&2
+            exit 1
+          fi
+      - name: Check that the tag is the newest entry of CHANGELOG.md
+        run: |
+          newest="$(awk '/^## / { print $2; exit }' CHANGELOG.md)"
+          if [ "v$newest" != "$GITHUB_REF_NAME" ]; then
+            echo "$GITHUB_REF_NAME is not the newest entry of CHANGELOG.md, $newest" >&2
+            exit 1
+          fi
+      - name: Install Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: src/go.mod
+          cache: false
+      - name: Check the formatting
+        run: |
+          unformatted="$(gofmt -l src migrations)"
+          if [ -n "$unformatted" ]; then
+            printf 'these files are not formatted with gofmt:\n%s\n' "$unformatted" >&2
+            exit 1
+          fi
+      - name: Run go vet for the programs
+        working-directory: src
+        run: go vet ./...
+      - name: Run go vet for the migrations
+        working-directory: migrations
+        run: go vet ./...
+
+  linux:
+    needs: check
+    runs-on: ubuntu-latest
+    env:
+      DEB_IMAGE: ${{ vars.SIMPLE_CA_REGISTRY }}/simple-ca-deb-builder:26.04
+      RPM_IMAGE: ${{ vars.SIMPLE_CA_REGISTRY }}/simple-ca-rpm-builder:45
+    steps:
+      # The whole history, as the packages of a version without a tag are release candidates.
+      - name: Check out the repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Install Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: src/go.mod
+          cache: false
+      - name: Build the archives and packages for amd64
+        run: make GOOS=linux GOARCH=amd64 dist deb rpm
+      - name: Build the archives and packages for arm64
+        run: make GOOS=linux GOARCH=arm64 dist deb rpm
+      - name: Upload the archives and packages
+        uses: actions/upload-artifact@v7
+        with:
+          name: simple-ca-linux
+          path: dist/*
+          if-no-files-found: error
+
+  windows:
+    needs: check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
+      - name: Install Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: src/go.mod
+          cache: false
+      - name: Install the .NET SDK
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - name: Build the archives for amd64
+        run: make GOOS=windows GOARCH=amd64 dist
+      - name: Build the archives for arm64
+        run: make GOOS=windows GOARCH=arm64 dist
+      - name: Upload the archives
+        uses: actions/upload-artifact@v7
+        with:
+          name: simple-ca-windows
+          path: dist/*.zip
+          if-no-files-found: error
+
+  msi:
+    needs: windows
+    runs-on: windows-latest
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
+      - name: Install the .NET SDK
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      # The EULA of WiX 7 is accepted for this project, see "WiX and its EULA" in docs/development.md.
+      - name: Install WiX and accept its EULA
+        shell: powershell
+        run: |
+          dotnet tool install --global wix --version 7.0.1
+          wix eula accept wix7
+      - name: Download the archives
+        uses: actions/download-artifact@v8
+        with:
+          name: simple-ca-windows
+          path: dist
+      - name: Build the installers
+        shell: powershell
+        run: |
+          Get-ChildItem dist -Filter *.zip | ForEach-Object {
+              .\packaging\windows\build-msi.ps1 $_.FullName
+          }
+      - name: Validate the installers
+        shell: powershell
+        run: |
+          Get-ChildItem dist -Filter *.msi | ForEach-Object {
+              .\packaging\windows\validate-msi.ps1 $_.FullName
+          }
+      - name: Upload the installers
+        uses: actions/upload-artifact@v7
+        with:
+          name: simple-ca-windows-msi
+          path: dist/*.msi
+          if-no-files-found: error
+
+  macos:
+    needs: check
+    runs-on: xcode-27
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
+      - name: Install Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: src/go.mod
+          cache: false
+      - name: Build the archives and installers
+        run: make dist pkg
+      - name: Upload the archives and installers
+        uses: actions/upload-artifact@v7
+        with:
+          name: simple-ca-macos
+          path: dist/*
+          if-no-files-found: error
+
+  release:
+    needs: [linux, windows, msi, macos]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      # The whole history, as the message of the tag is the text of the release.
+      - name: Check out the repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Download the files
+        uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Create the release, or add the files it does not have
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          release="${GITHUB_REF_NAME%-*}"
+          if ! gh release view "$release" > /dev/null; then
+            gh release create "$release" dist/* --verify-tag --title "$release" --notes-from-tag
+            exit
+          fi
+          published="$(gh release view "$release" --json assets --jq '.assets[].name')"
+          for file in dist/*; do
+            if ! grep -Fxq -- "${file#dist/}" <<< "$published"; then
+              gh release upload "$release" "$file"
+            fi
+          done
